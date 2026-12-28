@@ -1,0 +1,1 @@
+package com.getcapacitor; public class JSObject extends org.json.JSONObject { public JSObject put(String k, Object v){ super.put(k,v); return this; } public JSObject put(String k, long v){ super.put(k,v); return this; } public JSObject put(String k, int v){ super.put(k,v); return this; } public JSObject put(String k, boolean v){ super.put(k,v); return this; } }

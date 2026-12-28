@@ -1,0 +1,256 @@
+// Eingabefeld (Vorlage: eingabe() in docs/design/quelle/handy/logik.js): Karte ueber dem Text mit Bildern, Text, "+", Modell-Pille und
+// Senden bzw. Stopp. Waechst bis zu einem Drittel, ab vier Zeilen Pfeil zum Verkleinern. Darueber: eingereihte Nachrichten, Etappen, Karten.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { applyEmoji, emojiQueryAt, emojifyOutsideCode, searchEmoji } from '../../../src/core/emoji'
+import { Icon } from '../components/Icon'
+import { berechtigungFenster, aufwandName, modellFenster, modellName, modusName, useTune } from '../blatt/Modell'
+import { ordnerFenster, projektDateiFenster, sucheDateien, type DateiTreffer } from '../blatt/Einzelheiten'
+import { fotosFenster } from '../blatt/Fotos'
+import { Getrennt } from '../blatt/Getrennt'
+import { Karte } from '../blatt/Karten'
+import { anhaengeVon, ausDatei, ausFoto, istBild, setzeAnhaenge, useAnhang, type Anhang } from '../lib/anhang'
+import { useBild } from '../lib/bilder'
+import { appendDraft, draftOf, onDraft, setDraft } from '../lib/entwurf'
+import { fotoDatei, kannFotos, type Foto } from '../lib/fotos'
+import { MAX_MOBILE_IMAGES, prepareMobileImage } from '../lib/image-upload'
+import { ticken } from '../lib/native'
+import { filterMobileCommands, slashQueryOf } from '../lib/slash-commands'
+import { etappenSatz } from '../lib/stuecke'
+import type { ChatImage, RunTask } from '../lib/types'
+import { abortRun, beigabenVon, getState, insFeld, NUR_BILD, queueLater, removeQueued, send, sendQueued, set, steerCancel, steerNow, uploadImage, useStore } from '../state/store'
+import { bgVerschieben, dateiHoch } from '../state/taten'
+import { fenster, fensterZu, gross, melde, menue } from '../state/ui'
+import { ZitatKarten, ZitatZeichen } from '../components/ZitatKarten'
+import { eigenerText, zitatZeile, type Zitat } from '../../../src/core/zitat'
+import { beigabenZu, nimmZitate, nimmZitatWeg, useZitate, zitateZu } from '../lib/zitat'
+import { befehl, type SendeExtra } from '../ui/befehle'
+import { Knopf, Punkte } from '../ui/Teile'
+import { Text } from '../ui/Text'
+
+// ---- Anhaenge (lib/anhang.ts) ----------------------------------------------------------------------------------------------------------------
+function dateienDazu(id: string, l: FileList | File[] | null): void {
+  const da = anhaengeVon(id)
+  const platz = MAX_MOBILE_IMAGES - da.filter(istBild).length
+  const neu: Anhang[] = []
+  for (const f of [...(l ?? [])]) {
+    const bild = f.type.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(f.name)
+    if (bild && neu.filter((x) => x.bild).length >= platz) { melde(`Höchstens ${MAX_MOBILE_IMAGES} Bilder auf einmal`); break }
+    neu.push(ausDatei(f, bild))
+  }
+  if (neu.length) setzeAnhaenge(id, [...da, ...neu])
+}
+async function fotosDazu(id: string, l: Foto[]): Promise<void> {
+  const neu = await Promise.all(l.map(ausFoto))
+  setzeAnhaenge(id, [...anhaengeVon(id), ...neu])
+}
+/** Alles zum PC bringen. null = etwas ging nicht (Meldung steht schon da). */
+async function hoch(l: Anhang[]): Promise<{ pfade: string[]; chips: ChatImage[] } | null> {
+  const pfade: string[] = [], chips: ChatImage[] = []
+  for (const a of l) {
+    try {
+      if (a.amPc) { pfade.push(a.amPc.pfad); if (a.amPc.bild) chips.push(a.amPc.bild); continue }
+      const f = a.foto ? await fotoDatei(a.foto) : a.datei instanceof File ? a.datei : new File([a.datei!], a.name, { type: a.datei!.type })
+      if (istBild(a)) {
+        const p = await prepareMobileImage(f)
+        const r = await uploadImage(p.name, p.base64)
+        if (!r) return null
+        pfade.push(r.path)
+        chips.push(r.image)
+      } else { const p = await dateiHoch(f); if (!p) return null; pfade.push(p) }
+    } catch (e) { melde(`„${a.name}“ ging nicht: ${(e as Error).message}`); return null }
+  }
+  return { pfade, chips }
+}
+/** Ein Anhang am Eingabefeld: Bild zum Antippen, sonst Name. */
+function Angehaengt({ a, onGross, onWeg }: { a: Anhang; onGross: () => void; onWeg?: () => void }): React.JSX.Element {
+  const amPc = useBild(a.amPc?.bild ? { name: a.name, datei: a.amPc.bild.file } : null, 'klein')
+  const url = a.bild ?? amPc
+  return (
+    <div className={istBild(a) ? '' : 'datei'}>
+      {istBild(a) ? url && <img src={url} alt={a.name} onClick={onGross} /> : <span><Icon name="file" /><small>{a.name}</small></span>}
+      {onWeg && <button type="button" aria-label={`${a.name} entfernen`} onClick={onWeg}><Icon name="x" /></button>}
+    </div>
+  )
+}
+
+export function Eingabe({ onHin }: { onHin: (z: Zitat) => void }): React.JSX.Element | null {
+  const id = useStore((s) => s.session?.id)
+  return id ? <Feld key={id} id={id} onHin={onHin} /> : null
+}
+function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.JSX.Element {
+  const [text, setText] = useState(() => draftOf(id))
+  const [marke, setMarke] = useState(0)
+  const [zu, setZu] = useState(false)
+  const [geht, setGeht] = useState(false)
+  const [lang, setLang] = useState(false)
+  const bilder = useAnhang(id)
+  const zitate = useZitate(id)
+  const laeuft = useStore((s) => !!s.activeRunId)
+  const da = useStore((s) => s.conn === 'connected')
+  const model = useStore((s) => s.model || s.session?.model || s.modelsInfo?.current || '')
+  const mode = useStore((s) => s.mode)
+  const tune = useTune()
+  const ta = useRef<HTMLTextAreaElement>(null)
+  const wahlFoto = useRef<HTMLInputElement>(null), wahlDatei = useRef<HTMLInputElement>(null), kamera = useRef<HTMLInputElement>(null)
+
+  const schreib = useCallback((t: string, zeiger?: number): void => {
+    setText(t); setDraft(id, t); setZu(false)
+    if (zeiger !== undefined) requestAnimationFrame(() => { const el = ta.current; if (el) { el.focus(); el.setSelectionRange(zeiger, zeiger) } })
+  }, [id])
+  useEffect(() => onDraft(id, (t) => { setText(t); requestAnimationFrame(() => { const el = ta.current; el?.focus(); el?.setSelectionRange(t.length, t.length) }) }), [id])
+  // Plan aendern / Nachricht bearbeiten: Text bzw. Zeiger kommt aus dem Store
+  const insert = useStore((s) => s.composerInsert)
+  useEffect(() => { if (insert) { set({ composerInsert: null }); appendDraft(id, insert.text) } }, [insert, id])
+  const fokus = useStore((s) => s.composerFocus)
+  const alt = useRef(fokus)
+  useEffect(() => { if (fokus !== alt.current) { alt.current = fokus; ta.current?.focus() } }, [fokus])
+
+  useLayoutEffect(() => {
+    const el = ta.current
+    if (!el) return
+    el.style.height = '45px'
+    const h = el.scrollHeight
+    const max = Math.round((document.querySelector('.ph')?.clientHeight ?? 800) / 3)
+    setLang(h >= 110)
+    el.style.height = `${zu ? 45 : Math.min(h, max)}px`
+    el.style.overflowY = !zu && h > max ? 'auto' : 'hidden'
+  }, [text, zu])
+
+  const leer = !text.trim() && !bilder.length && !zitate.length
+  const los = async (danach = false): Promise<void> => {
+    if (leer) { ta.current?.focus(); return }
+    if (geht) return
+    if (!da) { melde('Geht raus, sobald der PC wieder da ist. Tippe dann noch einmal auf Senden.'); return }
+    ticken(true)
+    let t = emojifyOutsideCode(text.trim()), so: SendeExtra = {}
+    const b = await befehl(id, text.trim(), schreib)
+    if (b && b.art !== 'auftrag') { if (b.art === 'weg') schreib(''); return }
+    if (b) { t = emojifyOutsideCode(b.text); so = b.so }
+    let mit: Awaited<ReturnType<typeof hoch>> = { pfade: [], chips: [] }
+    if (bilder.length) { setGeht(true); mit = await hoch(bilder); setGeht(false); if (!mit) return }
+    if (getState().session?.id !== id) return
+    setzeAnhaenge(id, [])
+    schreib('')
+    if (danach) { const m = nimmZitate(id, t || (mit.pfade.length ? NUR_BILD : '')); queueLater(id, m.text, m.zitate, mit.pfade.length ? { dateien: mit.pfade, bilder: mit.chips } : undefined); return }
+    document.dispatchEvent(new CustomEvent('forge:unten'))
+    const m = nimmZitate(id, t)
+    await send(m.text, { ...so, ...(mit.pfade.length ? { attachments: mit.pfade, imageChips: mit.chips } : {}), ...(m.zitate ? { zitate: m.zitate } : {}) })
+  }
+
+  const plus = (e: React.MouseEvent<HTMLButtonElement>): void => {
+    const knopf = e.currentTarget
+    menue(knopf, [
+      { symbol: 'cam', text: 'Kamera', tun: () => kamera.current?.click() },
+      { symbol: 'pic', text: 'Fotos', tun: () => (kannFotos() ? fotosFenster({ platz: MAX_MOBILE_IMAGES - bilder.filter(istBild).length, nimm: (f) => void fotosDazu(id, f), alle: () => wahlFoto.current?.click() }) : wahlFoto.current?.click()) },
+      { symbol: 'file', text: 'Dateien', tun: () => wahlDatei.current?.click() },
+      null,
+      { symbol: 'folder', text: 'Aus dem Projekt', tun: () => projektDateiFenster(id, (p) => { const t = draftOf(id); const n = `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${p} `; fensterZu(); schreib(n, n.length) }) },
+      { symbol: 'foldplus', text: 'Ordner hinzufügen', tun: () => ordnerFenster(id) },
+      null,
+      { symbol: 'hand', text: 'Berechtigung', klein: modusName(mode), tun: berechtigungFenster }
+    ])
+  }
+  const stopp = laeuft && leer
+  return (
+    <>
+      <Karte />
+      <Etappen />
+      <Wartende id={id} />
+      <Getrennt />
+      <div className={`bx${zu ? ' kl' : ''}`}>
+        <Vorschlaege id={id} text={text} marke={marke} setze={schreib} />
+        {bilder.length > 0 && (
+          <div className="ath">{bilder.map((a) => (
+            <Angehaengt key={a.id} a={a} onGross={() => { const l = bilder.filter(istBild); gross(l.map((b) => ({ name: b.name, ...(b.bild ? { url: b.bild } : { datei: b.amPc!.bild!.file }) })), l.indexOf(a)) }}
+              onWeg={geht ? undefined : () => { ticken(); setzeAnhaenge(id, bilder.filter((b) => b !== a)) }} />))}</div>
+        )}
+        <ZitatKarten liste={zitate} onHin={onHin} onWeg={(z) => { ticken(); const zurueck = nimmZitatWeg(id, z.id); melde('Zitat entfernt', 'Rückgängig', zurueck) }} />
+        {lang && <button type="button" className="klb" aria-label="Feld verkleinern oder vergrößern" style={zu ? { transform: 'rotate(180deg)' } : undefined} onClick={() => setZu(!zu)}><Icon name="down" /></button>}
+        <textarea id="feld" ref={ta} rows={1} value={text} placeholder={laeuft ? 'Nachricht einreihen' : 'Auftrag oder Frage'} aria-label="Nachricht" style={lang ? { paddingRight: 44 } : undefined}
+          onChange={(e) => { schreib(e.target.value); setMarke(e.target.selectionStart ?? e.target.value.length) }} onSelect={(e) => setMarke(e.currentTarget.selectionStart ?? 0)}
+          onPaste={(e) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.length) { e.preventDefault(); dateienDazu(id, f) } }} />
+        <div className="br">
+          <button type="button" className="c" aria-label="Hinzufügen" onClick={plus}><Icon name="plus" /></button>
+          <button type="button" className="md cut" aria-label={`Modell ${modellName(model)}, Aufwand ${aufwandName(tune)}`} onClick={modellFenster}>{modellName(model)}{tune.effortLabel && <span>{tune.effortLabel}</span>}</button>
+          <button type="button" className={`go${stopp ? ' hlt' : ''}`} aria-label={stopp ? 'Anhalten' : geht ? 'Lädt hoch' : laeuft ? 'Gleich mitgeben' : 'Senden'} aria-busy={geht}
+            onClick={() => { if (stopp) { ticken(true); void abortRun() } else void los() }}
+            onContextMenu={(e) => { e.preventDefault(); if (laeuft && !leer) menue(e.currentTarget, [{ symbol: 'up', text: 'Gleich mitgeben', klein: 'Forge liest es beim nächsten Schritt', tun: () => void los() }, { symbol: 'clock', text: 'Danach senden', klein: 'Als eigener Auftrag', tun: () => void los(true) }]) }}>
+            {geht ? <Punkte /> : <Icon name={stopp ? 'stop' : 'up'} />}
+          </button>
+        </div>
+        <input ref={wahlFoto} type="file" accept="image/*" multiple hidden onChange={(e) => { dateienDazu(id, e.target.files); e.target.value = '' }} />
+        <input ref={wahlDatei} type="file" multiple hidden onChange={(e) => { dateienDazu(id, e.target.files); e.target.value = '' }} />
+        <input ref={kamera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { dateienDazu(id, e.target.files); e.target.value = '' }} />
+      </div>
+    </>
+  )
+}
+
+/** Wartende Nachricht: der eigene Text, davor die Zeichen fuer Zitat und Bilder. */
+function WartText({ text, bilder }: { text: string; bilder?: number }): React.JSX.Element {
+  const z = zitateZu(text)
+  return <span className="cut">{z && <span className="zq-wart"><ZitatZeichen size={14} /></span>}{!!bilder && <span className="zq-wart"><Icon name="pic" /></span>}{eigenerText(text, z) || (z ? zitatZeile(z.liste[0]!, 120) : '')}</span>
+}
+/** Nachrichten, die waehrend des Laufs warten: mit "Jetzt", Ändern, Zurückziehen. Ändern holt alles zurueck, auch Zitate und Bilder. */
+function Wartende({ id }: { id: string }): React.JSX.Element | null {
+  const runId = useStore((s) => s.activeRunId)
+  const st = useStore((s) => (s.activeRunId ? s.steering[s.activeRunId] : undefined))
+  const q = useStore((s) => s.queued[id])
+  if (!st?.length && !q?.length) return null
+  return (
+    <>
+      {runId && st?.map((w) => (
+        <div key={w.id} className="wt"><WartText text={w.text} bilder={beigabenVon(w.id)?.dateien?.length} />
+          <button type="button" className="j" onClick={() => { ticken(); void steerNow(runId, w.id) }}>Jetzt</button>
+          <button type="button" aria-label="Ändern" onClick={() => { ticken(); const n = beigabenVon(w.id); void steerCancel(runId, w.id).then((ok) => { if (ok) insFeld(id, { text: w.text, ...n }) }) }}><Icon name="pen" /></button>
+          <button type="button" aria-label="Zurückziehen" onClick={() => { ticken(); void steerCancel(runId, w.id) }}><Icon name="x" /></button>
+        </div>))}
+      {q?.map((t, i) => (
+        <div key={`q${i}`} className="wt"><WartText text={t} bilder={beigabenZu(t)?.dateien?.length} />{runId ? <small>danach</small> : <button type="button" className="j" onClick={() => { ticken(); sendQueued(id, i) }}>Jetzt</button>}
+          <button type="button" aria-label="Ändern" onClick={() => { const n = beigabenZu(t); removeQueued(id, i); insFeld(id, { text: t, ...n }) }}><Icon name="pen" /></button>
+          <button type="button" aria-label="Zurückziehen" onClick={() => removeQueued(id, i)}><Icon name="x" /></button>
+        </div>))}
+    </>
+  )
+}
+
+/** Etappen des laufenden Auftrags als eine schmale Zeile; Antippen zeigt die ganze Liste und die Notizen. */
+const useEtappen = (): { runId: string | null; tasks: RunTask[] | undefined } => ({ runId: useStore((s) => s.activeRunId), tasks: useStore((s) => (s.activeRunId ? s.tasks[s.activeRunId] : undefined)) })
+function Etappen(): React.JSX.Element | null {
+  const { tasks } = useEtappen()
+  if (!tasks?.length) return null
+  return <button type="button" className="wt" onClick={() => fenster({ name: 'Etappen', inhalt: <EtappenListe /> })}><span className="cut">{etappenSatz(tasks)}</span><Icon name="right" /></button>
+}
+function EtappenListe(): React.JSX.Element {
+  const { runId, tasks } = useEtappen()
+  const notiz = useStore((s) => (s.activeRunId ? s.notes[s.activeRunId] : ''))
+  if (!runId || !tasks) return <p className="leer">Der Auftrag ist fertig.</p>
+  return (
+    <>
+      <ol className="etappen">{tasks.map((t) => <li key={t.id} data-stand={t.status}>{t.title}{t.summary && <small>{t.summary}</small>}</li>)}</ol>
+      {notiz?.trim() && <><div className="h3">Notizen</div><Text text={notiz} /></>}
+      <div className="acts"><Knopf text="In den Hintergrund" onClick={() => { fensterZu(); void bgVerschieben(runId) }} /><Knopf text="Anhalten" onClick={() => { fensterZu(); void abortRun() }} /></div>
+    </>
+  )
+}
+
+/** Beim Tippen: "/" zeigt Befehle, "@" Dateien aus dem Projekt, ":na" passende Emoji fuer die eigene Nachricht. */
+function Vorschlaege({ id, text, marke, setze }: { id: string; text: string; marke: number; setze: (t: string, zeiger?: number) => void }): React.JSX.Element | null {
+  const q = slashQueryOf(text)
+  const at = useMemo(() => /(^|\s)@([^\s@]*)$/.exec(text.slice(0, marke)), [text, marke])
+  const em = emojiQueryAt(text, marke)
+  const [l, setL] = useState<DateiTreffer[]>([])
+  const suche = at?.[2]
+  useEffect(() => {
+    if (suche === undefined) { setL([]); return }
+    let an = true
+    const t = setTimeout(() => sucheDateien(id, suche, 6).then((x) => { if (an) setL((x ?? []).filter((y) => !y.symbol)) }, () => undefined), 120)
+    return () => { an = false; clearTimeout(t) }
+  }, [id, suche])
+  const zeilen: { k: string; t: string; s?: string; tun: () => void }[] = []
+  if (q !== null) for (const c of filterMobileCommands(q)) zeilen.push({ k: c.name, t: `/${c.zeigen}`, s: c.desc, tun: () => { setze(''); if (c.arg) setze(`/${c.zeigen} `, c.zeigen.length + 2); else void befehl(id, `/${c.name}`, setze) } })
+  else if (suche !== undefined) for (const d of l) zeilen.push({ k: d.path, t: d.path, tun: () => { const bis = marke - suche.length; const n = `${text.slice(0, bis)}${d.path} `; setze(n + text.slice(marke), n.length) } })
+  else if (em) for (const e of searchEmoji(em.query, 5)) zeilen.push({ k: e.name, t: `${e.emoji} ${e.name}`, tun: () => { const r = applyEmoji(text, em, marke, e.emoji); setze(r.text, r.caret) } })
+  if (!zeilen.length) return null
+  return <div className="vor-liste" role="listbox" aria-label="Vorschläge">{zeilen.map((z) => <button key={z.k} type="button" role="option" aria-selected={false} onPointerDown={(e) => e.preventDefault()} onClick={() => { ticken(); z.tun() }}><span className="cut">{z.t}</span>{z.s && <small className="cut">{z.s}</small>}</button>)}</div>
+}

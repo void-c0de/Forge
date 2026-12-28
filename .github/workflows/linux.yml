@@ -1,0 +1,80 @@
+# Baut Forge fuer Linux (AppImage) und stellt es als Release "forge-linux" bereit. Nummer: build/ausgabe.json (scripts/ausgabe.mjs).
+# Bei einem kleinen Patch („Build 124 - Hotfix 1“) baut Linux nicht: Die Aenderungen kommen mit dem naechsten grossen Update.
+name: Linux-AppImage
+
+on:
+  push:
+    branches: [master]
+    # Reine Doku baut nicht neu. docs/llm/ fehlt hier mit Absicht: das Handbuch ist in Forge eingebaut (src/core/tools/handbook.ts),
+    # ebenso NEUIGKEITEN.json (src/core/neuigkeiten.ts).
+    paths-ignore: ['mobile/**', 'docs/harness/**', '*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # Welle 81: Darf dieser Stand heraus? Ein Hotfix endet hier, eine vergessene Nummer wird rot.
+  nummer:
+    runs-on: ubuntu-latest
+    outputs:
+      weiter: ${{ steps.nummer.outputs.weiter }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: 'blob:none'
+      - id: nummer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ausgabe.mjs pruefen linux
+
+  appimage:
+    needs: nummer
+    if: needs.nummer.outputs.weiter == 'ja'
+    runs-on: ubuntu-latest
+    # Welle 15: Veroeffentlichungen nacheinander (sonst loescht ein zweiter Lauf das Release des ersten mitten im Hochladen)
+    concurrency:
+      group: release-forge-linux
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # Welle 15: Commit-Betreffs seit dem letzten Build fuer manifest.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: node scripts/ausgabe.mjs env linux >> "$GITHUB_ENV"
+      - run: npm ci
+      # Electron-Binaerdatei sicher laden (electronDist zeigt auf node_modules/electron/dist)
+      - run: test -d node_modules/electron/dist || node node_modules/electron/install.js
+      # Welle 15: Build-Kennung fuer das Auto-Update (Nummer aus build/ausgabe.json + Commit stehen in der App)
+      - run: npx electron-vite build && npx electron-builder --config electron-builder.yml --linux AppImage --publish never
+        env:
+          FORGE_SHA: ${{ github.sha }}
+      - name: Ist dieser Stand noch der neueste?
+        id: noch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ausgabe.mjs pruefen linux
+      - name: Als Release veroeffentlichen
+        if: steps.noch.outputs.weiter == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dist/*.AppImage Forge.AppImage
+          # Welle 15: manifest.json (Build, Commit, Aenderungen seit dem letzten Build, sha256) fuer das Auto-Update
+          gh release download forge-linux -p manifest.json -O prev-manifest.json || true
+          gh release download forge-linux -p versions.json -O prev-versions.json || true
+          node scripts/release-manifest.mjs --platform linux --file Forge.AppImage --build $FORGE_BUILD --sha ${{ github.sha }} --prev prev-manifest.json --out manifest.json --exclude mobile --exclude STAND.md --neuigkeiten NEUIGKEITEN.json
+          # Welle 36: unveraenderliches Release dieses Builds (Versionswahl/Zurueckgehen in Einstellungen -> Updates)
+          BTAG="forge-linux-b$FORGE_BUILD"
+          gh release delete "$BTAG" --yes --cleanup-tag || true
+          gh release create "$BTAG" Forge.AppImage manifest.json --target ${{ github.sha }} --title "Forge für Linux – Build $FORGE_BUILD (Archiv)" --notes "Älterer Stand zum Zurückgehen; aktuell ist immer das Release forge-linux." --prerelease --latest=false
+          # versions.json (letzte 3 Builds) + Liste der zu loeschenden aelteren Build-Releases
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate --jq '.[].tag_name' > release-tags.txt || true
+          node scripts/release-versions.mjs --moving forge-linux --manifest manifest.json --prev prev-versions.json --tags release-tags.txt --keep 3 --out versions.json --prune-out prune-tags.txt
+          gh release delete forge-linux --yes --cleanup-tag || true
+          gh release create forge-linux Forge.AppImage manifest.json versions.json --target ${{ github.sha }} --title "Forge für Linux (Build $FORGE_BUILD)" --notes "Herunterladen, Rechtsklick > Eigenschaften > 'Als Programm ausführen' erlauben, doppelklicken." --latest=false
+          while read -r t; do if [ -n "$t" ]; then gh release delete "$t" --yes --cleanup-tag || true; fi; done < prune-tags.txt

@@ -1,0 +1,44 @@
+/* Gemeinsame Bausteine (docs/design/DESIGN.md): rollende Ergebniszahlen, Balken, Zieh-Griffe, Ordner-Symbol, weiches Klappen. */
+.plusminus, .zahl, .ergebnis { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.zahl.plus, .zahl.ok, .ergebnis.ok { color: var(--ok); }
+.zahl.minus, .zahl.bad, .ergebnis.bad { color: var(--bad); }
+.zahl { position: relative; transition: opacity .16s; }
+.zahl.leer, .ergebnis:has(> .zahl.leer) { opacity: 0; }
+.ergebnis { transition: opacity .2s; }
+.zahl.rollt { display: inline-flex; vertical-align: bottom; }
+.zahl.rollt > .zahl-text { position: absolute; inset: 0; opacity: 0; }
+.zahl-rolle { display: inline-flex; height: 1.4em; line-height: 1.4em; }
+.zahl-rolle i { display: block; height: 1.4em; font-style: normal; text-align: center; }
+.zahl-rolle i::before { content: attr(data-z); }
+.zahl-rolle > span { display: inline-block; height: 1.4em; overflow: hidden; mask: linear-gradient(transparent, currentColor 24% 76%, transparent); }
+.zahl-rolle > span > span { display: block; transition: transform .74s cubic-bezier(.18, 1.14, .32, 1); }
+
+/* Haken bei "Geprüft" zeichnet sich nach der Zahl */
+@keyframes haken { from { stroke-dashoffset: 18; } to { stroke-dashoffset: 0; } }
+.i.zeichnet path { stroke-dasharray: 18; animation: haken .5s .55s cubic-bezier(.4, 0, .2, 1) both; }
+
+.balken { display: flex; gap: 3px; height: 6px; }
+.balken i { display: block; height: 100%; min-width: 3px; border-radius: 3px; transform-origin: 0 50%; animation: balken .55s cubic-bezier(.2, .8, .2, 1) both; }
+.balken .plus { background: var(--ok); }
+.balken .minus { background: var(--bad); }
+@keyframes balken { from { transform: scaleX(0); } }
+
+.griff { position: absolute; z-index: 9; touch-action: none; }
+.griff:focus-visible { outline: 0; }
+.griff.rechts, .griff.links { top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+.griff.rechts { right: -4px; }
+.griff.links { left: -4px; }
+.griff.rechts::after, .griff.links::after { content: ""; position: absolute; inset: 0 3px; }
+.griff.oben { left: 0; right: 0; top: -9px; height: 17px; cursor: ns-resize; }
+.griff.oben::after { content: ""; position: absolute; left: 50%; top: 7px; width: 36px; height: 3px; margin-left: -18px; border-radius: 2px; }
+.griff:hover::after, .griff:focus-visible::after { background: var(--line2); }
+.griff.oben:hover::after, .griff.oben:focus-visible::after { background: var(--ink3); }
+.griff.zieht::after { background: var(--live) !important; }
+.gleich-zu > :not(.griff) { opacity: .35; transition: opacity .15s; }
+
+.ordner { overflow: visible; }
+.ordner .klappe { transform-box: fill-box; transform-origin: 0 100%; transition: transform .26s cubic-bezier(.3, .8, .3, 1.25); }
+.ordner.auf .klappe { transform: skewX(-20deg) scale(.95, .62); }
+.klapp { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .22s cubic-bezier(.3, .7, .3, 1), visibility .22s; }
+.klapp.auf { grid-template-rows: 1fr; visibility: visible; }
+.klapp > div { overflow: hidden; min-height: 0; }

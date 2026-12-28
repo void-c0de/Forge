@@ -1,0 +1,31 @@
+#!/bin/sh
+# Forge-Regel 1: Stand immer festhalten. Blockiert den Push, wenn keiner der neuen Commits STAND.md aendert.
+# Welle 28: warnt (blockiert nicht), wenn STAND.md geaendert ist, NEUIGKEITEN.json aber nicht.
+# Davor prueft scripts/privat.mjs, dass in den neuen Commits nichts Privates steht (Autor, Commit-Text, neue Zeilen): Was einmal auf GitHub
+# liegt, bleibt dort auffindbar.
+# Umgehung nur im Notfall: git push --no-verify
+remote="$1"
+LEER=4b825dc642cb6eb9a060e54bf8d69288fbee4904   # leerer Baum: Vergleich fuer den allerersten Commit
+eingabe=$(cat)
+if ! command -v node >/dev/null 2>&1; then
+  echo "PUSH ABGELEHNT: Node.js ist hier nicht zu finden, die Pruefung auf Privates kann nicht laufen. Push aus einem Terminal versuchen, in dem  node --version  geht."
+  exit 1
+fi
+printf '%s\n' "$eingabe" | node "$(dirname "$0")/../scripts/privat.mjs" --push "$remote" "$2" || exit 1
+while read local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac   # Loeschen eines Zweigs
+  case "$remote_sha" in *[!0]*) range="$remote_sha..$local_sha" ;; *) base=$(git merge-base "$local_sha" "$remote/master" 2>/dev/null); if [ -n "$base" ]; then range="$base..$local_sha"; elif git rev-parse -q --verify "$local_sha~1" >/dev/null 2>&1; then range="$local_sha~1..$local_sha"; else range="$LEER..$local_sha"; fi ;; esac
+  files=$(git diff --name-only "$range" 2>/dev/null)
+  if ! printf '%s\n' "$files" | grep -qx "STAND.md"; then
+    echo "PUSH ABGELEHNT: Die Commits ($range) aendern STAND.md nicht."
+    echo "Regel 1 in CLAUDE.md: Stand immer festhalten. STAND.md aktualisieren, committen, dann erneut pushen."
+    exit 1
+  fi
+  if ! printf '%s\n' "$files" | grep -qx "NEUIGKEITEN.json"; then
+    echo "HINWEIS: STAND.md ist geaendert, NEUIGKEITEN.json aber nicht."
+    echo "Regel 1 in CLAUDE.md: nach jeder Welle oben in NEUIGKEITEN.json einen Eintrag (Stichpunkte fuer den Benutzer) ergaenzen."
+  fi
+done <<EINGABE
+$eingabe
+EINGABE
+exit 0

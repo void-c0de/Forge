@@ -1,0 +1,2 @@
+Dieses Repository ist für die Öffentlichkeit gedacht. An dieser Datei erkennt das scripts/privat.mjs: Links auf Sitzungen sind dann auch in
+Commit-Texten verboten, und ohne eigene Liste privater Wörter geht kein Push hinaus. Nicht entfernen.

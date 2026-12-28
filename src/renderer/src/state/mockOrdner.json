@@ -1,0 +1,39 @@
+{
+ "wetter-app": {
+  "src/diagramm/woche.ts": "export function wochenDiagramm(tage: Tag[], breite = 640) {\n  const max = Math.max(...tage.map((t) => t.max))\n  const min = Math.min(...tage.map((t) => t.min))\n  return svg(breite, 220, [linie(tage, max, min), achse(tage)])\n}\n",
+  "src/anzeige.css": ":root {\n  --balken: #1d5fbf;\n  --text: #17303a;\n}\n\nh1 {\n  font-size: 64px;\n  font-weight: 500;\n}\n",
+  "src/anzeige.ts": "import { stunden } from './zeit'\nimport { ausschnitt } from './verlauf'\n\nexport function zeichne(tag: string, zone: string) {\n  const liste = stunden(tag, zone)\n  const [ab] = ausschnitt(liste)\n  return ab.map(balken).join('')\n}\n",
+  "src/seite.ts": "import { zeichne } from './anzeige'\n\nconst TAGE = ['2026-03-28', '2026-03-29', '2026-10-25']\n\nexport function seite(tag = TAGE[0]) {\n  return kopf(TAGE, tag) + zeichne(tag, 'Europe/Berlin')\n}\n",
+  "src/verlauf.ts": "export function ausschnitt(liste: Stunde[]) {\n  const jetzt = Date.now()\n  const i = liste.findIndex((h) => h.t > jetzt) - 1\n  const ab = liste.slice(Math.max(0, i))\n  const letzte = ab[ab.length - 1]\n  return [ab, letzte.uhr]\n}\n",
+  "src/zeit.ts": "export function stunden(tag: string, zone: string) {\n  const liste: Stunde[] = []\n  const start = tagesAnfang(tag, zone)\n  const ende = tagesEnde(tag, zone)\n  for (let t = start; t < ende; t += STUNDE) {\n    liste.push({ t, uhr: uhrzeit(t, zone) })\n  }\n  return liste\n}\n",
+  "test/anzeige.test.ts": "import { expect, it } from 'vitest'\nimport { zeichne } from '../src/anzeige'\n\nit('zeichnet einen Balken je Stunde', () => {\n  expect(zeichne('2026-03-12', 'Europe/Berlin')).toContain('00:00')\n})\n",
+  "test/diagramm.test.ts": "import { expect, it } from 'vitest'\nimport { wochenDiagramm } from '../src/diagramm/woche'\n\nit('zeichnet sieben Tage', () => {\n  expect(wochenDiagramm(TAGE).match(/<circle/g)).toHaveLength(7)\n})\n",
+  "test/verlauf.test.ts": "import { expect, it } from 'vitest'\nimport { ausschnitt } from '../src/verlauf'\n\nit('beginnt mit der laufenden Stunde', () => {\n  expect(ausschnitt(LISTE)[0][0].uhr).toBe('14:00')\n})\n",
+  "test/zeit.test.ts": "import { describe, expect, it } from 'vitest'\nimport { stunden } from '../src/zeit'\n\ndescribe('Stundenverlauf', () => {\n  it('zeigt am 29. März 23 Stunden', () => {\n    const h = stunden('2026-03-29', 'Europe/Berlin')\n    expect(h).toHaveLength(23)\n    expect(h[2].uhr).toBe('03:00')\n  })\n",
+  "FORGE.md": "# wetter-app\n\nPrüfen mit `npm test`, Vorschau mit `npm run dev`.\n\n## Gelernt\n\n- Der Wetterdienst ist nur ohne „api.“ vor dem Namen erreichbar.\n- Diagramme sind reines SVG, keine Bibliothek.\n\n",
+  "index.html": "<!doctype html>\n<html lang=\"de\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <title>Wetter</title>\n    <link rel=\"stylesheet\" href=\"/src/anzeige.css\" />\n  </head>\n  <body>\n    <div id=\"app\"></div>\n    <script type=\"module\" src=\"/src/seite.ts\"></script>\n  </body>\n</html>\n",
+  "package.json": "{\n  \"name\": \"wetter-app\",\n  \"private\": true,\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"test\": \"vitest run\"\n  },\n  \"devDependencies\": {\n    \"vite\": \"8.1.0\",\n    \"vitest\": \"5.0.3\"\n  }\n}\n"
+ },
+ "notizen": {
+  "src/liste.ts": "export function sortiere(n: Notiz[]) {\n  return [...n].sort((a, b) => b.zeit - a.zeit)\n}\n",
+  "src/suche.ts": "const glatt = (t: string) => t.normalize('NFC').toLowerCase()\n\nexport const finde = (n: Notiz[], q: string) =>\n  n.filter((x) => glatt(x.text).includes(glatt(q)))\n",
+  "test/suche.test.ts": "it('findet Umlaute', () => {\n  expect(finde(NOTIZEN, 'Tür')).toHaveLength(1)\n})\n",
+  "package.json": "{\n  \"name\": \"notizen\",\n  \"private\": true\n}\n"
+ },
+ "design-system": {
+  "farben.css": ":root {\n  --hinweis: #b7791f;\n  --hinweis-grund: #fdf3dc;\n  --fehler: #b93a31;\n  --ok: #2c7a4b;\n}\n",
+  "schrift.css": ":root {\n  --text: 16px/1.5 system-ui;\n}\n",
+  "bausteine/hinweis.css": ".hinweis {\n  color: var(--hinweis);\n  background: var(--hinweis-grund);\n  border-radius: 8px;\n}\n",
+  "bausteine/knopf.css": ".knopf {\n  min-height: 40px;\n}\n",
+  "README.md": "# design-system\n\nFarben, Schrift und Bausteine für alle Projekte.\n"
+ },
+ "wetter-server": {
+  "src/server.ts": "import { createServer } from 'node:http'\n\ncreateServer(antworte).listen(4000)\n",
+  "src/abruf.ts": "export async function hole(ort: Ort) {\n  return zwischenspeicher(ort, () => fetch(adresse(ort)))\n}\n",
+  "package.json": "{\n  \"name\": \"wetter-server\",\n  \"private\": true\n}\n"
+ },
+ "Vorlagen": {
+  "README.vorlage.md": "# {name}\n\n{beschreibung}\n",
+  "tsconfig.vorlage.json": "{\n  \"extends\": \"@tsconfig/strictest\"\n}\n"
+ }
+}

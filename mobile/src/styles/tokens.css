@@ -1,0 +1,32 @@
+/* Farben und Groessen der App. Dieselben Werte wie am PC (src/renderer/src/styles/tokens.css), neu sind nur --grund (der dunklere Boden
+   hinter der grossen Flaeche), --knopf und --card. Sonst steht nirgends in der App ein Farbwert. lib/look.ts setzt data-theme und data-akzent. */
+:root {
+  color-scheme: dark;
+  --grund: #0d0d0c; --bg: #171716; --up: #222220; --feld: #222220; --card: #242422; --hov: #2e2e2c; --knopf: #2a2a28;
+  --line: #2e2e2b; --line2: #41403c;
+  --ink: #ebeae6; --ink2: #aeaca5; --ink3: #8b8982;
+  --ok: #76b98f; --bad: #e5827a; --live: #f07d50; --auf-live: #171716;
+  --addbg: #1d2b22; --delbg: #331f1d;
+  --g1: #454440; --g2: #7a7871; --g3: #b6b4ac; --g4: #f0efeb;
+  --pille: #3a3a37; --schleier: rgb(0 0 0 / .56); --schatten: 0 14px 40px rgb(0 0 0 / .34);
+  --kreuz: #f4f3f0; --kreuz-auf: #1c1b19; --kino: #0d0d0c; --kino-ink: #ebeae6; --kino-ink2: #aeaca5; --kino-knopf: #2e2e2c;
+  --akz-glut: #f07d50; --akz-patina: #56bfae; --akz-stahl: #7fa8e6;
+  --sans: 'IBM Plex Sans', system-ui, Roboto, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --auf: cubic-bezier(.2, .8, .2, 1);
+  --fs: 1; /* Schriftgroesse aus den Einstellungen */
+  --s-key: #c9a3b6; --s-str: #a3b88f; --s-num: #d3b088; --s-fn: #9db3cf; --s-dim: #8b8982;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --grund: #e6e4df; --bg: #fcfcfb; --up: #ffffff; --feld: #ffffff; --card: #f3f2ef; --hov: #e9e7e2; --knopf: #fcfcfb;
+  --line: #e0ded8; --line2: #cbc8c0;
+  --ink: #1c1b19; --ink2: #5b5852; --ink3: #726f68;
+  --ok: #2c7a4b; --bad: #b93a31; --live: #c2461c; --auf-live: #ffffff;
+  --addbg: #e6f3ea; --delbg: #fae9e7;
+  --g1: #d6d3cb; --g2: #a5a29a; --g3: #6b6862; --g4: #1c1b19;
+  --pille: #dedbd4;
+  --akz-glut: #c2461c; --akz-patina: #0f766b; --akz-stahl: #2f5fae;
+  --s-key: #8a3d62; --s-str: #4c6b2f; --s-num: #8a5a1c; --s-fn: #2f5583; --s-dim: #726f68;
+}
+:root[data-akzent='patina'] { --live: var(--akz-patina); }
+:root[data-akzent='stahl'] { --live: var(--akz-stahl); }

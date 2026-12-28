@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Forge</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <!-- Welle 74: erstes Bild im Ton der Oberflaeche (--bg aus styles/tokens.css). Hell/Dunkel stellt der Hauptprozess ein (src/main/look.ts). -->
+    <style>
+      :where(body) { margin: 0; background: #171716; color: #8b8982; }
+      .splash { position: fixed; inset: 0; display: grid; place-items: center; }
+      @media (prefers-color-scheme: light) { :where(body) { background: #fcfcfb; color: #726f68; } }
+    </style>
+  </head>
+  <body>
+    <div id="root"><!-- Lade-Bild: das Zeichen von Forge, React ersetzt es beim Start (scripts/icons.mjs) --><!--forge-logo--><div class="splash"><svg width="56" height="56" viewBox="217 216 821 821" role="img" aria-label="Forge"><path fill="currentColor" d="M265 1024V461C265 333 368 229 500 229H886C944 229 990 276 990 334S944 440 886 440H574C518 440 472 486 472 542V636C472 672 491 702 524 719C509 735 500 756 500 781V919L405 1024Z"/><rect x="504" y="560" width="379" height="140" rx="70" fill="#f07d50"/></svg></div><!--/forge-logo--></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

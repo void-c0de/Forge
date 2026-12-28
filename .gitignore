@@ -1,0 +1,21 @@
+node_modules/
+out/
+dist/
+*.log
+.DS_Store
+.vite/
+coverage/
+forge-sessions/
+smoke-out/
+bench-out/
+# Projektnotizen, die Forge beim Lernen selbst anlegt - gehoeren dem, der hier arbeitet, nie ins Repository
+/FORGE.md
+# Ausgaben von Testlaeufen und Forge selbst (enthalten Ordnerpfade dieses PCs)
+/.forge/tmp/
+# uebersetzte Python-Dateien (enthalten Ordnerpfade)
+__pycache__/
+*.pyc
+# Signierschluessel der App
+*.keystore
+*.jks
+keystore.properties

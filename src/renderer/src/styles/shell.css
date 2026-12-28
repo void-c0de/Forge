@@ -1,0 +1,223 @@
+/* Aufbau des Fensters: linke Leiste | Chat | Seitenfenster. Masse aus docs/design/quelle/stil.css (.app .side .top .door .pan .ord). */
+
+.app { position: relative; display: grid; grid-template-columns: var(--sb-w) minmax(0, 1fr) var(--pan-w, 0px); grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; background: var(--bg); }
+.app.slim { grid-template-columns: 0 minmax(0, 1fr) var(--pan-w, 0px); }
+.main { grid-column: 2; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.view-anim, .main-chat { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+:root[data-zieht], :root[data-zieht] * { cursor: col-resize !important; user-select: none !important; }
+:root[data-zieht] iframe { pointer-events: none; } /* sonst verschluckt die Vorschau den Zeiger */
+
+/* ---- Kopf ---- */
+.hd { flex: none; display: flex; align-items: center; height: var(--head-h); padding: 0 8px; container-type: inline-size; -webkit-app-region: drag; }
+.hd::after { content: ""; flex: none; width: var(--knoepfe); } /* Platz fuer die Fensterknoepfe; die Grenzen (@container) meinen wie im Entwurf den ganzen Kopf */
+.app { --knoepfe: 108px; }
+.app:has(> .pan:not(.zu):not(.ueber)) .hd { --knoepfe: 0px; }
+.hd :is(button, input), .side, .pan-kopf button, .griff, .fenster, .pop, .dialog { -webkit-app-region: no-drag; } /* .pop und .dialog koennen ueber dem Kopf liegen: ohne das griffe dort das Verschieben des Fensters */
+.brand, .pan-kopf { -webkit-app-region: drag; }
+.top { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: var(--head-h); padding: 0 4px 0 8px; }
+.top-l { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
+.top-r { display: flex; align-items: center; gap: 8px; flex: none; }
+.top .sp { flex: 1; }
+.top .ttl { min-width: 40px; padding: 3px 6px; margin-left: -6px; border-radius: 6px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.top .ttl > .title-text { display: block; }
+.top .ttl.knopf:hover { background: var(--hov); }
+.top .ren { width: 420px; max-width: 420px; }
+.ob { display: inline-flex; align-items: center; gap: 7px; border-radius: 7px; }
+.top .ob { flex: none; max-width: 180px; height: 30px; padding: 0 8px; color: var(--ink3); white-space: nowrap; }
+.top .ob:hover, .top .ob[aria-expanded="true"], .ob2[aria-expanded="true"] { background: var(--hov); color: var(--ink); }
+.top .ob span { overflow: hidden; text-overflow: ellipsis; }
+.top .ob b { font-weight: 500; font-size: var(--fs-12); color: var(--ink2); }
+.tb { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 7px; color: var(--ink2); white-space: nowrap; }
+.tb:hover, .tb[aria-pressed="true"] { background: var(--hov); color: var(--ink); }
+.jb { display: inline-flex; align-items: center; gap: 7px; }
+.dot-live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--live); }
+/* „Neuigkeiten“ nach einem Update, ganz vorn rechts. Nur wenn es neben Titel und Ordner eng wird, bleibt der Punkt allein. */
+.news-zeichen { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 30px; padding: 0 11px; border-radius: 7px; background: var(--hov); font-size: var(--fs-13); font-weight: 500; white-space: nowrap; animation: zeichen-da .18s; }
+.news-zeichen:hover { background: var(--line2); }
+.news-zeichen i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--live); }
+.news-zeichen.geht { opacity: 0; translate: 0 -6px; pointer-events: none; transition: opacity .18s, translate .18s; }
+@keyframes zeichen-da { from { opacity: 0; translate: 0 -6px; } }
+@container (max-width: 700px) { .top:has(.ob) .news-zeichen { width: 30px; padding: 0; } .top:has(.ob) .news-zeichen span { display: none; } }
+@container (max-width: 660px) { .top .ob span { display: none; } .top, .top-l, .top-r { gap: 4px; } }
+@container (max-width: 480px) { .top .tb { padding: 0 8px; } .top, .top-l, .top-r { gap: 2px; } }
+
+.door { position: relative; width: 36px; height: 34px; flex: none; border-radius: 8px; display: grid; place-items: center; color: var(--ink2); }
+.door:hover { background: var(--hov); color: var(--ink); }
+.door i { position: relative; box-sizing: border-box; width: 17px; height: 15px; border: 1.5px solid currentColor; border-radius: 3.5px; overflow: hidden; }
+.door i::before { content: ""; position: absolute; inset: 0 auto 0 0; box-sizing: border-box; width: 6.5px; border-right: 1.5px solid currentColor; transform: translateX(-3px); transition: transform .22s cubic-bezier(.3, .7, .3, 1), background .22s; }
+.door.r i::before { inset: 0 0 0 auto; border-right: 0; border-left: 1.5px solid currentColor; transform: translateX(3px); }
+/* Punkt: Leiste ist eingefahren und unten in ihr stuende etwas (Modell-Server, Update) */
+.door b { position: absolute; top: 4px; right: 3px; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid var(--bg); border-radius: 50%; background: var(--ink2); }
+.door b.sig { background: var(--live); }
+.door b.bad { background: var(--bad); }
+.door.auf i::before { transform: none; background: color-mix(in srgb, currentColor 38%, transparent); }
+
+/* Minimieren, Maximieren, Schliessen: immer in der Ecke des Fensters, ueber Kopf bzw. Reiterzeile */
+.fenster { position: absolute; top: 0; right: 0; z-index: 14; display: flex; height: var(--head-h); }
+.fenster button { width: 36px; display: grid; place-items: center; color: var(--ink2); }
+.fenster button:hover { background: var(--hov); color: var(--ink); }
+.fenster button.zu:hover { background: var(--bad); color: var(--bg); }
+.fenster button:focus-visible { outline-offset: -2px; }
+
+.tb-menu { position: relative; }
+
+/* ---- Linke Leiste ---- */
+.side { grid-column: 1; grid-row: 1; position: relative; z-index: 3; width: var(--sb-w); min-height: 0; display: flex; flex-direction: column; padding: 10px 8px; background: var(--side); border-right: 1px solid var(--line); transition: translate .22s cubic-bezier(.3, .7, .3, 1), visibility .22s; }
+.slim > .side { translate: -100%; visibility: hidden; }
+.brand { display: flex; align-items: center; gap: 9px; margin: -10px -8px 0; padding: 14px 16px 12px; font-weight: 600; font-size: var(--fs-15); }
+.forge-zeichen .glut { fill: var(--live); }
+.nav { display: flex; align-items: center; gap: 10px; flex: none; width: 100%; height: 34px; padding: 0 8px; border-radius: 7px; color: var(--ink); }
+.nav:hover, .nav.on { background: var(--hov); }
+.nav .k { margin-left: auto; color: var(--ink3); font-size: var(--fs-12); }
+.find { display: flex; align-items: center; gap: 10px; flex: none; height: 34px; padding: 0 8px; border-radius: 7px; color: var(--ink2); }
+.find:focus-within { background: var(--up); outline: 1px solid var(--line2); }
+.find input, .find input:hover, .find input:focus { flex: 1; min-width: 0; height: 100%; min-height: 0; padding: 0; border: 0; background: none; outline: 0; }
+.find input::placeholder { color: var(--ink2); opacity: 1; }
+.nav:focus-visible, .pj:focus-visible, .hpl:focus-visible, .sb-mehr:focus-visible, .sb-item:focus-visible { outline-offset: -2px; }
+.sb-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin-top: 12px; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.sb-proj { position: relative; }
+.pj { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; margin-top: 10px; padding: 0 8px; border-radius: 7px; color: var(--ink3); font-size: var(--fs-13); }
+.pj:hover { background: var(--hov); color: var(--ink2); }
+.pj.still:hover { background: none; }
+.pj.drop { background: color-mix(in srgb, var(--live) 18%, transparent); color: var(--ink); }
+.pj-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj .cz { margin-left: auto; font-size: var(--fs-12); opacity: 0; transition: opacity .2s; }
+.pj.zu .cz { opacity: 1; }
+.pj .ld2 { display: none; }
+.pj.zu .ld2 { display: block; }
+/* „+“ am Projekt: beim Ueberfahren, mit der Tastatur und auf Beruehr-Bildschirmen immer */
+.pjw { position: relative; }
+.hpl { position: absolute; right: 4px; bottom: 1px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--ink2); opacity: 0; }
+.pjw:hover .hpl, .hpl:focus-visible { opacity: 1; }
+.hpl:hover { background: var(--line); color: var(--ink); }
+.pjw:hover :is(.cz, .ld2), .pjw:focus-within:has(.hpl:focus-visible) :is(.cz, .ld2) { opacity: 0; }
+@media (hover: none) { .hpl { opacity: 1; } .pjw > .pj { padding-right: 38px; } .pjw:hover :is(.cz, .ld2) { opacity: 1; } .pjw:hover .pj:not(.zu) .cz { opacity: 0; } }
+/* „Mehr (12)“ unter den acht neuesten Chats */
+.sb-mehr { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px 0 30px; border-radius: 7px; color: var(--ink3); font-size: var(--fs-13); }
+.sb-mehr:hover { background: var(--hov); color: var(--ink2); }
+.pj.np { color: var(--ink3); margin-top: 14px; }
+.pj .ren { font-size: var(--fs-13); }
+.sb-proj.dragging { opacity: .45; }
+.sb-proj.drop-before::before, .sb-proj.drop-after::after { content: ""; position: absolute; left: 4px; right: 4px; height: 2px; background: var(--live); pointer-events: none; z-index: 5; }
+.sb-proj.drop-before::before { top: -1px; }
+.sb-proj.drop-after::after { bottom: -6px; }
+
+.sb-item { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 4px 0 30px; border-radius: 7px; cursor: pointer; }
+.sb-item:hover, .sb-item.busy, .sb-item.active, .sb-item.gewaehlt { background: var(--hov); }
+.sb-item.active { font-weight: 500; }
+.sb-item.gewaehlt { outline: 1px solid var(--line2); outline-offset: -1px; }
+.sb-item.zweig { padding-left: 46px; }
+.sb-item.zweig::before { content: ""; position: absolute; left: 33px; top: 0; bottom: 50%; width: 7px; border: solid var(--line2); border-width: 0 0 1px 1px; border-radius: 0 0 0 4px; }
+.sb-item.archived .sb-item-title { color: var(--ink2); }
+/* Stichwoerter: grau hinter dem Titel, nur ganze Woerter und nur, wo Platz bleibt (der Rest rutscht in eine unsichtbare zweite Zeile) */
+.sb-item-title:has(+ .sb-tags) { flex: 0 1 auto; }
+.sb-tags { flex: 1 1 0; min-width: 0; margin-left: -8px; /* ohne Platz auch kein Abstand: den bringt das <i> der ersten Zeile mit */ display: flex; flex-wrap: wrap; gap: 0 7px; height: 18px; overflow: hidden; color: var(--ink3); font-size: var(--fs-12); font-weight: 400; line-height: 18px; }
+.sb-tags > i { flex: none; width: 8px; margin-right: -7px; height: 18px; }
+.sb-item-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sb-pm { flex: none; padding-right: 6px; font-size: var(--fs-12); font-weight: 400; }
+.sb-item:hover .sb-pm, .sb-item:focus-within .sb-pm, .sb-item.busy .sb-pm { display: none; }
+.sb-more { display: none; flex: none; width: 28px; height: 28px; border-radius: 6px; place-items: center; color: var(--ink2); }
+.sb-more:hover { background: var(--line2); color: var(--ink); }
+.sb-item:hover .sb-more, .sb-item:focus-within .sb-more, .sb-item.busy .sb-more { display: grid; }
+.sb-st { position: absolute; left: 12px; width: 7px; height: 7px; border-radius: 50%; }
+.sb-st.live { background: var(--live); }
+/* wartet auf den Benutzer: steht still und hat einen Ring - so unterscheidet er sich vom blinkenden Punkt eines Chats, der arbeitet */
+.sb-st.fragt { background: var(--live); }
+.sb-st.fragt, .dot-live.fragt { outline: 1.5px solid var(--live); outline-offset: 2px; }
+.sb-st.ungesehen { background: var(--ink2); }
+.sb-st.bad { background: var(--bad); }
+.sb-item.zweig .sb-st { left: 16px; }
+input.ren { flex: 1; min-width: 0; height: 26px; min-height: 26px; padding: 2px 6px; border: 1px solid var(--live); border-radius: 5px; background: var(--up); font-weight: 400; }
+input.ren:focus { border-color: var(--live); outline: 0; }
+
+.sb-head { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 0 8px; color: var(--ink3); font-size: var(--fs-13); }
+.sb-empty { padding: 4px 8px; color: var(--ink3); font-size: var(--fs-13); }
+.sb-fulltext { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+.sb-hit { padding: 2px 0 6px; }
+.sb-hit-title, .sb-hit-snippet { display: block; width: 100%; padding: 4px 8px; border-radius: 7px; }
+.sb-hit-title { display: flex; align-items: baseline; gap: 8px; }
+.sb-hit-title:hover, .sb-hit-snippet:hover { background: var(--hov); }
+.sb-hit-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.sb-hit-proj { flex: none; }
+.sb-hit-snippet { padding-left: 16px; color: var(--ink2); font-size: var(--fs-13); line-height: 1.4; }
+.sb-hit-role { color: var(--ink3); }
+mark { background: color-mix(in srgb, var(--live) 24%, transparent); color: inherit; border-radius: 2px; }
+
+.foot { flex: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+/* ruhige Zeile, nur wenn etwas ansteht: Modell-Server, Update */
+.sb-leise, .tb-update { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; margin-bottom: 4px; padding: 0 8px; border-radius: 7px; color: var(--ink2); font-size: var(--fs-13); white-space: nowrap; }
+.sb-leise:hover, .sb-leise[aria-expanded="true"], .tb-update:hover, .tb-update[aria-expanded="true"] { background: var(--hov); color: var(--ink); }
+.sb-leise > i { flex: none; width: 7px; height: 7px; margin: 0 4.5px; border-radius: 50%; background: var(--line2); }
+.sb-leise > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.srv-zeile.startet > i { background: var(--live); }
+.srv-zeile.fehler > i { background: var(--bad); }
+.pop.info { width: 310px; padding: 12px 14px; }
+.pop.info h4 { margin: 0 0 8px; font-size: var(--fs-14); font-weight: 600; }
+.pop.info .kv { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.pop.info .kv > span:first-child { flex: none; } /* ein langer Wert schiebt sich nicht ueber den Namen */
+.pop.info .kv b { font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv-text { margin: 0 0 8px; color: var(--ink2); font-size: var(--fs-13); line-height: 1.5; overflow-wrap: anywhere; }
+.srv-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.srv-knoepfe:has(> :nth-child(3)) > .btn { padding-inline: 9px; } /* bei einem Fehler drei Knoepfe: so bleiben sie in einer Reihe */
+.orphan { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.orphan-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.orphan-confirm, .doc-confirm { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---- Seitenfenster rechts ---- */
+.pan { grid-column: 3; grid-row: 1; justify-self: end; position: relative; z-index: 4; width: var(--pw); height: 100%; min-height: 0; background: var(--bg); border-left: 1px solid var(--line); transition: translate .22s cubic-bezier(.3, .7, .3, 1), visibility .22s; }
+.pan.zu { translate: 100%; visibility: hidden; }
+.pan.ueber { position: absolute; right: 0; top: 0; bottom: 0; z-index: 10; /* ueber dem Griff des Eingabefelds (9) */ max-width: calc(100vw - 40px); }
+.pan.ueber:not(.zu) { box-shadow: var(--shadow); }
+.pi { position: relative; display: grid; grid-template-rows: var(--head-h) minmax(0, 1fr); height: 100%; overflow: hidden; container-type: inline-size; }
+.pan-kopf { display: flex; align-items: center; gap: 2px; height: var(--head-h); padding: 0 calc(6px + var(--knoepfe)) 0 10px; }
+.ts { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.ts::-webkit-scrollbar { display: none; }
+.t-huelle { flex: none; display: inline-flex; align-items: center; position: relative; }
+.ts .t { height: 32px; padding: 0 10px; border-radius: 7px; color: var(--ink2); white-space: nowrap; }
+.ts .t:hover { color: var(--ink); }
+.ts .t[aria-selected="true"] { background: var(--hov); color: var(--ink); font-weight: 500; }
+.ts .t:focus-visible { outline-offset: -2px; }
+.zusatz .t { padding-right: 26px; }
+.t-x { position: absolute; right: 4px; width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; color: var(--ink3); }
+.t-x:hover { background: var(--line2); color: var(--ink); }
+.pan-kopf .icon-btn { flex: none; }
+/* Neben den Fensterknoepfen wird es bei der schmalen Standardbreite eng: dann ruecken die Reiter zusammen */
+@container (max-width: 528px) { .ts { gap: 0; } .ts .t { padding: 0 7px; font-size: var(--fs-13); } .zusatz .t { padding-right: 22px; } }
+.pan-inhalt { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pan-inhalt > * { flex: 1; min-height: 0; }
+.pan-vorschau { display: flex; flex-direction: column; }
+.pan-vorschau[hidden] { display: none; }
+.pan-inhalt.mit-baum { margin-right: var(--baum); }
+.ord { position: absolute; right: 0; top: var(--head-h); bottom: 0; width: var(--baum); overflow: hidden; background: var(--bg); border-left: 1px solid var(--line); transition: translate .22s cubic-bezier(.3, .7, .3, 1), visibility .22s; }
+.ord.zu { translate: 102%; visibility: hidden; }
+.ord.over { width: min(272px, 86%); z-index: 6; background: var(--up); border-top: 1px solid var(--line); }
+.ord.over:not(.zu) { box-shadow: var(--shadow); }
+.oi { height: 100%; display: flex; flex-direction: column; padding: 0 8px 8px; }
+.over .oi { padding-top: 8px; }
+
+/* ---- Schmale Fenster: linke Leiste als Schublade, Seitenfenster fuellt ---- */
+@media (max-width: 820px) {
+  .app, .app.slim { grid-template-columns: 0 minmax(0, 1fr) 0; }
+  .side, .slim > .side { position: absolute; inset: 0 auto 0 0; z-index: 12; width: min(300px, 86vw); translate: none; visibility: visible; }
+  .side:not(.open) { translate: -102%; visibility: hidden; }
+  .side.open { box-shadow: var(--shadow); }
+  .side > .griff { display: none; }
+  .pan.ueber { max-width: none; }
+  .pan > .griff { display: none; }
+}
+:root[data-anim="off"] :is(.side, .pan, .ord, .door i::before) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .side, .pan, .ord, .door i::before { transition: none; } }
+
+/* ---- Startbildschirm ---- */
+.chat.empty { display: grid; }
+.empty-hint { height: 100%; }
+
+/* ---- Kompakter Modus ---- */
+html[data-density="compact"] .sb-item { height: 27px; }
+html[data-density="compact"] :is(.sb-more, .hpl) { height: 24px; }
+html[data-density="compact"] :is(.nav, .find) { height: 29px; }
+html[data-density="compact"] :is(.pj, .sb-head) { height: 26px; margin-top: 6px; }
+html[data-density="compact"] .chat-inner { gap: 4px; }
+html[data-density="compact"] .md p { margin: .4em 0; }
+html[data-density="compact"] .schritt { min-height: 25px; }

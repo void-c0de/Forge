@@ -1,0 +1,5 @@
+[
+  { "reasoning": "Erst nachsehen.", "toolCalls": [{ "name": "list_files", "arguments": { "depth": 1 } }] },
+  { "toolCalls": [{ "name": "read_file", "arguments": { "path": "package.json", "start_line": 1, "end_line": 20 } }] },
+  { "content": "Das Projekt ist ein Electron-Projekt. Keine Aenderung noetig." }
+]

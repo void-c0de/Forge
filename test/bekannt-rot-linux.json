@@ -1,0 +1,6 @@
+[
+  "test/bench-forge.test.ts > bench-forge --mock: Datei schreiben, verify rot, fixen, verify gruen, versteckte Tests laufen, results.jsonl",
+  "test/fixloop.test.ts > Fix-Loop-Durchsetzung Ansatzwechsel-Hinweis zerreisst keine Tool-Runde (tool-Nachrichten bleiben hinter dem Assistant)",
+  "test/thinking-notes.test.tsx > Denkaufwand je Schwierigkeit (Agent) 2x rot in Folge: xhigh-Hinweis als Nachricht, Nachdenken an, volles Budget - Systemprompt/effort unveraendert",
+  "test/welle27-cache.test.ts > Punkt 1: Fix-Lauf mit frischem kleinem Kontext Fix-Lauf-Prompt ist klein (System + Auftrag), enthaelt Aufgabe und Befunde; Nachrichten sind markiert"
+]

@@ -1,0 +1,176 @@
+/* Gespraech: Nachrichten, Antworttext, Code, Schritte, Karten. */
+
+.chat { position: relative; flex: 1; min-height: 0; overflow-y: auto; container: chat / inline-size; }
+.chat-inner { width: min(var(--col), 100%); margin: 0 auto; padding: 14px 20px 28px; display: flex; flex-direction: column; font-size: var(--chat-fs, var(--fs-15)); }
+.msg { display: flex; flex-direction: column; }
+.msg.user { align-items: flex-end; margin: 26px 0 18px; }
+.bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user .bubble { width: fit-content; max-width: 85%; padding: 9px 14px; border-radius: 12px; background: var(--hov); font-size: var(--fs-14); line-height: 1.55; }
+.msg.harness .bubble, .harness-inline { color: var(--ink3); font-size: var(--fs-13); border-left: 1px solid var(--line2); padding: 2px 0 2px 14px; white-space: pre-wrap; }
+.harness-inline { margin-top: 8px; }
+.msg.working { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 30px; font-size: var(--fs-14); }
+.msg.working .muted { color: var(--ink2); }
+.msg.working.cache-miss .wait-cache { color: var(--live); }
+.wait-cache, .wait-phases { flex-basis: 100%; margin-left: 22px; font-size: var(--fs-13); }
+.chat-older { align-self: center; overflow-anchor: none; }
+/* Jede Zeile malt fuer sich: aendert sich unten der laufende Text, holt Chromium alle anderen fertig aus dem Speicher (Zeichenzeit rund
+   ein Drittel). Die Zeile unter der Maus liegt vorn, damit ihre Knopfleiste in der Luecke klickbar bleibt. */
+.chat-inner > * { position: relative; z-index: 0; }
+.chat-inner > :is(:hover, :focus-within) { z-index: 1; }
+.chat-polster { overflow-anchor: none; }
+.jump-flash { animation: jumpFlash 2.2s ease-out; border-radius: var(--r2); }
+@keyframes jumpFlash { 0%, 40% { background: var(--hov); } }
+
+/* Aktionen an einer Nachricht: erst beim Darueberfahren */
+.w7-msg-wrap { align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; }
+/* Hoehe 26 liegt in der Luecke ueber der Nachricht (Abstand 26): die Leiste braucht keinen eigenen Platz und verdeckt keinen Schritt */
+.w7-msg-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; order: -1; height: 26px; margin-top: -26px; opacity: 0; }
+.w7-actions { display: flex; gap: 2px; height: 26px; margin: 0 0 -26px -8px; opacity: 0; }
+.w7-msg-foot .w7-actions { opacity: 1; margin: 0; }
+.w7-msg-foot, .msg.assistant > .w7-actions { position: relative; z-index: 1; pointer-events: none; }
+:is(.w7-msg-wrap:hover, .w7-msg-wrap:focus-within) > .w7-msg-foot, .w7-msg-foot.failed, .msg.assistant:hover > .w7-actions, .w7-actions:focus-within { opacity: 1; pointer-events: auto; }
+.w7-act { min-height: 26px; padding: 0 8px; border-radius: 6px; color: var(--ink3); font-size: var(--fs-13); }
+.w7-act:hover:not(:disabled) { background: var(--hov); color: var(--ink); }
+.w24-status { display: inline-flex; align-items: center; gap: 6px; color: var(--ink3); font-size: var(--fs-12); }
+.w24-status.failed { color: var(--bad); }
+
+/* Nachricht bearbeiten */
+.w7-edit { align-self: stretch; margin-left: 15%; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border: 1px solid var(--ink3); border-radius: 12px; background: var(--up); }
+textarea.w7-edit-input { resize: none; padding: 0; border: 0; background: none; line-height: 1.55; }
+.w7-edit-foot { display: flex; align-items: center; gap: 8px; }
+.w7-edit-foot > span { flex: 1; }
+
+/* ---- Antworttext ---- */
+.md { line-height: 1.62; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: .8em 0; }
+.md h1, .md h2, .md h3, .md h4 { margin: 1.4em 0 .5em; line-height: 1.35; font-weight: 600; }
+.md h1 { font-size: 1.2em; }
+.md h2 { font-size: 1.1em; }
+.md ul, .md ol { margin: .6em 0; padding-left: 1.5em; }
+.md li { margin: .25em 0; }
+.md blockquote { margin: .8em 0; padding: 0 0 0 14px; border-left: 2px solid var(--line2); color: var(--ink2); }
+.md code { background: var(--hov); padding: 1px 5px; border-radius: 4px; }
+.md pre code { background: none; padding: 0; font-size: inherit; }
+.md table { border-collapse: collapse; margin: .8em 0; font-size: var(--fs-14); }
+.md th, .md td { text-align: left; padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.md th { font-weight: 500; color: var(--ink2); }
+.md hr { margin: 1.4em 0; }
+/* Schreib-Cursor (lib/live-schreiber.ts): nimmt keinen Platz ein und trennt kein Wort; .cur-rest = Rest des entstehenden Worts, schon
+   gesetzt, aber noch nicht zu sehen */
+.cur { position: relative; }
+.cur::after { content: ""; position: absolute; left: 1px; bottom: .09em; width: 2px; height: 1.05em; background: var(--live); }
+.cur-rest { visibility: hidden; }
+.code-stueck { display: block; }
+
+/* ---- Code-Block ---- */
+.code-block { position: relative; margin: .9em 0; border: 1px solid var(--line); border-radius: var(--r2); background: var(--side); }
+.code-block pre { margin: 0; padding: 10px 14px; overflow-x: auto; font-size: var(--code-fs, var(--fs-code)); line-height: 1.6; }
+.code-block.mit-sprache pre { padding-top: 28px; }
+.code-lang { position: absolute; top: 6px; left: 14px; color: var(--ink3); font-size: var(--fs-12); }
+.code-copy, .exact-copy { min-height: 24px; padding: 0 8px; border-radius: 6px; color: var(--ink2); font-size: var(--fs-12); font-family: var(--sans); }
+.code-copy { position: absolute; top: 4px; right: 4px; opacity: 0; }
+.code-block:hover .code-copy, .code-copy:focus-visible, .code-copy.done { opacity: 1; }
+.code-copy:hover, .exact-copy:hover { background: var(--hov); color: var(--ink); }
+.code-block.numbered pre { display: flex; padding-left: 0; }
+.code-block.numbered pre > code { flex: none; }
+.code-ln { flex: none; margin-right: 16px; padding: 0 0 0 14px; min-width: 44px; text-align: right; white-space: pre; color: var(--ink3); background: var(--side); user-select: none; }
+.file-link { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.file-link:hover { text-decoration-color: currentColor; }
+
+/* Ausgaben bleiben Zeichen fuer Zeichen gleich: nie Leerzeichen zusammenfassen, Tabs 4 breit */
+.md code { white-space: pre-wrap; tab-size: 4; word-break: break-word; }
+/* Zeilennummern bleiben beim Rollen nach rechts stehen - nur dann, wenn man es tut: jede klebende Spalte waere sonst staendig eine eigene Flaeche */
+.code-block:is(:hover, :focus-within, .quer) .code-ln { position: sticky; left: 0; z-index: 1; }
+.code-block pre, .code-block pre code, .md pre code { white-space: pre; tab-size: 4; word-break: normal; }
+.exact { margin: 0; white-space: pre-wrap; tab-size: 4; word-break: break-word; font-size: var(--code-fs, var(--fs-code)); line-height: 1.6; }
+.exact-wrap { position: relative; }
+.exact-more > summary { cursor: pointer; color: var(--ink3); font-size: var(--fs-13); margin: 4px 0; list-style: none; }
+.exact-more > summary:hover { color: var(--ink); }
+.exact-more[open] > summary { display: none; }
+.exact-wrap > .exact-copy { position: absolute; top: 4px; right: 4px; z-index: 2; opacity: 0; background: var(--up); }
+.exact-wrap:hover > .exact-copy, .exact-copy:focus-visible { opacity: 1; }
+
+/* Klappzeilen ausserhalb der Schritte (Hintergrund-Leiste, Vertrauensbericht, Anhaenge). Schritte selbst: schritte.css */
+.reasoning-head {
+  display: flex; align-items: center; gap: 10px; width: calc(100% + 16px); min-height: 30px; margin-left: -8px; padding: 0 8px; border-radius: 7px; color: var(--ink2); font-size: var(--fs-14); text-align: left; }
+button.reasoning-head:hover { background: var(--side); }
+/* Laufender Gedanke: ein Fenster auf das Ende (column-reverse haelt es von selbst unten); ist er fertig, wird die Zeile nur wenig kuerzer */
+
+/* Befehl/Code, waehrend er geschrieben wird */
+.code-live { margin: 2px 0 8px 6px; padding-left: 16px; border-left: 1px solid var(--line2); font-size: var(--fs-code); }
+.code-live-h { display: flex; gap: 8px; align-items: baseline; width: 100%; padding: 2px 0; font-family: var(--mono); color: var(--ink2); }
+.code-live-label { flex: none; font-family: var(--sans); color: var(--ink3); }
+.code-live-head { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-live-b { padding: 2px 0 4px; line-height: 1.6; overflow-x: auto; cursor: pointer; }
+.code-live-b .exact { font-size: 1em; overflow-wrap: anywhere; }
+.code-live.clip:not(.open) .code-live-b { max-height: calc(var(--code-lines, 12) * 1.6em + 6px); overflow-y: hidden; }
+/* Code, den das Modell gerade schreibt: hoechstens 12 Zeilen, die neueste unten. column-reverse haelt das Ende von selbst im Bild. */
+.live-code { display: flex; flex-direction: column-reverse; max-height: calc(12 * 1.6em + 4px); overflow: auto; color: var(--ink2); font: var(--fs-code)/1.6 var(--mono); }
+.live-code-text { white-space: pre-wrap; tab-size: 4; overflow-wrap: anywhere; }
+.code-live-more { padding: 2px 0; color: var(--ink3); font-size: var(--fs-13); }
+.code-live-more:hover { color: var(--ink); }
+
+.w8-loop-note { color: var(--ink3); font-size: var(--fs-13); }
+
+.perm-preview { max-height: 200px; overflow: auto; }
+
+.hook-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.hook-list li { display: flex; flex-direction: column; }
+.hook-list code { word-break: break-all; white-space: pre-wrap; }
+
+/* Vertrauensbericht des Pruefers */
+.trust-pruefer_fehler .trust-head { color: var(--bad); }
+.trust-report { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: var(--fs-14); }
+.trust-head { display: flex; align-items: center; gap: 8px; }
+.trust-belegt .trust-icon { color: var(--ok); }
+.trust-sub { font-weight: 500; }
+.trust-facts, .trust-block ul { margin: 0; padding-left: 18px; }
+.trust-check { list-style: none; padding-left: 0 !important; }
+.trust-check label { display: flex; align-items: baseline; gap: 8px; }
+.pruefer-question > .verify-prompt-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+/* Etappen */
+
+/* Hintergrund-Aufgaben dieses Chats */
+
+/* Zurueckspulen */
+.w14-rewind { align-self: stretch; margin-left: 15%; margin-bottom: 18px; }
+.w14-rewind ul { margin: 2px 0 0 18px; padding: 0; max-height: 140px; overflow: auto; }
+.w14-rewind label { display: flex; align-items: center; gap: 8px; }
+
+/* Zum Ende springen: klebt am unteren Rand (Hoehe 0, verschiebt nichts) */
+.w18-jump-wrap { position: sticky; bottom: 0; height: 0; z-index: 6; display: flex; justify-content: center; pointer-events: none; }
+.w18-jump { position: absolute; bottom: 12px; pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; height: 32px; min-width: 32px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 99px; background: var(--up); color: var(--ink2); }
+.w18-jump:hover { background: var(--hov); color: var(--ink); }
+.w18-jump.has-new { padding-right: 14px; color: var(--ink); }
+.w18-jump-text { font-size: var(--fs-13); white-space: nowrap; }
+
+/* Bilder und Anhaenge in einer Nachricht */
+.bubble.with-attach .attach-chips { padding: 8px 0 0; }
+.attach-raw { margin-top: 4px; }
+.attach-block-name { color: var(--ink3); font-size: var(--fs-13); margin: 6px 0 2px; }
+.attach-block pre { max-height: 240px; overflow: auto; }
+.directive-chips { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--ink3); font-size: var(--fs-12); }
+
+/* Mittelklick-Schnellscrollen */
+.w18-autoscroll-anchor { position: fixed; z-index: 1000; width: 32px; height: 32px; margin: -16px 0 0 -16px; pointer-events: none; }
+.w18-autoscroll-anchor svg { display: block; width: 100%; height: 100%; }
+.w18-autoscroll-anchor .as-ring { fill: var(--up); stroke: var(--line2); stroke-width: 1; }
+.w18-autoscroll-anchor .as-dot { fill: var(--ink2); }
+.w18-autoscroll-anchor path { fill: var(--ink3); }
+.w18-autoscroll-anchor:not(.can-y) :is(.as-n, .as-s), .w18-autoscroll-anchor:not(.can-x) :is(.as-w, .as-e) { display: none; }
+.w18-autoscroll-anchor:is(.dir-n, .dir-ne, .dir-nw) .as-n, .w18-autoscroll-anchor:is(.dir-s, .dir-se, .dir-sw) .as-s, .w18-autoscroll-anchor:is(.dir-e, .dir-ne, .dir-se) .as-e, .w18-autoscroll-anchor:is(.dir-w, .dir-nw, .dir-sw) .as-w { fill: var(--ink); }
+html[data-middle-scroll-active], html[data-middle-scroll-active] * { cursor: all-scroll !important; user-select: none; }
+html[data-middle-scroll-active="n"] * { cursor: n-resize !important; }
+html[data-middle-scroll-active="s"] * { cursor: s-resize !important; }
+html[data-middle-scroll-active="e"] * { cursor: e-resize !important; }
+html[data-middle-scroll-active="w"] * { cursor: w-resize !important; }
+html[data-middle-scroll-active="ne"] * { cursor: ne-resize !important; }
+html[data-middle-scroll-active="nw"] * { cursor: nw-resize !important; }
+html[data-middle-scroll-active="se"] * { cursor: se-resize !important; }
+html[data-middle-scroll-active="sw"] * { cursor: sw-resize !important; }
+
+/* Erkannte Stichwoerter sind nur beim Tippen hinterlegt (composer.css); in Nachrichten bleibt der Text ruhig */
+.kw-try-text .kw { background: var(--hov); border-radius: 3px; }

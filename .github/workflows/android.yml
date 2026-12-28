@@ -1,0 +1,126 @@
+# Baut die Android-App (Forge Fernsteuerung) und stellt die APK als Release "forge-remote" bereit. Nummer: build/ausgabe.json, „app“
+# (scripts/ausgabe.mjs hotfix app | gross app). Auch bei einem Hotfix wird die APK ganz gebaut - aber nur, wenn die Nummer der App hochgezaehlt ist.
+name: Android-APK
+
+on:
+  push:
+    branches: [master]
+    # Die App importiert geteilten Code aus src/core und src/renderer/src/lib - Aenderungen dort bauen die APK ebenfalls neu.
+    # NEUIGKEITEN.json ist in die App eingebaut (src/core/neuigkeiten.ts).
+    paths: ['mobile/**', 'src/core/**', 'src/renderer/src/lib/**', 'NEUIGKEITEN.json', 'build/ausgabe.json', '.github/workflows/android.yml', 'scripts/release-manifest.mjs', 'scripts/release-versions.mjs']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # Welle 81: Darf dieser Stand heraus? Ohne neue Nummer gibt es keine neue App.
+  nummer:
+    runs-on: ubuntu-latest
+    outputs:
+      weiter: ${{ steps.nummer.outputs.weiter }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: 'blob:none'
+      - id: nummer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ausgabe.mjs pruefen app
+
+  apk:
+    needs: nummer
+    if: needs.nummer.outputs.weiter == 'ja'
+    runs-on: ubuntu-latest
+    # Welle 15: Veroeffentlichungen nacheinander (sonst loescht ein zweiter Lauf das Release des ersten mitten im Hochladen)
+    concurrency:
+      group: release-forge-remote
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # Welle 15: Commit-Betreffs seit dem letzten Build fuer manifest.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            mobile/package-lock.json
+            package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      # Ohne den festen Schluessel nimmt kein Handy die App als Update an - darum hier Schluss, bevor etwas gebaut oder ersetzt wird.
+      - name: Signierschluessel bereitstellen
+        env:
+          KS_B64: ${{ secrets.FORGE_KEYSTORE_B64 }}
+          KS_PW: ${{ secrets.FORGE_KEYSTORE_PASSWORD }}
+          # Kennung (SHA-256) des Schluessels, mit dem die App auf den Handys signiert ist. Sie steht in jeder APK und ist kein Geheimnis.
+          SCHLUESSEL: '3B:2E:48:E8:A7:E1:81:90:32:C7:4C:60:CC:C5:E4:DE:75:9B:A5:2D:6C:5A:23:08:D0:F4:C8:7E:87:F3:3D:DC'
+        run: |
+          fehler() { echo "::error::$1 Es wurde nichts gebaut und nichts veroeffentlicht. Anleitung: mobile/README.md, Abschnitt Fester Schluessel."; exit 1; }
+          [ -n "$KS_B64" ] || fehler "Das Secret FORGE_KEYSTORE_B64 (Signierschluessel der App) fehlt."
+          [ -n "$KS_PW" ] || fehler "Das Secret FORGE_KEYSTORE_PASSWORD (Passwort des Signierschluessels) fehlt."
+          printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > android/forge-release.keystore || fehler "Das Secret FORGE_KEYSTORE_B64 ist kein gueltiger Base64-Text."
+          keytool -list -keystore android/forge-release.keystore -storepass:env KS_PW -alias forge > /dev/null 2>&1 || fehler "Der Signierschluessel laesst sich nicht oeffnen: Passwort (FORGE_KEYSTORE_PASSWORD) oder Datei (FORGE_KEYSTORE_B64) stimmt nicht."
+          ist=$(keytool -list -v -keystore android/forge-release.keystore -storepass:env KS_PW -alias forge 2>/dev/null | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -n 1)
+          [ "$ist" = "$SCHLUESSEL" ] || fehler "Das ist nicht der Schluessel der bisherigen App (Secret FORGE_KEYSTORE_B64). Kein Handy naehme sie als Update an."
+      - run: node scripts/ausgabe.mjs env app >> "$GITHUB_ENV"
+        working-directory: .
+      # Android-SDK ist auf ubuntu-latest vorinstalliert ($ANDROID_HOME); setup-android@v3 scheitert an neuen cmdline-tools.
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      # Die App importiert geteilten Code aus ../src (Typen ziehen zod, undici, ws nach) - darum auch die PC-Abhaengigkeiten,
+      # ohne Electron-Download und ohne Install-Skripte
+      - run: npm ci --ignore-scripts
+        working-directory: .
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm ci
+      # Welle 15 (Pruefung): natives Update-Plugin auf der JVM testen (Token nur an api.github.com, sha256, .part, cleanup)
+      - run: bash test-native/run.sh
+      # Welle 15: Build-Kennung fuer das Auto-Update der App
+      - run: npm run build
+        env:
+          FORGE_SHA: ${{ github.sha }}
+      - run: npx cap sync android
+      - name: APK bauen
+        working-directory: mobile/android
+        env:
+          FORGE_KEYSTORE_FILE: forge-release.keystore
+          FORGE_KEYSTORE_PASSWORD: ${{ secrets.FORGE_KEYSTORE_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+      # Welle 72: kein upload-artifact mehr - die APK liegt schon in zwei Releases (unten). Die Kopien je Lauf (90 Tage) hatten den
+      # Artefakt-Speicher des Kontos gefuellt; der Schritt brach ab, BEVOR das Release dran war, und das Handy bekam keine Updates.
+      # Feste Download-Seite fuers Handy: Release "forge-remote" wird bei jedem Bau ersetzt.
+      - name: Ist dieser Stand noch der neueste?
+        id: noch
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ausgabe.mjs pruefen app
+      - name: Als Release veroeffentlichen
+        if: steps.noch.outputs.weiter == 'ja'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk Forge-Remote.apk
+          # Welle 15: manifest.json (Build, Commit, Aenderungen der App seit dem letzten Build, sha256) fuer das Auto-Update
+          gh release download forge-remote -p manifest.json -O prev-manifest.json || true
+          gh release download forge-remote -p versions.json -O prev-versions.json || true
+          node scripts/release-manifest.mjs --platform android --file Forge-Remote.apk --build $FORGE_BUILD --hotfix $FORGE_HOTFIX --sha ${{ github.sha }} --prev prev-manifest.json --out manifest.json --include mobile --neuigkeiten NEUIGKEITEN.json
+          # Welle 36: unveraenderliches Release dieses Builds (aeltere APK von Hand ladbar; Android verweigert Downgrades ohne Deinstallation)
+          BTAG="forge-remote-b$FORGE_BUILD"
+          gh release delete "$BTAG" --yes --cleanup-tag || true
+          gh release create "$BTAG" Forge-Remote.apk manifest.json --target ${{ github.sha }} --title "Forge Remote – $FORGE_NAME (Archiv)" --notes "Älterer Stand der App; aktuell ist immer das Release forge-remote. Ältere APKs lassen sich nur nach Deinstallation installieren." --prerelease --latest=false
+          # versions.json (letzte 3 Builds) + Liste der zu loeschenden aelteren Build-Releases
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate --jq '.[].tag_name' > release-tags.txt || true
+          node scripts/release-versions.mjs --moving forge-remote --manifest manifest.json --prev prev-versions.json --tags release-tags.txt --keep 3 --out versions.json --prune-out prune-tags.txt
+          gh release delete forge-remote --yes --cleanup-tag || true
+          gh release create forge-remote Forge-Remote.apk manifest.json versions.json --target ${{ github.sha }} --title "Forge Remote ($FORGE_NAME)" --notes "Android-App fuer den Forge-Fernzugriff. Auf dem Handy herunterladen und installieren; Updates einfach drueberinstallieren." --latest=false
+          while read -r t; do if [ -n "$t" ]; then gh release delete "$t" --yes --cleanup-tag || true; fi; done < prune-tags.txt

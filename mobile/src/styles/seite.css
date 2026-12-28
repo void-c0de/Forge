@@ -1,0 +1,28 @@
+/* Bedienbare Webseite im Blatt-Fenster (blatt/Vorschau.tsx). Bewegt wird nur transform. */
+.seite { display: flex; flex-direction: column; height: calc(100% - 58px); min-height: 380px; margin-bottom: -14px; }
+.kb .seite { min-height: 0; }
+.seite .web { flex: 1; height: auto; min-height: 0; position: relative; }
+.web-in { position: relative; overflow: hidden; touch-action: none; transition: transform .2s var(--auf); -webkit-user-select: none; user-select: none; outline: 0; }
+.band { position: absolute; inset: 0; will-change: transform; }
+.band canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.web-m { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; padding: 20px; text-align: center; background: var(--card); }
+.web-m .leer { padding: 0; }
+.web-f { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; background: var(--up); border-radius: 20px; box-shadow: 0 0 0 1px var(--line2), var(--schatten); padding: 14px 16px; animation: po .16s var(--auf); }
+.web-f p { margin: 0; font-size: calc(16.5px * var(--fs)); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; }
+.web-f small { display: block; color: var(--ink2); font-size: calc(14px * var(--fs)); margin-top: 2px; }
+.web-f .feld { margin-top: 12px; }
+.web-f.liste { display: flex; flex-direction: column; max-height: calc(100% - 16px); padding: 10px 8px 8px; }
+.web-f .kopf { display: flex; align-items: center; gap: 10px; padding: 0 4px 10px 10px; } .web-f .kopf b { flex: 1; font-weight: 600; }
+.web-f .kg { overflow-y: auto; margin: 0; overscroll-behavior: contain; border-radius: 14px; }
+.web-l { display: flex; align-items: center; gap: 4px; flex: none; min-height: 50px; padding-top: 6px; }
+.web-l button { min-width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; flex: none; color: var(--ink2); }
+.web-l button:active { background: var(--card); } .web-l button:disabled { opacity: .35; }
+.web-l .ad { flex: 1; min-width: 0; display: block; text-align: center; padding: 0 12px; font-size: calc(14.5px * var(--fs)); }
+.web-l .ad .cut { display: block; }
+.web-l.schreibt { background: var(--card); border-radius: 26px; padding: 4px; margin-top: 8px; box-shadow: inset 0 0 0 1px var(--line2); align-items: flex-end; }
+.web-l input, .web-l textarea { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: calc(17px * var(--fs)); padding: 10px 12px; resize: none; }
+.web-l input[type='color'] { padding: 6px 12px; }
+.web-l .go { background: var(--ink); color: var(--bg); }
+.kb .fe .sb:has(.schreibt) { padding-bottom: 10px; }
+.band .stelle { position: absolute; left: 0; top: 0; z-index: 2; border: 2px solid var(--live); border-radius: 8px; pointer-events: none; animation: st .2s; }
+@keyframes st { from { opacity: 0; } }

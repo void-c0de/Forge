@@ -1,0 +1,7 @@
+{
+  "hinweis": "Das Zeichen von Forge (Vorlage: assets/logo/forge-glyph.svg). Einzige Quelle der Form: Oberfläche, Infobereich und scripts/icons.mjs lesen sie hier. Nach einer Änderung: npm run icons.",
+  "feld": 1254,
+  "f": "M265 1024V461C265 333 368 229 500 229H886C944 229 990 276 990 334S944 440 886 440H574C518 440 472 486 472 542V636C472 672 491 702 524 719C509 735 500 756 500 781V919L405 1024Z",
+  "balken": { "x": 504, "y": 560, "w": 379, "h": 140, "r": 70 },
+  "farben": { "grund": "#171716", "f": "#ebeae6", "glut": "#f07d50" }
+}

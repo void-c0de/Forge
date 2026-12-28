@@ -1,0 +1,3 @@
+{
+  "verify": "npm run typecheck && npm run test:verify && npm run build"
+}

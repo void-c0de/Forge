@@ -1,0 +1,661 @@
+FORGE - lokaler Coding-Agent (Electron + React + TypeScript)
+=============================================================
+
+STARTEN
+-------
+Doppelklick auf "Forge.lnk" auf dem Desktop. Fertig.
+(Die Verknuepfung zeigt auf dist\win-unpacked\Forge.exe im Forge-Ordner.
+ Fehlt sie: im Forge-Ordner  npm run dist  und danach  npm run shortcut  ausfuehren.)
+
+WAS FORGE BEIM START TUT
+------------------------
+- Forge prueft, ob der Modell-Server (llama-swap auf http://127.0.0.1:8080) erreichbar ist.
+- Ist er aus und "Server automatisch starten" eingeschaltet (Einstellungen -> Modell), startet
+  Forge llama-swap selbst, sobald du die erste Nachricht schickst. Dein Auftrag wartet solange
+  in der Warteschlange - einfach tippen und abschicken.
+- Laeuft bereits ein fremder Modell-Server (llama-server.exe / llama-swap.exe, nicht von Forge
+  gestartet), startet Forge NIE einen zweiten: zwei Modelle gleichzeitig koennen den PC abstuerzen
+  lassen. Die Status-Pille unten links zeigt dann orange "fremder Server laeuft".
+- Server-Logs: %APPDATA%\Forge\logs\llama-swap-<Datum>.log
+- Daten (settings.json, sessions\, projects.json, usage.json): %APPDATA%\Forge
+
+KOPFZEILE (eigene Titelleiste, rahmenloses Fenster)
+--------------------------------------------------
+- Mitte: Modell-Auswahl. Die Liste kommt direkt von llama-swap (alle Modelle aus
+  llama-swap.yaml, das geladene ist markiert). Auswahl gilt fuer neue Auftraege.
+  Daneben der Projektordner-Chip: Klick = anderen Ordner waehlen (neue Unterhaltung dort).
+- Rechts: Terminal (Ausgaben laufender Befehle), Dateien, Web (letzte Suchergebnisse),
+  Drei-Punkte-Menue (Aenderungen des letzten Laufs, Unterhaltung exportieren, Pruefbefehl
+  jetzt ausfuehren, Hintergrundaufgaben, "Computer wach halten", Nutzungsuebersicht,
+  Einstellungen) und die Fensterknoepfe Minimieren / Maximieren / Schliessen.
+- Doppelklick auf die Leiste = maximieren.
+
+PROJEKT WAEHLEN
+---------------
+- Seitenleiste -> "Projekte" -> "Ordner waehlen ..." oder der Projekt-Chip in der Kopfzeile.
+  Jede Unterhaltung gehoert fest zu einem Projektordner; alle Tools (lesen, schreiben,
+  Befehle) arbeiten nur innerhalb dieses Ordners.
+
+MODUS (links neben dem Eingabefeld)
+-----------------------------------
+- Auto:            alle Tools laufen ohne Rueckfrage (Standard).
+- Manuell:         Schreiben, Befehle UND Internet fragen vorher per Karte im Chat
+                   (Erlauben / Immer / Ablehnen).
+- Bearbeitungen automatisch: Dateiaenderungen frei, Befehle und Internet fragen.
+- Plan:            nur lesen und im Internet suchen, der Agent liefert einen Plan und
+                   aendert nichts.
+
+INTERNET (web_search / web_fetch)
+---------------------------------
+Das Modell kann ueber SearXNG (http://127.0.0.1:8888) suchen und einzelne Seiten laden.
+Forge startet SearXNG beim Start und mit dem Modell-Server mit, wenn es installiert ist
+(Einstellungen -> Wissen & Werkzeuge: "SearXNG automatisch starten", "SearXNG-Ordner"; ueblich ist
+der Ordner searxng im Benutzerordner). Laeuft es nicht, meldet das Tool
+"Suche nicht verfuegbar". Keine Cloud-API, keine Telemetrie.
+
+DER VERIFY-ZWANG
+----------------
+Forge glaubt dem Modell nicht, dass etwas "behoben" ist. Nach jeder Dateiaenderung muss
+der Agent das Tool "verify" ausfuehren = den Pruefbefehl des Projekts:
+  - <Projekt>\forge.json  mit  { "verify": "npm run build && npm test" }   (hat Vorrang)
+  - sonst automatisch: package.json (build/test), pytest, cargo, cmake, make
+  - oder Override in Einstellungen -> "verify-Befehl (Override)".
+Meldet das Modell "Fertig", obwohl verify nach der letzten Aenderung nicht gruen war, weist
+Forge die Antwort zurueck und laesst es weiterarbeiten (max. 3x, dann Status "unvollstaendig").
+Derselbe Fehler dreimal -> Forge fordert einen Ansatzwechsel. Die Fertig-Karte mit gruenem
+Haken erscheint nur bei gruenem verify.
+
+HOERT NICHT MEHR MITTENDRIN AUF (Welle 13c)
+-------------------------------------------
+- Fertig ist ein Auftrag nur mit "## Fertig" (oder bei einer echten Rueckfrage an dich). Antwortet
+  das Modell mitten in der Arbeit nur mit Text, schickt Forge unsichtbar den Hinweis "Kein Tool-Call -
+  ist die Aufgabe offen, rufe das naechste Tool auf, sonst schreibe ## Fertig" (max. 3x je Auftrag,
+  nach jedem Fortschritt wieder 3x). Fragen, Erklaerungen, Begruessungen und der Plan-Modus enden
+  wie bisher mit der Antwort.
+- Todo-Liste: das Modell darf auch bei kleinen Aufgaben eine Todo-Liste fuehren (set_tasks todo=true).
+  Sind Punkte offen (auch "- [ ]" im Notizblock), wird "Fertig" abgelehnt und die Punkte genannt.
+- Endet ein Auftrag unvollstaendig (Rundenlimit, Token-Limit, verify rot, offene Punkte ...), steht der
+  Grund als Nachricht im Chat, dazu ein Hinweis je Grund und der Knopf "Weiter" (Desktop und Handy).
+  "Weiter" setzt die urspruengliche Aufgabe fort (gleiche Denkstufe, Kritiker kennt die Aufgabe).
+- Rundenlimit: Einstellungen -> Verhalten -> "Max. Modellrunden" (Standard 80, zaehlt nur Antworten des Modells).
+- verify-Zeitlimit: Einstellungen -> Verhalten -> "verify-Zeitlimit" (Standard 600 s). Ein Zeitlimit ist
+  KEIN Rot: die Werkzeugkarte zeigt "verify Zeitlimit", Abschluss bleibt moeglich.
+- Stichwoerter: "aendere nichts an den Tests, fixe X" ist kein "nur lesen" mehr, "nicht ohne verify"
+  kein "ohne verify"; "plane und setze dann um" bekommt keinen Nur-Plan-Hinweis.
+
+BEDIENUNG (Eingabe, Chat, Aenderungen)
+--------------------------------------
+- Warteschlange: Waehrend ein Auftrag laeuft, einfach weitertippen und Enter druecken - die
+  Nachricht wartet ueber dem Eingabefeld und wird nach dem Lauf gesendet. Klick auf den Text =
+  bearbeiten, "Jetzt senden" = laufenden Auftrag abbrechen und sofort senden, x = entfernen.
+- Auswahl-Leiste: Text in einer Antwort markieren -> kleine Leiste. "Zitieren" fuegt den Text
+  als Zitat ins Eingabefeld, "Antworten" schickt Zitat + deine Antwort gleich ab.
+- /-Befehle: "/" am Anfang des Eingabefelds oeffnet ein Menue (Pfeil hoch/runter, Enter, Esc;
+  Tippen filtert).
+    /neu          neue Unterhaltung im aktuellen Projekt
+    /plan <Text>  diese eine Aufgabe nur planen (Modus Plan), danach gilt wieder dein Modus
+    /verify       Pruefbefehl jetzt ausfuehren (gruen/rot im Chat)
+    /komprimieren Kontext jetzt zusammenfassen
+    /modell <Name>  Modell wechseln
+    /skill <Name>   Skill fuer diese Nachricht nutzen
+    /export       Unterhaltung als Markdown-Datei speichern
+- @datei: "@" im Text zeigt Dateien des Projekts (Teil des Namens tippen). Auswahl setzt den
+  Pfad in den Text und haengt die Datei als Anhang an. Pfeiltasten, Enter, Esc.
+- Entwurf: Was du tippst, bleibt pro Unterhaltung erhalten (auch beim Wechseln). Pfeil hoch im
+  leeren Feld holt deine letzte Nachricht zurueck.
+- Bearbeiten / Neu generieren: Maus ueber eine eigene Nachricht -> "Bearbeiten" (Text kommt ins
+  Feld, der Verlauf wird ab dort abgezweigt; die alte Unterhaltung bleibt). Maus ueber eine
+  Antwort -> "Kopieren" oder "Neu generieren" (zweigt vor der Antwort ab und fragt nochmal).
+- Diff-Vorschau: Im Modus Manuell zeigt die Erlaubnis-Karte bei write_file/edit_file, was sich
+  aendert (rot = entfernt, gruen = neu).
+- Aenderungen und Rueckgaengig: Nach einem Lauf zeigt "Aenderungen (N)" (oder Menue ... ->
+  "Aenderungen des letzten Laufs") alle geaenderten Dateien mit Vorschau. "Rueckgaengig"
+  stellt den Stand vor dem Auftrag wieder her und loescht neu angelegte Dateien. Dafuer legt
+  Forge Kopien unter %APPDATA%\Forge\backups an (letzte 20 Auftraege; abschaltbar in
+  Einstellungen -> Verhalten). Dateien, die nur ein Befehl (run_command) aendert, werden nicht gesichert.
+  Wurde eine Datei nach dem Auftrag noch einmal geaendert (naechster Auftrag oder von Hand), zeigt
+  das Panel "Konflikt" und "Rueckgaengig" laesst genau diese Datei unveraendert - so geht nichts verloren.
+- Auto-Verify: Sagt das Modell "Fertig", ohne dass nach der letzten Aenderung ein gruener
+  Pruefbefehl lief, fuehrt Forge den Pruefbefehl selbst aus. Gruen = Abschluss, Rot = das Modell
+  arbeitet am Fehler weiter. Abschaltbar in Einstellungen -> Verhalten.
+- Menue ... in der Kopfzeile: "Unterhaltung exportieren" und "Pruefbefehl jetzt ausfuehren"
+  (wie /export und /verify).
+- Benachrichtigung: Ist ein Auftrag fertig oder wartet Forge auf eine Erlaubnis, waehrend das
+  Fenster nicht im Vordergrund ist, zeigt Windows eine Meldung und die Taskleiste blinkt. Klick
+  auf die Meldung holt Forge nach vorn. Ein/Aus und "Test-Benachrichtigung" in
+  Einstellungen -> Aussehen.
+- Fensterposition: Forge merkt sich Groesse, Platz und "maximiert" (%APPDATA%\Forge\window.json)
+  und startet genauso wieder; ist der Bildschirm nicht mehr da, oeffnet es an der Standardposition.
+  Abschaltbar in Einstellungen -> Aussehen.
+
+NUTZUNGSUEBERSICHT
+------------------
+Drei-Punkte-Menue -> "Nutzungsuebersicht": Sitzungen, Nachrichten, Token, aktive Tage,
+Spitzenstunde, bevorzugtes Modell, Kalender-Heatmap und Tagesverlauf (Alle / 30 T / 7 T).
+Die Zahlen liegen nur lokal in %APPDATA%\Forge\usage.json.
+
+KONTEXTANZEIGE (Leiste unter dem Eingabefeld, rechts)
+---------------------------------------------------
+Zeigt belegte Tokens / Kontextfenster. Hover = Details (Tempo, letzte Antwort), Klick =
+Kompression ausloesen oder alte Tool-Ausgaben entfernen. Ab 40 % komprimiert Forge selbst.
+
+EINSTELLUNGEN (Zahnrad unten links)
+-----------------------------------
+Abschnitte Verbindung, Server, Agent, Qualitaet, Internet, Wissen, Skills, Stichwoerter, Darstellung,
+Fernzugriff, Daten. Jedes Feld hat einen Hilfetext mit sicherem Standardwert. "Verbindung testen" sagt in
+Klartext, was fehlt.
+
+WELLE 12 - QUALITAET (Einstellungen -> Verhalten)
+-------------------------------------------------
+Ein lokales Modell liefert gern "gruen, aber falsch": die Pruefung laeuft durch, aber die Aufgabe ist nur halb
+erledigt oder ein Test wurde einfach abgeschaltet. Diese Bausteine halten dagegen. Alle sind AN, jeder laesst sich
+einzeln abschalten (dann laeuft Forge wie vorher). Du musst nichts tun - sie arbeiten im Hintergrund; was sie dem
+Modell sagen, ist im Chat unsichtbar (kleine Hinweiszeilen zeigen nur, DASS etwas passiert ist).
+
+Vor "Fertig" pruefen:
+- Kritiker-Runde: Ist die Pruefung gruen, liest das Modell noch einmal Aufgabe + alle Aenderungen (Diff) wie ein
+  Reviewer: alles erledigt? Randfaelle? versehentlich geloescht? TODO/Platzhalter? Findet es Maengel, arbeitet es
+  weiter (hoechstens 2 Runden).
+- Test-Waechter: "Fertig" wird abgelehnt, wenn weniger Tests laufen als vorher, Tests uebersprungen (.skip, xit,
+  @pytest.mark.skip ...), geloescht oder Asserts auskommentiert wurden. Das Modell muss den Code reparieren, nicht
+  die Tests. Bittest du selbst darum ("loesche den Test"), ist der Waechter fuer diesen Auftrag aus.
+- Fehler erst reproduzieren: Nur bei "fix", "geht nicht", "stuerzt ab": erst den Fehler mit einem Befehl zeigen
+  (rot), dann beheben, dann derselbe Befehl gruen. Verhindert Schein-Fixes.
+
+Denken und Gedaechtnis:
+- Denkaufwand nach Schwierigkeit: leichte Aufgaben = kurzes Nachdenken (schneller), schwere = gruendlich; nach
+  2x rot hintereinander denkt das Modell besonders gruendlich.
+- Reflexion nach roter Pruefung: vor der naechsten Aenderung drei Zeilen - Hypothese, Beleg aus der Fehlerausgabe,
+  geplante Aenderung. Dieselbe Hypothese zum zweiten Mal -> Hinweis "Ansatz wechseln".
+- Notizblock: Das Modell notiert Fakten und offene Punkte; der Block ueberlebt Etappen und Kompression. Du siehst
+  ihn aufklappbar im Aufgaben-Panel.
+
+Schneller pruefen, Code finden, aus Fehlern lernen:
+- Gestufte Pruefung: Erst Typecheck/Lint und nur die betroffenen Tests (Sekunden), das volle verify am Schluss.
+- Repo-Karte + find_symbol: Das Modell findet Funktionen/Klassen sofort, statt viele Dateien zu lesen.
+- Bekannte Loesungen: Taucht ein Fehler auf, der schon einmal behoben wurde, bekommt das Modell die damalige Loesung.
+
+Sicherheitsnetz mit git (nur wenn dein Projekt ein git-Repo ist):
+- Vor jedem Auftrag haelt Forge einen Schnappschuss aller Dateien fest. Dein Branch, deine vorgemerkten Dateien und
+  deine Commits bleiben dabei unberuehrt (er liegt unsichtbar unter refs/forge/, die letzten 20 bleiben).
+- Ist der Auftrag gruen, steht im Panel "Aenderungen" unten ein fertiger Commit-Vorschlag. Text bei Bedarf
+  anpassen -> "Commit erstellen". Committet werden nur die Dateien dieses Auftrags. Forge pusht NIE.
+- "Ueber git zuruecksetzen ..." holt den Stand vor dem Auftrag zurueck - auch Dateien, die ein Befehl geaendert hat
+  (das kann das normale "Rueckgaengig" nicht). Dateien, die du danach noch von Hand geaendert hast, bleiben (Konflikt).
+- Meldet Forge "git kennt deinen Namen nicht": einmal im Terminal
+    git config --global user.name "DEIN-GITHUB-NAME"
+    git config --global user.email "DEIN-GITHUB-NAME@users.noreply.github.com"
+  Warum nicht der echte Name und die echte Mail? Beides steht danach in jedem Commit und ist fuer alle zu sehen,
+  sobald der Code es ist. Die noreply-Adresse zeigt dir GitHub unter Settings -> Emails; ohne GitHub genuegt ein Spitzname.
+
+Welcher Baustein hilft wirklich? Messen statt raten (braucht laufenden llama-swap, dauert Stunden):
+  npm run bench:vergleich -- --task bench-tasks/kernel_multi
+  -> laeuft einmal "alle an" und dann je einmal "ohne <Baustein>" und zeigt eine Tabelle: bestandene versteckte
+     Tests und die Differenz zu "alle an". Negativ = ohne den Baustein schlechter, er hilft also.
+  Nur einige Bausteine:  npm run bench -- --task ... --compare criticReview,reflection
+  Mehrfach messen (Modelle streuen):  ... --repeat 3
+  Einen Baustein fuer einen einzelnen Lauf aus:  npm run bench -- --task ... --off notes
+  Tabelle: bench-out\vergleich-<task>-<zeit>.md, Einzelwerte: bench-out\results.jsonl.
+
+GROSSE PROJEKTE (Fokus-Modus)
+-----------------------------
+Kleine lokale Modelle verlieren bei vielen Dateien den Faden. Forge hilft dagegen selbst:
+- Schleifen-Waechter: gleiche Datei nochmal lesen wird abgefangen; nach 8 Lesevorgaengen ohne
+  Aenderung kommt der Hinweis "Schreibe jetzt" (Einstellungen -> Verhalten).
+- Etappen: bei 3+ Dateien legt das Modell eine Liste an, jede Etappe laeuft mit frischem Kontext.
+- outline: Umriss einer Datei (Funktionen mit Zeilennummer) statt die ganze Datei zu lesen.
+- Nachdenken: Standard "adaptiv" = das Modell denkt nur in der ersten Runde einer Aufgabe/Etappe und beim Ansatzwechsel,
+  danach handelt es nur noch (kein Gruebeln nach jedem verify). /denken aus = nie denken (am schnellsten), /denken auto = immer.
+  Wird eine Antwort am Token-Limit abgeschnitten, laeuft die naechste Runde automatisch ohne Nachdenken.
+- Kontext-Ring unter 50 % halten (Kompression-Schwelle), und lieber eine Datei je Auftrag.
+
+KONTEXT VERARBEITEN DAUERT LANGE?
+---------------------------------
+Vor dem ersten Token liest llama.cpp den Verlauf ein. Normalerweise kommt fast alles aus dem KV-Cache
+(Zwischenspeicher) und nur der neue Teil wird gerechnet - das dauert Sekunden. Muss der Server vorne etwas
+neu einlesen, rechnet er den ganzen Verlauf neu - das dauert bei grossem Kontext Minuten.
+
+Was die Anzeige bedeutet:
+- Wartezeile "Modell verarbeitet den Kontext · Cache ~98 % · ~412 neu": Schaetzung vor dem Request -
+  98 % kommen aus dem Cache, etwa 412 Tokens werden neu eingelesen. Gelb mit "Neuaufbau: <Grund>" =
+  dieses Mal muss vorne neu eingelesen werden, der Grund steht dabei.
+- Ohne Schaetzung zeigt die Zeile die letzte Runde: "letzte Runde: Cache 98 % · 412 neu (1,2 s)".
+- Kontext-Ring: gelber Punkt = die letzte Runde war ein Fehltreffer (viel mehr neu eingelesen als
+  noetig). Maus darueber: Grund + Tipp. Klick: Kontext-Dialog mit der Liste der letzten 20 Runden
+  (Cache-Anteil, neu eingelesen, Zeit, Grund) und dem Durchschnitt.
+- Nutzungsuebersicht: Kachel "Cache-Quote (Ø)" ueber alle gemessenen Runden.
+
+Gruende und was hilft:
+- "Etappe: frischer Kontext" / "Kompression: Verlauf vorne gekuerzt" - gewollt (nicht gelb). Forge
+  komprimiert jetzt mit Abstand (deutlich unter die Schwelle) und merkt sich den komprimierten Stand fuer
+  die naechste Nachricht, damit das selten passiert. Hoehere Kompressions-Schwelle = seltener.
+- "Systemprompt geaendert (Modus / Pruefbefehl / FORGE.md / ...)" - nach Moduswechsel, anderem Pruefbefehl,
+  selbst bearbeiteter FORGE.md, neuen Wissensquellen/Skills oder einem Update. Einmalig, danach greift der
+  Cache wieder. (Von Forge gelernte FORGE.md-Regeln aendern den Systemprompt NICHT mehr - sie kommen bis
+  zum naechsten Chat als Zusatz hinter die Nachricht.)
+- "Tool-Liste geaendert" - Moduswechsel (z. B. Plan) oder Einstellungen (Notizblock, Repo-Karte, Etappen).
+- "Zwischenaufruf (Lernen / Zusammenfassung / Lernen aus Datei) hat den einzigen Cache-Platz belegt" oder
+  "Anderer Chat dazwischen" - mit --parallel 1 hat der Server EINEN Platz. Abhilfe: --cache-ram setzen,
+  dann hebt llama.cpp den Verlauf im Arbeitsspeicher auf und holt ihn zurueck.
+- "Engine hat den Cache verworfen (Praefix unveraendert)" - Forge hat vorne nichts geaendert, der Server
+  hat trotzdem neu gerechnet: Einstellungen unten pruefen, kein zweiter Client am selben Modell.
+- "Modell neu geladen" - llama-swap hatte das Modell entladen (ttl) oder gegen ein anderes getauscht.
+
+Engine-Einstellungen in llama-swap (config.yaml, Zeile "cmd" des Modells):
+  --parallel 1          ein Platz, voller Kontext fuer diesen einen Chat (so lassen)
+  --cache-reuse 256     verschobene Teile des Verlaufs wiederverwenden (hilft nach Kompression)
+  --cache-ram 16384     bis 16 GB Verlauf im Arbeitsspeicher aufheben (nach Lernen/Zusammenfassung/
+                        anderem Chat kommt der Verlauf aus dem RAM zurueck statt neu gerechnet zu werden)
+  ttl: nicht zu kurz (z. B. 1800 = 30 Minuten), sonst entlaedt llama-swap das Modell in jeder Denkpause.
+  Kein zweites Programm gleichzeitig am selben Modell - jeder Aufruf verdraengt den Cache.
+
+WAEHREND EIN AUFTRAG LAEUFT (Welle 14)
+-------------------------------------
+- Nachricht nachschieben ("steuern"): einfach tippen und Enter. Forge bricht NICHT ab, sondern gibt
+  die Nachricht dem Modell vor seiner naechsten Runde (z. B. "nimm Tabs statt Leerzeichen").
+  Ueber dem Eingabefeld steht sie so lange mit "wird vor der naechsten Runde eingespeist".
+  Endet der Auftrag vorher, geht sie automatisch als neuer Auftrag in dieselbe Unterhaltung.
+  Strg+Enter (Knopf "Einreihen") = erst NACH dem Auftrag senden. Geht auch in der Android-App.
+- Hintergrund-Befehle: Das Modell kann Dev-Server, Watcher, lange Builds und Tests mit
+  run_background starten, die Ausgabe mit read_output nachlesen und mit stop_process beenden.
+  Am Ende des Auftrags (und beim Schliessen von Forge) beendet Forge alle diese Prozesse samt
+  Kindprozessen (Windows: taskkill /t, Linux: ganze Prozessgruppe).
+- Plan umsetzen: Nach einem Plan (Modus Plan oder /plan <Aufgabe>) erscheinen die Knoepfe
+  "Umsetzen" (die Schritte werden zur Todo-Liste, "Fertig" erst, wenn alle abgehakt sind) und
+  "Aendern" (sag, was am Plan anders sein soll - Forge plant neu, ohne etwas zu aendern).
+- Dauerhafte Freigaben: In der Erlaubnis-Karte "Immer erlauben: npm test" merkt sich Forge diesen
+  Befehl fuer DIESES Projekt und fragt nie wieder. Verwalten (loeschen, mit * verallgemeinern,
+  z. B. "npm run *"): Einstellungen -> Verhalten -> Dauerhafte Freigaben. Ein * deckt nie verkettete
+  oder mehrzeilige Befehle (&&, ;, |, >, Zeilenumbruch) ab; ein Muster beginnt nie mit *.
+
+REGELN, /init, ZURUECKSPULEN, BLOECKE (Welle 14 Teil 2)
+-----------------------------------------------------
+- /init im Eingabefeld: Forge schlaegt eine FORGE.md fuer das Projekt vor (Pruefbefehl, Projektart,
+  Ordner, wichtige Module). Du bearbeitest den Text im Dialog; gespeichert wird erst mit "Speichern".
+  Gibt es schon eine FORGE.md, bleiben deine eigenen Abschnitte und "Gelernt (Forge)" erhalten.
+- Regeln fuer alle Projekte: Gedaechtnis -> Regeln -> "Überall" (Datei FORGE.md im
+  Forge-Datenordner). Dazu laedt Forge CLAUDE.md/AGENTS.md des Repos und die FORGE.md eines
+  Unterordners, sobald es dort arbeitet. Abschalten: "Regel-Dateien laden".
+- Zurueckspulen: Maus ueber eine eigene Nachricht -> "Zurueckspulen". Forge zeigt vorher, welche
+  Dateien zurueckgesetzt werden, entfernt den Verlauf ab dort und legt den Text wieder ins
+  Eingabefeld. Auf Wunsch bleibt der alte Verlauf als Kopie in der Liste.
+- Bloecke einzeln: Fragt Forge vor einer Datei-Aenderung (Modus Manuell), kannst du einzelne
+  Aenderungsbloecke abhaken ("Ausgewaehlte uebernehmen"). Nach dem Auftrag im Panel "Aenderungen"
+  -> "Bloecke ..." einzelne Bloecke wieder verwerfen.
+
+DATEIEN ZIEHEN, CHATS DURCHSUCHEN, HTML-VORSCHAU, HOOKS (Welle 14 Teil 3)
+-------------------------------------------------------------------------
+- Textdateien einfach ins Forge-Fenster ziehen oder (im Dateimanager kopiert) mit Strg+V einfuegen:
+  sie haengen an der Nachricht wie mit der Bueroklammer. Bilder und Programme gehen nicht.
+- Suche links ("Chats durchsuchen"): ab 2 Zeichen sucht Forge auch im Text aller Unterhaltungen.
+  Klick auf einen Treffer springt genau zu dieser Nachricht. Nur fuer dich - das Modell sieht nichts davon.
+- Baut Forge eine Webseite oder startet einen Entwicklungsserver, erscheint sie rechts im Reiter
+  "Vorschau", wie sie wirklich ist, und laedt nach Aenderungen neu (abschaltbar unter Aussehen).
+  Unten die Zeitleiste: ziehen zeigt fruehere Staende, "Ab hier weiter" holt einen zurueck.
+- Zeigen und aendern (Pfeil neben der Adresse oder Strg+Umschalt+C): auf eine Stelle der Seite
+  klicken oder einen Bereich ziehen und dazuschreiben, was sich aendern soll. Haken aus = nur
+  merken, um mehrere Notizen zusammen zu senden.
+- Hooks: In der forge.json eines Projekts koennen Befehle stehen, die Forge automatisch ausfuehrt
+  ("afterEdit" z. B. Formatieren, "beforeCommand" z. B. git push sperren, "onFinish" z. B. Lint).
+  Sie laufen erst, wenn du sie im Chat freigibst - und nach jeder Aenderung an der Datei erneut.
+  Beispiel und Liste: Einstellungen -> Verhalten -> Hooks.
+
+UPDATES (Welle 15)
+------------------
+- Einzurichten ist nichts: Forge fragt 20 Sekunden nach dem Start und dann jede Stunde bei GitHub, ob es eine
+  neue Version gibt (zwei kurze Anfragen an api.github.com). Ueber dich geht dabei nichts hinaus, Forge nennt
+  sich nur "Forge-Updater". Selbst suchen: Einstellungen -> System -> "Jetzt suchen".
+- Solange Forge auf GitHub noch nicht oeffentlich ist, sagt es dort "Fuer Updates braucht Forge gerade noch
+  deinen Zugang zu GitHub" und fragt nur einmal am Tag nach. Dann: "Zugang eintragen", Anleitung befolgen
+  (GitHub-Lese-Token nur fuer das Repository Forge, "Contents: Read-only"), einfuegen, "Uebernehmen".
+  Er wird verschluesselt gespeichert.
+- Gibt es eine neue Version, erscheint oben rechts der Knopf "Update". Klick zeigt die Aenderungen,
+  "Jetzt aktualisieren" laedt sie, prueft die Pruefsumme, tauscht Forge.exe bzw. das AppImage aus und
+  startet neu. Laeuft gerade ein Auftrag, fragt Forge "Nach dem Auftrag aktualisieren?".
+- Abstellen: "Automatisch nach Updates suchen" aus, dann fragt Forge GitHub nie von selbst, nur auf Klick.
+- Ohne Token erlaubt GitHub 60 Anfragen je Stunde und Internetanschluss. Ist das Limit erreicht, sagt Forge,
+  ab wann es wieder geht, und versucht es dann von selbst.
+- Meldet Forge "Token abgelaufen oder ungueltig", geht es auch ohne Token nicht: bei GitHub einen neuen
+  anlegen und eintragen.
+- Handy-App: sucht genauso, 15 Sekunden nach dem Start und alle 6 Stunden. Braucht sie noch einen Token: in der
+  App unter Einstellungen -> App-Update eintragen oder am PC unter Einstellungen -> System beim verbundenen
+  Handy "An Handy senden" klicken (nur Heimnetz/VPN).
+  "Jetzt aktualisieren" laedt die neue App, prueft die Pruefsumme und Android fragt "Installieren?".
+  Beim ersten Mal muss Android Forge erlauben, Apps zu installieren - die App zeigt "Einstellung oeffnen".
+
+ANDERER RECHNER / ANDERES MODELL (Welle 15 Punkt 8)
+---------------------------------------------------
+- Kennt der Modell-Server das eingestellte Modell nicht (z. B. anderer Name auf dem Linux-Rechner), nimmt
+  Forge das vorhandene bzw. geladene Modell und sagt es einmal als Meldung. Das Modell-Feld oben in der
+  Titelleiste ist dann gelb umrandet - dort das richtige Modell waehlen, damit es dauerhaft gespeichert ist.
+- Steht im Kontext-Dialog "geschaetzt", hat der Server seine Kontextgroesse nicht gemeldet. Den echten Wert
+  unter Einstellungen -> Modell -> "Kontextfenster" eintragen (0 = Forge fragt den Server).
+- Handy: Nach dem Aufwachen prueft die App die Verbindung kurz und verbindet bei Bedarf sofort neu.
+
+TASTEN
+------
+Enter = senden (laeuft ein Auftrag: Nachricht einspeisen), Strg+Enter (waehrend eines Auftrags)
+= fuer danach einreihen, Shift+Enter = Zeilenumbruch, Strg+. = laufenden Auftrag abbrechen,
+Esc = Dialoge schliessen.
+
+FUER ENTWICKLER
+---------------
+Im Forge-Ordner:
+  npm install        Abhaengigkeiten einmalig installieren
+  npm run start      bauen und App aus out/ starten (ohne Paketierung)
+  npm run dev        Entwicklungsmodus mit Hot-Reload (Renderer auch im Browser mit Mock-API)
+  npm test           alle Tests ohne GPU, inkl. Electron-Start gegen Mock-Server
+  npm run typecheck  TypeScript pruefen
+  npm run dist       Forge paketieren -> dist\win-unpacked\Forge.exe (ohne Downloads;
+                     nutzt node_modules\electron\dist und build\icon.ico)
+  npm run shortcut   Desktop-Verknuepfung Forge.lnk anlegen/erneuern
+  node scripts/make-icon.mjs   Icon neu erzeugen (build\icon.png + icon.ico)
+Einzelne portable Forge.exe (eine Datei, entpackt sich nach %TEMP%): braucht einmalig den
+NSIS-Download von GitHub durch electron-builder - nur nach Freigabe:
+  npx electron-builder --config electron-builder.yml --win portable
+
+
+Smoke-Test mit echtem Modell (Server muss laufen oder Auto-Start an):
+  npm run smoke          -> echte App + echtes Modell loest eine kleine Coding-Aufgabe, Ergebnis + Screenshots in smoke-out\
+  npm run smoke -- --mock -> nur Harness-Pruefung ohne Modell
+
+Benchmark durch Forge (Aufgabenordner mit SPEC.md und versteckten Tests):
+  npm run bench -- --task bench-tasks/kernel_multi [--seed 1] [--timeout 2400]
+  npm run bench -- --task bench-tasks/kernel_multi --mock   -> nur Harness-Pruefung ohne Modell
+  Ablauf: leerer Projektordner bench-out\<task>\projekt + forge.json; verify prueft nur, ob jede in SPEC.md
+  geforderte Header-Datei vorhanden ist und mit g++ -fsyntax-only kompiliert (der Agent sieht NIE die
+  versteckten Tests). SPEC.md geht als Auftrag an die echte App (Modus Auto). Danach laufen die versteckten
+  Tests (pytest, BENCH_PROJ=Projektordner). Ergebnis: bench-out\results.jsonl (eine JSON-Zeile je Lauf:
+  task, seed, passed, failed, steps, verifyRounds, durationSec, tokens, status) + Zusammenfassung im Terminal,
+  Testprotokoll bench-out\<task>\hidden_test.log, Screenshots bench-out\<task>\screenshots\.
+  Braucht laufenden llama-swap (oder Auto-Start) - nie einen zweiten Modellserver starten.
+  Stand 2026-10-03 (Qwen3.8-27B-lokal, Seed 1): task6 24/24 (702 s), task7_kernel 24/24 (544 s) = 48/48.
+
+NICHTS PRIVATES IM REPOSITORY
+-----------------------------
+  npm run privat      prueft alle Dateien auf echte Ordner, E-Mail-Adressen, Schluessel und Links auf private Seiten
+                      (laeuft auch in jedem Test-Lauf mit: test/privat.test.ts)
+Den Anmeldenamen und den Namen dieses PCs kennt die Pruefung von selbst. Andere eigene Woerter (Spitzname, Teile der
+Mail-Adresse, eigene Ordner) musst du ihr sagen: Lege im Forge-Ordner die Textdatei
+.git\privat-woerter.txt an, ein Begriff je Zeile (oder eine Datei an einem anderen Ort und ihren Pfad in der
+Umgebungsvariablen FORGE_PRIVAT). Diese Datei wird nie hochgeladen. In jedem neuen Klon musst du sie wieder anlegen;
+fehlt sie, lehnt der Hook unten ab und sagt, was zu tun ist. Ist ein Wort harmlos, das die Pruefung von selbst kennt, nimmt
+eine Zeile mit Ausrufezeichen davor es aus, zum Beispiel  !lilie .
+Der Hook unten prueft damit jeden Push: Autor, Commit-Text und neue Zeilen. Findet er etwas, lehnt er ab und sagt genau,
+was zu tippen ist.
+
+STAND FESTHALTEN (Regel fuer jede Aenderung)
+--------------------------------------------
+Nach jeder abgeschlossenen Aufgabe: STAND.md aktualisieren, committen, pushen (git push origin master).
+Ein lokaler Git-Hook (.githooks\pre-push, aktiviert per  git config core.hooksPath .githooks)
+blockiert den Push, wenn die zu pushenden Commits STAND.md nicht anfassen. Notfall-Umgehung: git push --no-verify.
+Nach  git clone  einmalig  npm run hooks  ausfuehren, damit der Hook aktiv ist.
+
+Stichwoerter (Welle 8) - der Harness erkennt sie in deiner Nachricht, ohne das Modell zu fragen:
+- Dateinamen/Pfade im Text (z. B. "fixe src/main.cpp und util.h", auch in Backticks): werden gesucht und als Anhang
+  mitgegeben - bis 150 Zeilen ganz, groessere als Umriss (Signaturen mit Zeilennummern). Nicht gefundene werden gemeldet.
+  So kennt das Modell die APIs, ohne alles lesen zu muessen. Grenze: 12 Dateien / 40k Zeichen je Nachricht.
+- "nur lesen", "nichts aendern", "nur analysieren"  -> dieser Lauf aendert nichts (Plan-Modus).
+- "ohne verify", "nicht pruefen"                    -> kein Pruefzwang in diesem Lauf.
+- "Pruefbefehl: <befehl>"                           -> Pruefbefehl nur fuer diesen Lauf.
+- "ohne Nachdenken" / "gruendlich nachdenken"       -> Nachdenken aus / immer an fuer diesen Lauf.
+- "alles lesen", "alle Dateien lesen"               -> kein Lese-Budget-Hinweis in diesem Lauf.
+- "nur <datei>", "nur diese Dateien"                -> Schreiben nur in die genannten Dateien, andere nur lesen.
+- "in Etappen", "schrittweise" / "ohne Etappen"     -> Etappen anstossen / abschalten.
+- "merke dir ..."                                   -> Hinweis ans Modell, remember aufzurufen.
+- "recherchiere", "im Internet suchen"              -> Hinweis ans Modell, web_search/web_fetch zu nutzen.
+- "#Name", "Wissen: Name", "aus der Quelle Name"    -> Wissensquelle (Einstellungen -> Wissen & Werkzeuge) gezielt durchsuchen; die Treffer zu
+                                                       deiner Frage liegen der Nachricht als Anhang "Wissen: Name" bei. Unbekannte
+                                                       Namen werden als Chip gemeldet. Das Modell kann zusaetzlich search_docs mit
+                                                       source=<Name> aufrufen.
+Absichten (Ausbau) - ebenfalls deutsch und englisch, Gross/Klein, Umlaute (ae/ä) und kleine Tippfehler egal:
+- "fix ...", "behebe", "geht nicht", "kaputt", "Bug"           -> Fehler beheben (Ursache belegen, gezielt aendern, pruefen)
+- "debugge", "stuerzt ab", "Exception", "Stack Trace"          -> Debuggen
+- "baue ... ein", "fuege ... hinzu", "implementiere"           -> neues Feature
+- "refactor", "raeum auf", "vereinfache"                       -> Refactoring (Verhalten bleibt gleich)
+- "erklaere", "was macht ...", "wie funktioniert ..."          -> erklaeren, nichts aendern
+- "review", "schau dir das durch", "was haeltst du von"         -> Review (Probleme benennen, nichts aendern)
+- "schreib Tests", "Unit-Tests", "Testfaelle"                  -> Tests im vorhandenen Test-Framework
+- "mach schneller", "optimiere", "zu langsam"                  -> Performance (erst messen)
+- "dokumentiere", "schreib eine README", "Kommentare"          -> Doku (kein Code)
+- "plane ...", "wie wuerdest du vorgehen?"                     -> erst einen Plan vorlegen
+- "dringend", "asap"                                           -> direkter Weg, keine Nebenbaustellen
+- "antworte kurz", "kurz und knapp" / "nur Code", "ohne Erklaerung" -> knappe Antwort / nur Code
+- "antworte auf Englisch", "als Tabelle", "in Stichpunkten"    -> Antwortsprache / Ausgabeformat
+- "ja", "mach weiter", "ok" (ganze Nachricht)                  -> Bestaetigung: letzten Vorschlag fortsetzen
+- "stopp", "lass es", "vergiss es" (ganze Nachricht)           -> Abbruch: nichts weiter tun, keine Werkzeuge
+- "hallo", "danke", "test", "ich teste gerade"                 -> Smalltalk: freundliche Antwort, keine Werkzeuge
+- "was ist ein Mutex?", "erklaer mir Rekursion" (ohne Projektbezug) -> Wissensfrage: direkte Antwort, keine Werkzeuge
+  ("was ist DER Fehler?", "wie funktioniert DER Parser?" meinen dein Projekt -> normale Antwort mit Werkzeugen)
+Code in `Backticks`, Dateinamen (test.ts, fix.cpp), Zitate und URLs loesen keine Absicht aus; "nicht"/"kein"/"ohne" davor
+auch nicht ("schreib keine Tests"), ebenso "nicht," direkt danach ("erklaere nicht, mach einfach"). Vollstaendige Liste mit Beispielen: /stichwoerter.
+
+UNSICHTBAR: Forge gibt dem Modell zu jedem erkannten Stichwort einen kurzen Hinweis ("[Harness] ..."). Diese Hinweise und
+die internen Harness-Nachrichten (Kontext, Waechter, Ablehnungen) siehst du im Chat, im Export und in der App NICHT mehr.
+Das Modell bekommt sie unveraendert. Einstellungen -> Verhalten -> Stichwoerter:
+- "Erkannte Stichwoerter anzeigen" (Standard aus): kleine Kaestchen unter deiner Nachricht.
+- "Stichwoerter blau hervorheben" (Standard an): blaue Markierung beim Tippen.
+- "Harness-Hinweise im Chat zeigen" (Standard aus): nur zur Fehlersuche.
+Ganz abschalten: Einstellungen -> Verhalten -> "Stichwoerter erkennen".
+
+STICHWOERTER SELBST ANLEGEN
+--------------------------
+Einstellungen -> Verhalten -> Stichwoerter -> "+ Stichwort hinzufuegen". Jede Regel hat:
+- aktiv:   ein/aus, ohne sie zu loeschen.
+- Muster:  einfacher Text, Gross/Klein egal, * = beliebige Zeichen ("release*" trifft "Release-Build").
+           Mit Haken "Regex" ein regulaerer Ausdruck (fuer Fortgeschrittene).
+- Name:    optional, erscheint als Kaestchen (wenn "Erkannte Stichwoerter anzeigen" an ist).
+- Hinweis: dieser Satz geht unsichtbar mit deiner Nachricht an das Modell.
+- Wirkung: nur Hinweis / nur lesen / ohne verify / ohne Werkzeuge / gruendlich denken.
+Darunter: "Probiere einen Satz" zeigt sofort, welche eingebauten und eigenen Regeln greifen. Speichern nicht vergessen.
+Beispiele:
+  1) Muster: release*          Hinweis: "Erhoehe vor dem Build die Version in package.json und ergaenze CHANGELOG.md."
+                               Wirkung: nur Hinweis
+  2) Muster: nur gucken        Hinweis: "Nur anschauen und berichten, nichts aendern."
+                               Wirkung: nur lesen
+  3) Muster: ^sql:  (Regex an) Hinweis: "Antworte nur mit einer SQL-Abfrage fuer PostgreSQL, ohne Erklaerung."
+                               Wirkung: ohne Werkzeuge   -> Nachricht "sql: alle Kunden aus Berlin"
+STICHWOERTER VOM MODELL ANLEGEN LASSEN
+--------------------------------------
+Du kannst das Modell bitten, ein eigenes Stichwort fuer dich anzulegen. Es nutzt dafuer das Werkzeug keyword_rules
+(list = alle Regeln zeigen, test = welche Regeln greifen bei einem Satz, add/update/remove = anlegen/aendern/loeschen).
+Beispiel-Saetze:
+  "leg ein Stichwort an: wenn ich 'kurz' schreibe, antworte in hoechstens zwei Saetzen"
+  "merk dir: wenn ich 'deploy' sage, baue und teste zuerst, dann erst committen"
+  "immer wenn ich 'nur gucken' schreibe, aendere nichts"        (Wirkung: nur lesen)
+  "neues Stichwort 'sql:' - antworte dann nur mit einer SQL-Abfrage"
+  "welche Stichwoerter gibt es?" / "loesche das Stichwort 'kurz'"
+Sicherheit: Anlegen, Aendern und Loeschen fragt in den Modi "Manuell" und "Aenderungen annehmen" nach (mit Vorschau der
+Regel). Im Plan-Modus darf das Modell die Regeln nur anzeigen und testen. Die neue Regel erscheint sofort unter
+Einstellungen -> Verhalten -> Stichwoerter und wirkt ab der naechsten Nachricht. Hoechstens 200 eigene Stichwoerter; ungueltige Regex
+und doppelte Muster lehnt Forge ab.
+
+Eingebaute Regeln selbst erweitern (Entwickler): eine Zeile in RULES in src/core/prompts/directive-patterns.ts (id, Gruppe,
+Name, Hilfetext, Beispiele, Muster, Hinweis, Wirkung). Die Beispiele erscheinen automatisch in /stichwoerter und werden in
+test/keyword-rules.test.ts geprueft.
+
+Seiten-Reader (Welle 8, Einstellungen -> Wissen & Werkzeuge -> "Seiten-Reader"): Viele Seiten liefern ohne JavaScript nur eine leere
+Huelle. Mit "Automatisch" laedt web_fetch erst lokal und holt bei leerer Seite den Text ueber den Reader-Dienst (Standard
+https://r.jina.ai/), mit "Immer" jede Seite. Das Modell kann web_fetch auch mit reader="reader" aufrufen. Standard ist
+"Lokal" (aus): nichts verlaesst den Rechner. Achtung: Automatisch/Immer schicken die Seitenadresse an den Dienst (Cloud).
+
+Welle 9 (Einstellungen -> Verhalten): vier Schalter, alle standardmaessig an.
+- Syntaxpruefung nach jeder Aenderung: nach write/edit wird nur die geaenderte Datei sofort geprueft (C/C++, TS/JS, Python).
+  Ein roter Fehler erscheint als kleine rote Zeile im Chat und geht direkt ans Modell.
+- Fehlerstellen an verify-Fehler anhaengen: aus datei.cpp:147 in der Ausgabe werden die Zeilen darum mitgegeben.
+- Automatisch lernen: am Ende jedes Laufs werden neue Erkenntnisse mit remember festgehalten.
+- Projektgedaechtnis FORGE.md: Datei im Projektordner wird in jeden Auftrag geladen und vom Modell gepflegt.
+Eingabefeld: beim Tippen (auch beim automatischen Zeilenumbruch) scrollt es jetzt von selbst mit, solange der Cursor am Ende steht.
+FORGE.md (Projektgedaechtnis) - Beispiel, Datei im Projektordner anlegen:
+  # Projekt Mini-Kernel
+  ## Build
+  - g++ -std=c++17 -I. main.cpp -o kernel_sim   (verify: node check.js)
+  ## Architektur
+  - hal/ -> mm/ -> sched/ -> ipc/ -> drivers/; Header sind inline, keine .cpp ausser main.cpp
+  ## Fallen
+  - mm::Allocator::init braucht eine initialisierte HAL, sonst InvalidArg
+  ## Gelernt (Forge)
+  - (hier traegt Forge automatisch Regeln aus roten verify-Laeufen und Erkenntnissen ein, max. 60 Zeilen)
+Verlauf (Seitenleiste, Welle 9): Suchfeld (Titel, Tags, Projekt), Abschnitt "Angeheftet", Chats nach Projekt gruppiert
+(Projektkopf: + = neuer Chat dort, ... = Projekt entfernen), Lauf-Status direkt im Eintrag (pulsierend = laeuft, Haken = fertig,
+rot = Fehler), Abzweig-Badge bei Forks. Hover: ... (Umbenennen, Anheften, Tags, Exportieren, Loeschen) und x = Loeschen mit
+Ja/Nein direkt im Eintrag, ohne den Chat zu wechseln.
+
+Welle 10 - Seiten speichern, Crawlen, GitHub (Einstellungen -> Wissen & Werkzeuge):
+Beispiele zum Eintippen:
+  "Speichere https://www.sfml-dev.org/documentation/ als Wissensquelle"   (Forge nutzt crawl_site, Seiten landen als .md im Speicherordner)
+  "Speichere diese Seite: https://example.com/anleitung"                   (save_page, eine Seite als Markdown)
+  "github:SFML/SFML - zeig mir, wie Window::create aufgerufen wird"        (github_search / github_read)
+  "Hol das Repo github:SFML/SFML als Wissensquelle"                        (github_fetch_repo)
+Einstellungen: Speicherordner (leer = <Projekt>/docs/web), Crawl max. Seiten, Crawl-Tiefe, Schalter GitHub-Werkzeuge, GitHub-Token.
+Privatsphaere: Es geht nur an die Zielseite bzw. GitHub (api.github.com, raw.githubusercontent.com, codeload.github.com), nie an eine KI-Cloud.
+  Der Token bleibt lokal in settings.json. Ohne Token gelten 60 GitHub-Anfragen pro Stunde.
+Token erzeugen: GitHub -> Settings -> Developer settings -> Fine-grained tokens -> Generate new token, nur "Contents: Read".
+Speichern/Crawlen/Repo holen schreiben Dateien: im Plan-Modus gesperrt, im Modus "manuell" fragt Forge vorher.
+
+http_request (Welle 10): GET/POST/PUT/PATCH/DELETE mit eigenen Headern und Body (JSON-APIs). Antwort mit Status, wichtigen
+Headern (Ratelimit, Content-Type) und formatiertem JSON, gekuerzt. Fuer normale Webseiten weiterhin web_fetch; curl geht
+zusaetzlich ueber run_command.
+Fakten aus Quellen (Welle 10): Hat das Modell in einem Lauf Quellen gelesen (web_fetch, save_page, search_docs, github_read,
+http_request), leitet der Harness am Laufende neben REGEL-Zeilen bis zu drei FAKT-Zeilen ab (Signaturen, Konstanten, Offsets,
+Strukturfelder, Pflichtreihenfolgen) - nur mit Quellenangabe, nie geraten. Gespeichert im Lernspeicher mit Tags fakt,
+quelle:<host>, verifiziert (verify war danach gruen) oder unverifiziert, und in FORGE.md. Reine Recherche-Laeufe lernen auch.
+
+Welle 11 - Lernen aus Dateien (.md, .txt, .json, .yaml, .csv, .html ...):
+Du hast Dateien mit Erkenntnissen (z. B. aus anderen Chats gesammelt)? Forge liest sie mit dem lokalen Modell und merkt sich daraus
+  - Regeln (wiederverwendbare Arbeitsregeln, Fallen), Fakten mit Quelle (Datei#Abschnitt, als "unverifiziert" markiert) und
+  - Referenz-Links (URLs aus den Dateien mit Beschreibung, Tag "link").
+Alle Punkte tragen den Tag "importiert" und stehen auf der Seite "Gedaechtnis" unter "Aus Dateien gelernt". Das kostet Modellzeit (ca. 10-20 s je Textabschnitt),
+es geht nichts an eine Cloud. Wiederholtes Lernen derselben Datei legt keine Dubletten an.
+Wege:
+  Gedaechtnis -> drei Punkte oben     "Aus Dateien lernen ...", mehrere Dateien moeglich; der Fortschritt steht dort
+  /lernen <datei oder ordner>         im Chat (ohne Pfad: Datei-Dialog); Pfad relativ zum Projekt oder absolut
+  "lerne aus erkenntnisse.md"         Stichwort in der Nachricht (auch "merke dir alles aus x.md", "lies x.md und merke"):
+                                      das Modell nutzt dann das Werkzeug learn_from_file
+  Einstellungen -> Wissen & Werkzeuge -> "Lernen aus Dateien": Lernordner, "Beim Start lernen", "Als Wissensquelle eintragen",
+                                      "Links folgen" (laedt die Seiten aus den Dateien, Netzzugriff nur auf diese Ziele, Standard aus),
+                                      "Max. Links je Datei", Knoepfe "Ordner jetzt lernen" / "Alles neu lernen", Liste der gelernten Dateien.
+Beim Start lernt Forge im Lernordner nur neue oder geaenderte Dateien (Vergleich per Pruefsumme), nie waehrend ein Auftrag laeuft.
+
+Fernzugriff - Forge vom Android-Handy steuern (Einstellungen -> System):
+Die Forge-App auf dem Handy zeigt Laeufe live, startet Auftraege und beantwortet Freigaben. Die Verbindung geht direkt vom Handy
+zu diesem PC (WebSocket, Standard-Port 7420). Zu Hause ueber das WLAN, unterwegs ueber das VPN deines Routers (hier am Beispiel einer FRITZ!Box).
+Keine Cloud. Standard: AUS. Nur Geraete mit dem geheimen Token (steckt im QR-Code) kommen hinein; "Nur Heimnetz/VPN" (Standard an)
+laesst nur private Adressen zu.
+  1. FRITZ!Box (FRITZ!OS 7.50 oder neuer): fritz.box im Browser -> Internet -> Freigaben -> VPN (WireGuard)
+     -> VPN-Verbindung hinzufuegen -> Einzelgeraet -> Name (z. B. "Handy") -> fertigstellen. Es erscheint ein QR-Code.
+  2. Handy: App "WireGuard" aus dem Play Store -> "+" -> QR-Code scannen -> den QR-Code der FRITZ!Box scannen.
+  3. MyFRITZ!-Konto: Internet -> MyFRITZ!-Konto, kostenlos anlegen. Die FRITZ!Box bekommt eine feste Adresse (...myfritz.net),
+     die das VPN automatisch nutzt, auch wenn sich die IP aendert.
+  4. DS-Lite: Manche Anschluesse haben keine eigene IPv4-Adresse. IPv4-Portfreigaben gehen dann NICHT - egal:
+     WireGuard der FRITZ!Box laeuft ueber IPv6 bzw. die MyFRITZ!-Adresse.
+  5. Windows-Firewall: beim ersten Einschalten fragt Windows -> "Private Netzwerke" anhaken, "Zugriff zulassen".
+     Ohne Frage in PowerShell (als Administrator):
+       New-NetFirewallRule -DisplayName "Forge Fernzugriff" -Direction Inbound -Protocol TCP -LocalPort 7420 -Action Allow -Profile Private
+  6. In Forge: Einstellungen -> System -> einschalten, in der Forge-App den QR-Code scannen. Fertig.
+  "Trennen" wirft ein Geraet hinaus; "Neues Token (alle Geraete trennen)" sperrt alle alten Kopplungen (z. B. Handy verloren).
+WICHTIG: Keine Portfreigabe in der FRITZ!Box noetig. Den Forge-Port NIEMALS ins Internet freigeben - nur ueber das VPN.
+
+LINUX: INSTALLIEREN UND STARTEN (ausfuehrlich in LINUX.md)
+----------------------------------------------------------
+Forge laeuft unter Linux genauso wie unter Windows (gleiche Oberflaeche, gleiche Regeln: nie ein zweiter
+Modell-Server, nur 127.0.0.1). Distribution egal (Ubuntu, Fedora, Arch ...).
+1. Node.js 22 und git installieren, Forge in den Linux-Home-Ordner klonen (NICHT den Windows-Ordner mit
+   seinem node_modules benutzen - Electron ist je System ein anderes Programm):
+     git clone https://github.com/void-c0de/Forge.git ~/Forge && cd ~/Forge && npm install
+2. Bauen:  npm run dist:linux   -> dist/forge_<version>_amd64.deb (Ubuntu/Debian: sudo apt install ./dist/forge_*.deb),
+   dist/Forge-<version>-x86_64.AppImage (ueberall) und dist/forge-<version>.tar.gz.
+3. Starten: ueber das Startmenue (deb) oder  scripts/start-linux.sh  (nimmt das neueste gebaute Forge).
+   Startmenue-Eintrag ohne deb:  npm run shortcut:linux
+4. Modell-Server: llama.cpp bauen (AMD: mit ROCm), llama-swap nach ~/llama-swap/llama-swap,
+   Modelle in ~/llama-swap/config.yaml - Standard ist das abliterierte Qwen3.8-27B (Qwen3.8-27B-lokal) mit denselben
+   Flags wie unter Windows. Schritt fuer Schritt: LINUX.md.
+5. Unterschiede zu Windows: run_command/verify laufen in bash (nicht cmd.exe), Pfade mit "/", Gross-/Kleinschreibung
+   zaehlt. Server-Logs und Daten: ~/.config/Forge (oder der gemeinsame Datenordner, siehe naechster Abschnitt).
+
+EINSTELLUNGEN UND GEDAECHTNIS (ab Welle 74)
+Die Einstellungen sind eine Seite mit sechs Reitern (Allgemein, Modell, Verhalten, Aussehen, Wissen & Werkzeuge, System). Oben steht das
+Wichtige, der Rest unter "Erweitert". Alles wird sofort gespeichert. Das Suchfeld findet jede Einstellung, auch unter ihrem alten Namen
+(ganze Liste: docs/design/einstellungen-umzug.md). Gemerktes, Regeln, Ordner zum Nachschlagen und Skills stehen unter "Gedaechtnis".
+
+WINDOWS + LINUX GEMEINSAM NUTZEN (Dual-Boot, Einstellungen -> System)
+--------------------------------------------------------------------
+Ziel: Unter Windows und unter Linux dieselben Wissenspunkte, Sitzungen, Projekte, gelernten Dateien, Wissensquellen,
+Skills und Einstellungen. Keine Cloud: beide Forge-Installationen zeigen auf EINEN gemeinsamen Datenordner auf einer
+Partition, die beide Systeme lesen und schreiben (z. B. eine NTFS-Datenpartition D:). Es laeuft immer nur ein System
+gleichzeitig - genau dafuer ist das gedacht. Ohne diese Einstellung bleibt alles wie bisher:
+Windows %APPDATA%\Forge, Linux ~/.config/Forge.
+
+AM EINFACHSTEN (Linux, 3 Schritte - Forge erledigt den Rest)
+Gemeinsamer Ort ist dann einfach dein Windows-Datenordner C:\Users\<du>\AppData\Roaming\Forge - unter Windows
+aendert sich nichts, Linux liest und schreibt genau dieselben Dateien.
+  1. Windows: Schnellstart aus. Windows starten, Rechtsklick auf Start -> "Terminal (Administrator)", eingeben:
+       powercfg /h off
+     Enter druecken, dann Windows ueber Start -> Ein/Aus -> HERUNTERFAHREN beenden (nicht Ruhezustand).
+  2. Linux starten, Forge oeffnen. Forge sucht deine Windows-Partition (bindet sie bei Bedarf ein - Linux fragt evtl.
+     nach deinem Passwort) und fragt: "Deine Forge-Daten von Windows gefunden (N Wissenspunkte, M Chats). Gemeinsam
+     nutzen?" -> "Ja, gemeinsam nutzen" -> "Forge jetzt neu starten". Deine bisherigen Linux-Daten werden vorher
+     gesichert (~/.config/Forge-Sicherung-<Zeit>) und zusammengefuehrt (gleicher Titel = derselbe Punkt, der neuere
+     gewinnt) - es geht nichts verloren. Die Pfad-Zuordnung C:\ <-> Einhaengepunkt traegt Forge selbst ein.
+  3. Damit Linux die Windows-Partition bei jedem Start selbst einbindet: Einstellungen -> System -> "Windows-Laufwerk
+     immer einbinden ..." -> Vorschau lesen -> "Eintragen (fragt nach Passwort)". /etc/fstab wird vorher gesichert
+     (/etc/fstab.forge-sicherung-<Zeit>); Forge findet den Datenordner danach automatisch unter /mnt/windows.
+  Kein Dialog gekommen ("Spaeter"/"Nicht mehr fragen" geklickt)? Einstellungen -> System -> "Windows-Daten suchen".
+  Meldet Forge "nur lesbar": Schritt 1 fehlt oder Windows ruht. Forge zeigt und benutzt deine Wissenspunkte trotzdem,
+  speichert Neues vorerst unter Linux und traegt es beim naechsten Start mit schreibbarer Partition automatisch nach.
+  BitLocker-verschluesselte Laufwerke kann Linux nicht lesen.
+Die Schritte unten sind nur fuer einen EIGENEN Datenordner auf einer Datenpartition (z. B. D:\ForgeDaten) noetig.
+
+1. Windows: Schnellstart AUSSCHALTEN (sonst ist die NTFS-Partition unter Linux schreibgeschuetzt oder Daten gehen verloren).
+   Systemsteuerung -> Energieoptionen -> "Auswaehlen, was beim Druecken des Netzschalters geschehen soll"
+   -> "Einige Einstellungen sind momentan nicht verfuegbar" -> Haken bei "Schnellstart aktivieren" entfernen.
+   Oder in PowerShell als Administrator:  powercfg /h off
+   Windows immer richtig herunterfahren (nicht Ruhezustand), bevor du Linux startest. BitLocker-Laufwerke kann
+   Linux nur entsperrt lesen - fuer den Datenordner besser eine Partition ohne BitLocker nehmen.
+
+2. Linux: Partition dauerhaft einbinden (Beispiel Datenpartition D: -> /mnt/daten, Windows C: -> /mnt/windows).
+     lsblk -f                         zeigt die Partitionen mit UUID (FSTYPE ntfs)
+     id -u ; id -g                    deine Benutzer- und Gruppennummer (meist 1000)
+     sudo mkdir -p /mnt/daten /mnt/windows
+   Dann mit  sudo nano /etc/fstab  je Partition eine Zeile anhaengen (UUID ersetzen):
+     UUID=1234ABCD5678EF90  /mnt/daten    ntfs3  uid=1000,gid=1000,umask=022,nofail  0  0
+     UUID=0987FEDC6543BA21  /mnt/windows  ntfs3  uid=1000,gid=1000,umask=022,nofail  0  0
+   ntfs3 ist der NTFS-Treiber im Linux-Kernel (ab 5.15, Ubuntu/Fedora/Arch haben ihn). Alternativ "ntfs-3g" statt "ntfs3"
+   (Paket ntfs-3g). uid/gid sorgen dafuer, dass DU (nicht nur root) schreiben darf; nofail = Linux startet auch ohne Platte.
+     sudo systemctl daemon-reload ; sudo mount -a
+     touch /mnt/daten/test && rm /mnt/daten/test     klappt ohne Fehler = schreibbar
+   Meldet Linux "read-only" oder "dirty": Windows starten, Schnellstart aus (Schritt 1), Windows RICHTIG herunterfahren.
+
+3. In Forge unter Windows: Einstellungen -> System -> "Neuer Datenordner" z. B. D:\ForgeDaten ("Ordner waehlen ..." kann
+   ihn anlegen) -> "Pruefen" -> Haken "Bisherige Daten hineinkopieren" AN -> "Diesen Datenordner benutzen"
+   -> "Forge jetzt neu starten". Kopiert wird nur, nichts geloescht; %APPDATA%\Forge bleibt als Sicherung liegen.
+
+4. In Forge unter Linux: Einstellungen -> System -> "Neuer Datenordner" /mnt/daten/ForgeDaten (derselbe Ordner!)
+   -> "Pruefen" (zeigt "Enthaelt schon Forge-Daten") -> Haken "Bisherige Daten hineinkopieren" normalerweise AUS
+   (sonst kommen nur fehlende Dateien dazu, vorhandene bleiben) -> "Diesen Datenordner benutzen" -> neu starten.
+
+5. Pfad-Zuordnung (Einstellungen -> System, unten): Sitzungen und Projekte merken sich absolute Pfade. Trage ein, wo
+   derselbe Ort auf dem anderen System liegt, z. B.
+     C:\  <->  /mnt/windows
+     D:\  <->  /mnt/daten
+   Dann findet Linux "C:\Users\anna\projekt" unter "/mnt/windows/Users/anna/projekt" und Windows umgekehrt. Gilt fuer
+   Projektliste, Sitzungs-Ordner, Wissenspunkte (Projekt), Lernordner, gelernte Dateien und Wissensquellen. Der
+   Datenordner selbst wird automatisch zugeordnet. Mit "Zuordnung testen" pruefen, "Speichern" nicht vergessen.
+   Wissensquellen, deren Ordner es auf dem aktuellen System nicht gibt, stehen als "nicht erreichbar" in der Liste -
+   sie werden NICHT geloescht, ihr Index bleibt durchsuchbar.
+
+6. Sperre: Forge legt im Datenordner forge.lock an (Rechner, System, Startzeit) und entfernt sie beim Beenden.
+   Meldet Forge "war noch von ... gesperrt", wurde Forge auf dem anderen System nicht beendet, ist abgestuerzt oder
+   Windows ruht. Forge arbeitet trotzdem weiter. Niemals beide Systeme gleichzeitig mit demselben Ordner benutzen
+   (z. B. Windows im Ruhezustand + Linux).
+
+Je System eigen bleiben: Programm-Pfade (llama-swap, SearXNG - Einstellungen -> Modell/Internet; Forge merkt sich die
+Linux-Werte getrennt von den Windows-Werten), der Zeiger datadir.json im Standardordner und der Browser-Zwischenspeicher.
+Ist die Partition beim Start nicht eingebunden, benutzt Forge den Standardordner und warnt rot - dann Partition einbinden
+und Forge neu starten. "Zurueck zum Standardordner" entfernt nur den Zeiger; der gemeinsame Ordner bleibt unveraendert.
+
+Ruckeln unter Linux (Modell belegt fast den ganzen VRAM der Grafikkarte):
+Forge zeichnet seine Oberflaeche auf der Prozessor-Grafik (iGPU), wenn zwei Grafikchips da sind (Einstellungen ->
+Aussehen -> "Oberflaeche auf iGPU rendern (Linux)", wirkt nach Neustart), pausiert Glut/Wissensgalaxie, solange das
+Modell rechnet. Pruefen: journalctl -k | grep "pin failed"
+(sollte leer bleiben), VRAM-Verlauf mit nvtop oder radeontop. chrome://gpu ist nicht noetig.

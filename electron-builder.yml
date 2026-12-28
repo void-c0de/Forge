@@ -1,0 +1,90 @@
+# Paketierung von Forge (npm run dist = Windows, npm run dist:linux = Linux).
+# Keine Downloads noetig fuer "dir": electronDist zeigt auf die bereits installierte Electron-Binaerdatei
+# (node_modules/electron/dist - unter Windows die Windows-, unter Linux die Linux-Version). Icon: build/icon.ico bzw. build/icon.png.
+# Windows-Ergebnis: dist/win-unpacked/Forge.exe (Ordner, direkt startbar).
+# Zum Weitergeben (GitHub-Action .github/workflows/windows.yml bei jedem Push auf master, Release "forge-windows"):
+#   npx electron-builder --config electron-builder.yml --win nsis portable
+#   dist/Forge-Setup.exe  Installation fuer den angemeldeten Benutzer (kein Administrator, Startmenue, stilles Update) - der normale Weg
+#   dist/Forge.exe        eine einzelne Datei ohne Installation (Ziel "portable") - entpackt sich bei JEDEM Start (rund 330 MB); bleibt fuer
+#                         vorhandene Nutzer, deren Updater genau diese Datei erwartet, und als Rueckfall
+# Beides laedt einmalig NSIS von GitHub. Unter Linux geht es auch (braucht wine und eine entpackte Windows-Fassung von Electron:
+#   -c.electronDist=<ordner>).
+# Linux-Ergebnis (npm run dist:linux, nur unter Linux bauen):
+#   dist/Forge-<version>-x86_64.AppImage   eine Datei, ueberall startbar (chmod +x, Doppelklick)
+#   dist/forge_<version>_amd64.deb         fuer Ubuntu/Debian/Mint (sudo apt install ./dist/forge_*.deb)
+#   dist/forge-<version>.tar.gz            entpacken und ./forge starten (jede Distribution, auch Fedora/Arch)
+#   dist/linux-unpacked/forge              Ordner, direkt startbar
+# AppImage und deb laden beim ersten Bau einmalig Hilfsprogramme (appimagetool, fpm) von GitHub herunter.
+# Wie src/main/open-with.ts und build/installer.nsh; dort steht auch, wie ein Update eine aeltere Installation uebernimmt.
+appId: app.forge.desktop
+productName: Forge
+directories:
+  output: dist
+  buildResources: build
+files:
+  - "out/**"
+  - "package.json"
+  # Laufzeit-Pakete stecken schon in out/ (electron.vite.config.ts), ihre Lizenztexte in out/main/LIZENZEN.txt
+  - "!node_modules/**"
+asar: true
+# Chromium bringt 55 Sprachen fuer seine eigenen Menues mit (48 MB) - Forge zeigt davon nichts, Deutsch und Englisch genuegen
+electronLanguages: [de, en-US]
+npmRebuild: false
+electronDist: node_modules/electron/dist
+# nichts selbst hochladen (das macht die Action) und keine app-update.yml ins Programm legen
+publish: null
+win:
+  target:
+    - target: dir
+      arch: [x64]
+  icon: build/icon.ico
+  signAndEditExecutable: true
+# Welle 74: Installation je Benutzer nach %LOCALAPPDATA%\Programs\forge. Daten bleiben in %APPDATA%\Forge (auch beim Entfernen).
+nsis:
+  artifactName: Forge-Setup.exe
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  packElevateHelper: false
+  createStartMenuShortcut: true
+  createDesktopShortcut: true
+  shortcutName: Forge
+  uninstallDisplayName: Forge
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  differentialPackage: false
+  installerLanguages: [de_DE]
+  language: "1031"
+  include: build/installer.nsh
+portable:
+  artifactName: Forge.exe
+  # Welle 16: fester Entpack-Ordner (%TEMP%\Forge-void-c0de) statt einer je Build neuen Zufalls-ID - die iGPU-Wahl in der
+  # Registry (UserGpuPreferences) haengt am Pfad der laufenden Forge.exe und muss so nach einem Update nicht neu gesetzt werden.
+  unpackDirName: Forge-void-c0de
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+    - target: tar.gz
+      arch: [x64]
+  icon: build/icon.png
+  category: Development
+  executableName: forge
+  # passt zu "desktopName": "forge.desktop" in package.json (Wayland-App-ID = Fensterzuordnung im Dock)
+  syncDesktopName: true
+  synopsis: Lokaler Coding-Agent mit eigenem Modell (llama-swap)
+  description: Forge - lokaler Coding-Agent (Electron + React + TypeScript). Arbeitet nur mit dem lokalen Modell-Server.
+  maintainer: void-c0de <void-c0de@localhost>
+  desktop:
+    entry:
+      Name: Forge
+      GenericName: Coding-Agent
+      Keywords: KI;Agent;Code;LLM;
+      StartupNotify: "true"
+appImage:
+  artifactName: Forge-${version}-${arch}.AppImage
+deb:
+  artifactName: forge_${version}_${arch}.deb
+  priority: optional

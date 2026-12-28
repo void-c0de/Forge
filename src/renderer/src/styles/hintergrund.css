@@ -1,0 +1,52 @@
+/* Welle 74: Reiter „Hintergrund“ und „Analyse“. Masse aus der Vorlage (docs/design/quelle/stil.css: .bgn .job .kv .big .rounds .why .sum). */
+.panel-body.zahlen { display: block; }
+.zahlen h3 { margin: 26px 0 8px; font-size: var(--fs-14); font-weight: 600; }
+.zahlen h3:first-child { margin-top: 4px; }
+.zahlen .dim { color: var(--ink3); font-size: var(--fs-13); }
+.zahlen .kv { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.zahlen .kv b { font-weight: 500; color: var(--ink); white-space: nowrap; }
+.zahlen .kv .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 9px; }
+
+/* ---- Hintergrund ---- */
+.bgn { display: flex; gap: 8px; margin-bottom: 8px; }
+.bgn input { flex: 1; min-width: 0; height: 36px; border: 1px solid var(--line2); border-radius: 8px; background: var(--up); padding: 0 12px; }
+.bgn .bt { flex: none; }
+.job { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.job-kopf { display: block; width: 100%; text-align: left; }
+.job .kv { padding: 0; }
+.job .kv > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job.on .kv > span::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--live); margin: 0 9px 1px 0; }
+.job.on.ruht .kv > span::before { background: var(--g2); }
+.job-d { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-d.m { font-family: var(--mono); }
+.job-d.bad { color: var(--bad); }
+.job-aus { margin: 10px 0 0; max-height: 320px; overflow: auto; padding: 10px 12px; background: var(--side); border-radius: 8px; font: var(--fs-12)/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.job-text { margin: 10px 0 0; max-height: 320px; overflow: auto; padding: 10px 12px; background: var(--side); border-radius: 8px; font-size: var(--fs-13); user-select: text; }
+.job-text > :first-child { margin-top: 0; }
+.job-text > :last-child { margin-bottom: 0; }
+
+/* ---- Analyse ---- */
+.ana-kopf { display: flex; align-items: center; gap: 8px; margin: 0 0 12px -8px; }
+.ana-kopf + h3, .ana-lauf + h3 { margin-top: 4px; }
+.ana-kopf .seg { flex: none; }
+.ana-kopf .icon-btn { margin-left: auto; }
+.ana-lauf { display: flex; align-items: center; gap: 4px; margin: -6px 0 10px -6px; }
+.ana-lauf .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ana-lauf.zeitraum { margin: -4px 0 14px -8px; justify-content: space-between; }
+.big { font-size: var(--fs-22); line-height: 1.25; font-weight: 500; margin: 4px 0; text-wrap: balance; }
+.rounds { display: flex; align-items: flex-end; gap: 4px; height: 128px; margin-top: 14px; }
+.rounds.eng { gap: 1px; }
+.rounds button { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; border-radius: 4px; padding: 0 1px; }
+.rounds.eng button { padding: 0; border-radius: 2px; }
+.rounds i { display: block; border-radius: 2px; flex: none; }
+.rounds .c { background: var(--g1); }
+.rounds .n { background: var(--g3); margin-bottom: 1px; }
+.rounds .x { background: var(--live); margin-bottom: 1px; }
+.rounds button[aria-pressed=true] { background: var(--hov); }
+.why { margin-top: 10px; padding: 10px 12px; background: var(--side); border-radius: 8px; font-size: var(--fs-satz); line-height: 1.55; min-height: 64px; user-select: text; }
+.zahlen .sum { display: flex; gap: 2px; height: 10px; border-radius: 3px; overflow: hidden; margin: 4px 0 8px; }
+.zahlen .sum i { display: block; min-width: 1px; }
+.zahlen .g1 { background: var(--g1); }
+.zahlen .g2 { background: var(--g2); }
+.zahlen .g3 { background: var(--g3); }
+.zahlen .g4 { background: var(--g4); }

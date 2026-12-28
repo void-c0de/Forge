@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ersetzt das gleichnamige Layout von Capacitor (com.getcapacitor.BridgeActivity laedt es); einziger Unterschied: ForgeWebView statt
+     CapacitorWebView, damit „Zitieren“ in der Auswahl-Leiste von Android steht. Kennung "webview" muss bleiben. -->
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <de.forge.remote.ForgeWebView
+        android:id="@+id/webview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

@@ -1,0 +1,16 @@
+/* Aussehen von Forge (Welle 74). Reihenfolge: Farben/Groessen, Schrift, Grundbausteine, dann je Bereich eine Datei. */
+@import './tokens.css';
+@import './fonts.css';
+@import './base.css';
+@import './bausteine.css';
+@import './shell.css';
+@import './chat.css';
+@import './schritte.css';
+@import './composer.css';
+@import './zitat.css';
+@import './panel.css';
+@import './dialogs.css';
+@import './settings.css';
+@import './ordner.css';
+@import './vorschau.css';
+@import './hintergrund.css';

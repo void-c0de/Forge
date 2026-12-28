@@ -1,0 +1,1037 @@
+{
+  "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
+  "eintraege": [
+    {
+      "id": "w82",
+      "welle": "82",
+      "datum": "2026-12-28",
+      "titel": "Forge findet deine Programme selbst",
+      "punkte": [
+        "Windows: Liegt llama-swap oder die Suchmaschine nicht am üblichen Ort, sucht Forge selbst danach und trägt den Fund in den Einstellungen ein. Was du schon eingetragen hast, bleibt.",
+        "Wird ein Update auf GitHub gerade erneuert, wartet Forge kurz und fragt nicht mehr nach einem Zugang."
+      ]
+    },
+    {
+      "id": "w81",
+      "welle": "81",
+      "datum": "2026-12-28",
+      "build": 117,
+      "app": 79,
+      "titel": "Stufen wie vom Modell, kleine Hotfixes",
+      "punkte": [
+        "Denkstufen und Modellnamen heißen jetzt genau so, wie dein Modell sie nennt, zum Beispiel „max“ statt „Sehr hoch“. Sie kommen aus der Liste deines Modell-Servers und stehen auch da, wenn das Modell nicht geladen ist.",
+        "Kleine Korrekturen kommen künftig als „Build 117 - Hotfix 1“. Der PC lädt dafür nur etwa 1,5 MB statt 94 MB.",
+        "Wartende Nachrichten gehen am PC auch hinaus, wenn du gerade in einem anderen Chat bist. Nach „Stoppen“ wird nichts mehr von selbst gesendet.",
+        "„Rückgängig“ holt auch mehrere gelöschte Chats zurück, am Handy gibt es das jetzt auch. Nimmst du am PC eine Nachricht zurück, kommen ihre Bilder und Dateien mit.",
+        "Startet der Modell-Server nicht, steht der Grund im Chat, und „Stoppen“ wirkt auch dabei sofort.",
+        "Forge fragt in einfachen Sätzen um Erlaubnis. Ein Klick auf die Windows-Meldung öffnet den richtigen Chat.",
+        "Einstellungen und Gedächtnis schließt du mit einem zweiten Klick, Esc oder Alt ←, und Zahlen kannst du so eintippen, wie sie dort stehen.",
+        "Handy: Beim Umbenennen und Suchen verdeckt die Tastatur nichts mehr, und kennt der PC dein Handy nicht mehr, hilft „Neu verbinden“."
+      ]
+    },
+    {
+      "id": "w80",
+      "welle": "80",
+      "datum": "2026-12-28",
+      "build": 116,
+      "app": 78,
+      "titel": "Forge am PC vom Handy aus aktualisieren",
+      "punkte": [
+        "„/update“ oder „update forge bitte“ im Chat installiert das Update jetzt wirklich am PC und startet Forge neu. Bisher brach es ab, solange am PC niemand die Einstellungen geöffnet hatte.",
+        "Klappt ein Update nicht, steht der Grund jetzt im Chat, auch am Handy."
+      ]
+    },
+    {
+      "id": "w79",
+      "welle": "79",
+      "datum": "2026-12-28",
+      "build": 115,
+      "app": 77,
+      "titel": "Denkstufen sofort im Modell-Menü",
+      "punkte": [
+        "Ist dein Modell geladen, stehen seine Denkstufen am PC und am Handy gleich beim Öffnen des Modell-Menüs da. Bisher kamen sie erst nach dem ersten Auftrag.",
+        "Ist das Modell gerade nicht geladen, sagt das Menü genau das. Forge lädt es nicht nur zum Nachsehen.",
+        "Muse wird jetzt richtig erkannt. Bisher konnte Forge seine Vorlage nicht lesen, darum fehlten dort die Denkstufen."
+      ]
+    },
+    {
+      "id": "w78",
+      "welle": "78",
+      "datum": "2026-12-28",
+      "build": 114,
+      "app": 76,
+      "titel": "Jedes Modell läuft, wie es soll",
+      "punkte": [
+        "Forge liest jetzt an jedem Modell selbst ab, was es kann, und schickt ihm nur noch das. Das gilt auch für Modelle, die du später anbindest.",
+        "NemoChonk bekam bisher Angaben, die es nicht kennt. Das war sehr wahrscheinlich der Grund für die Schleifen, und es liest den Chat auch nicht mehr ständig neu ein.",
+        "Im Modell-Menü stehen am PC und am Handy nur noch die Denkstufen, die dein Modell wirklich hat. Einstellen musst du dafür nichts.",
+        "Hängt ein Modell endlos am selben Text, beendet Forge nur diese eine Antwort und arbeitet von selbst weiter. Normale Wiederholungen stören nicht, abschalten geht unter Verhalten.",
+        "Handy: „/update“ oder „update forge bitte“ im Chat aktualisiert jetzt Forge am PC. Vorher suchte es nur nach der Handy-App.",
+        "Nach einem Update zeigt dir dieses Fenster, was besser geworden ist. Danach findest du es in den Einstellungen unter System.",
+        "Updates kommen ohne Zugang, sobald Forge auf GitHub öffentlich ist. Bis dahin sagt Forge ruhig, wenn es deinen Zugang braucht."
+      ]
+    },
+    {
+      "id": "w77",
+      "welle": "77",
+      "datum": "2026-12-27",
+      "build": 113,
+      "app": 75,
+      "titel": "Viele kleine Ärgernisse weg",
+      "punkte": [
+        "Bricht die Verbindung zum Modell mitten in der Antwort ab, bleibt das Geschriebene stehen und Forge macht dort weiter.",
+        "Die Suche über alle Chats springt auch in langen Chats wieder zur richtigen Nachricht.",
+        "Rote Tests zählen immer als rot, auch wenn der Prüfbefehl sie verschluckt hat. Vorher galt so ein Auftrag als fertig.",
+        "Wartet ein Chat, weil ein anderer auf deine Antwort wartet, sagt Forge das und bringt dich hin.",
+        "„Nur lesen“ fragt beim reinen Umsehen nicht mehr nach. Die Vorschau sagt, wenn eine Seite Teile aus dem Internet laden wollte.",
+        "Handy: Der Chat läuft nach „Erlauben“ wieder mit. Fragen, abgerissene Verbindung und Projekte ohne Chat sind jetzt sichtbar.",
+        "Handy: Neue Chats starten so, wie du es am PC eingestellt hast. „Für diesen Auftrag“ erlauben hält, was es verspricht.",
+        "Nach einem Absturz öffnet Forge wieder den letzten Chat. Beschädigte Einstellungen gehen nicht mehr still verloren."
+      ]
+    },
+    {
+      "id": "w76",
+      "welle": "76",
+      "datum": "2026-12-27",
+      "build": 112,
+      "app": 74,
+      "titel": "Neues Logo und viele Korrekturen",
+      "punkte": [
+        "Neues Logo überall: Programm, Taskleiste, Infobereich, Seitenleiste, Handy-App und Startbild.",
+        "„Jetzt suchen“ steht wieder sichtbar in den Einstellungen unter System, bei „Updates und Sicherung“.",
+        "Sehr lange Chats ruckeln beim Absenden und am Ende einer Antwort viel weniger.",
+        "Rote Tests stehen nicht mehr als grün da. Ein Chat, der nur wartet, sagt, worauf. Dieselbe Antwort steht nicht mehr mehrmals untereinander.",
+        "„Nur lesen“ bei Ordnern erkennt jetzt auch verpackte Befehle. Ist Forge nicht sicher, fragt es dich.",
+        "Chats und angefangene Nachrichten bleiben auch dann heil, wenn eine Datei gerade gesperrt oder beschädigt ist.",
+        "Webseiten-Vorschau: Hängende Seiten bremsen Forge nicht mehr aus. Zwei Wege, über die eine Seite Daten nach draußen geben konnte, sind zu.",
+        "Handy: Jede Antwort lässt sich wieder kopieren, Text landet im richtigen Feld, geänderte Regeln gehen nicht verloren."
+      ]
+    },
+    {
+      "id": "w75",
+      "welle": "75",
+      "datum": "2026-12-27",
+      "build": 111,
+      "app": 73,
+      "titel": "Zwei schnelle Korrekturen",
+      "punkte": [
+        "Unterbrichst du Forge mit einer neuen Nachricht, bleibt der alte halbe Schritt nicht mehr darunter stehen.",
+        "Schließt du am Handy die Vorschau einer Webseite, bleibt Forge am PC nicht mehr mit einem Fehlerfenster hängen.",
+        "Die gründliche Prüfung läuft weiter. Was sie findet, kommt mit dem nächsten Update."
+      ]
+    },
+    {
+      "id": "w74",
+      "welle": "74",
+      "datum": "2026-12-27",
+      "build": 110,
+      "app": 72,
+      "titel": "Das neue Forge",
+      "punkte": [
+        "Komplett neues Aussehen am PC und am Handy. Die Galaxie ist weg, dafür gibt es eine ruhige Gedächtnis-Seite.",
+        "Neue Ausgabe: gleichmäßig 60 Bilder pro Sekunde beim Schreiben, in Ruhe zeichnet Forge gar nichts mehr.",
+        "Webseiten laufen direkt neben dem Chat. Zeig auf eine Stelle, schreib eine Notiz, Forge ändert sie. Am Handy kannst du die Seite auch bedienen.",
+        "Text markieren und zitieren: am PC mit Notiz, Bildern und @, am Handy mit einem Tipp.",
+        "Neue Chats stehen immer oben, „+“ am Projekt legt sie direkt dort an. Titel findet Forge in mehreren Anläufen selbst.",
+        "Mehrere Ordner pro Projekt mit eigenen Rechten, dazu der Dateibaum. Laufende Befehle und Aufträge gehen direkt in den Hintergrund.",
+        "Das Handy findet deinen PC von selbst, ohne QR-Code. Aktualisiere zuerst den PC. App-Updates gehen auch ohne PC.",
+        "Vorschläge für Prüfbefehle stören nicht mehr, Forge wählt selbst. Eine gründliche Prüfung läuft noch, kleine Korrekturen folgen."
+      ]
+    },
+    {
+      "id": "w73",
+      "welle": "73",
+      "datum": "2026-12-26",
+      "build": 109,
+      "app": 71,
+      "titel": "Schluss mit dem ständigen Neu-Einlesen",
+      "punkte": [
+        "Das Modell liest deinen Chat nicht mehr bei jeder Kleinigkeit neu ein. Bisher reichte ein Wort wie „Server“ oder „Repo“ („Neuaufbau: Tool-Liste geändert“).",
+        "Gemessen am nachgebauten Server: Ein normaler Chat mit sechs Nachrichten liest 65.000 statt 300.000 Token, nichts davon doppelt.",
+        "Auch Moduswechsel, „nur lesen“, andere Einstellungen und geänderte Regeldateien lösen kein Neu-Einlesen mehr aus.",
+        "Alte Chats anklicken, tippen und Hintergrund-Aufgaben verdrängen deinen offenen Chat nicht mehr.",
+        "„Hallo“ ist kein Auftrag mehr: keine zweite Runde und kein „Fertig – verify grün“ unter einem Gruß.",
+        "Kein Hinweis mehr bei jeder Prüfung. Das Ergebnis steht in der Schritt-Zeile, geprüft wird nach einer fertigen Änderung statt nach jedem Edit.",
+        "Die zusätzliche Kritiker-Runde nach sauber grünen Tests läuft nur noch im Profil „Gründlich“.",
+        "Alte Chats lesen nach diesem Update einmal komplett neu ein, danach nicht mehr."
+      ]
+    },
+    {
+      "id": "w72",
+      "welle": "72",
+      "datum": "2026-12-26",
+      "build": 108,
+      "app": 70,
+      "titel": "Handy-Updates repariert, Forge startet leichter",
+      "punkte": [
+        "Die Handy-App bekommt wieder Updates. Sie waren seit Build 68 ausgeblieben.",
+        "Forge lädt beim Start nur noch 1,5 statt 5,3 MB Oberfläche. Der 3D-Wissensgraph kommt erst, wenn du ihn öffnest.",
+        "Das Programmpaket ist kleiner: 12 statt 63 MB eigener Anteil.",
+        "Kein Farbsprung mehr beim Öffnen des Fensters.",
+        "In Arbeit: das neue Aussehen und das Ende des ständigen Neu-Einlesens."
+      ]
+    },
+    {
+      "id": "w71",
+      "welle": "71",
+      "datum": "2026-12-23",
+      "build": 107,
+      "app": 70,
+      "titel": "Leichtgewicht: mehr Tempo für das Modell",
+      "punkte": [
+        "Forge zeichnet beim Schreiben höchstens 60 Bilder pro Sekunde statt so viele, wie der Monitor kann. Der Text läuft weiter flüssig.",
+        "Rechnet das Modell oder arbeitest du in einem anderen Programm, steht die Dekoration still. Prozessor, Grafik und RAM bleiben frei.",
+        "Lange Antworten bremsen nicht mehr: Fertige Absätze werden nicht ständig neu gezeichnet.",
+        "Unter Windows bekommt die Engine Vorrang vor dem Forge-Fenster, solange sie rechnet.",
+        "Mit Strata schreibt das Modell in Forge dadurch rund ein Zehntel schneller.",
+        "Abschaltbar: Einstellungen, „Leichtgewicht: höchstens 60 fps“."
+      ]
+    },
+    {
+      "id": "w70",
+      "welle": "70",
+      "datum": "2026-12-23",
+      "build": 107,
+      "app": 70,
+      "titel": "Schnelle Engine „Strata“ besser unterstützt",
+      "punkte": [
+        "Kleine Bilder und Ausschnitte werden doppelt so groß an das Modell geschickt, kleiner Text wird genauer gelesen.",
+        "Mit Strata wird der Chat beim Zusammenfassen nicht mehr komplett neu eingelesen.",
+        "Hängengebliebene Strata-Prozesse werden erkannt und lassen sich mit „Beenden“ sauber stoppen.",
+        "Aus Welle 69: Der Verlauf geht beim Zusammenfassen nicht mehr verloren, und das Denk-Budget wirkt jetzt wirklich."
+      ]
+    },
+    {
+      "id": "w68",
+      "welle": "68",
+      "datum": "2026-12-08",
+      "build": 105,
+      "app": 67,
+      "titel": "Befehlsliste („/“-Menue) auch auf dem Handy",
+      "punkte": [
+        "Auf dem Handy tippt man jetzt „/“ und bekommt dieselbe Befehlsliste wie am PC – gleiche Quelle, damit die Listen nicht auseinanderlaufen.",
+        "Antippen: Befehle wie /update oder /verify werden sofort gesendet; Befehle mit Argument (/plan, /modell …) füllen nur den Befehl ein – das Argument kann man danach ergaenzen.",
+        "Mit zwei Buchstaben tippen (/mo) filtert die Liste wie am PC."
+      ]
+    },
+    {
+      "id": "w67",
+      "welle": "67",
+      "datum": "2026-12-07",
+      "build": 103,
+      "app": 67,
+      "titel": "„/update“ – Forge per Befehl aktualisieren (PC oder Handy)",
+      "punkte": [
+        "Schreib „/update“ oder „Update bitte Forge“ in einen Chat – Forge prüft dann auf dem PC nach einem Update und startet es sofort, ganz ohne Modell und ohne Wartezeit.",
+        "Geht auch aus der Android-App per Fernzugriff: das Ergebnis erscheint als Antwort im Chat.",
+        "Außerdem: die Welle 66 (10 weitere Sprachserver) wurde auf master gemergt; 4 altrote Welle-65-Tests stehen jetzt in der bekannten-Rot-Liste."
+      ]
+    },
+    {
+      "id": "w66",
+      "welle": "66",
+      "datum": "2026-12-07",
+      "build": 101,
+      "app": 66,
+      "titel": "10 weitere Sprachserver (LSP) für sofortige Syntax- & Typprüfung",
+      "punkte": [
+        "Forge unterstützt neben C/C++, TypeScript/JS und Python jetzt automatisch auch Sprachserver für Rust (rust-analyzer), Go (gopls), C# (csharp-ls), Lua/Luau, GLSL-Shader, CSS/SCSS, HTML, JSON und Bash/Shell.",
+        "Jeder Sprachserver startet erst bei Bedarf, wenn er auf dem PC installiert ist – fehlende Server stören nicht."
+      ]
+    },
+    {
+      "id": "w65",
+      "welle": "65",
+      "datum": "2026-12-07",
+      "build": 100,
+      "app": 65,
+      "titel": "Push-Benachrichtigungen auf Android (auch im Hintergrund)",
+      "punkte": [
+        "Akkuschonender Android-Hintergrunddienst hält die Verbindung zum PC automatisch wach, solange ein Auftrag läuft – damit Benachrichtigungen auch bei gesperrtem Bildschirm ankommen (100 % lokal, keine Cloud).",
+        "Benachrichtigt jetzt zusätzlich, wenn das Modell dir direkt im Chat schreibt/antwortet oder der unabhängige Prüfer eine Frage stellt (neben Freigaben, Rückfragen und fertigen Aufträgen).",
+        "Antippen einer Benachrichtigung springt direkt in den betroffenen Chat."
+      ]
+    },
+    {
+      "id": "w64",
+      "welle": "64",
+      "datum": "2026-12-07",
+      "build": 100,
+      "app": 65,
+      "titel": "Einmaliger Web-Recherche-Stupser, wenn das Modell feststeckt",
+      "punkte": [
+        "Hängt das Modell mitten im Auftrag auch ohne verify (2× Befehlsfehler, Schleifen-Warnung oder 6+ Runden ohne Fortschritt) und hat noch nicht im Web gesucht, gibt Forge einmalig einen kurzen Tipp für web_search (GitHub Issues, Reddit, Doku).",
+        "Kein Spam (höchstens 1× pro Lauf) und 100 % KV-Cache-stabil."
+      ]
+    },
+    {
+      "id": "w63",
+      "welle": "63",
+      "datum": "2026-12-07",
+      "build": 98,
+      "app": 64,
+      "titel": "Zwischenfragen im Lauf werden direkt beantwortet (ohne Flow-Abbruch)",
+      "punkte": [
+        "Stellst du während eines laufenden Auftrags eine Zwischenfrage, erkennt Forge sie automatisch und weist das Modell an, dir zuerst kurz im normalen Text (1–3 Sätze) direkt zu antworten.",
+        "Im selben Schritt macht das Modell mit dem nächsten Tool-Call direkt an seinem letzten Arbeitsschritt weiter – dein Flow wird nicht unterbrochen und der KV-Cache bleibt 100 % stabil."
+      ]
+    },
+    {
+      "id": "w62",
+      "welle": "62",
+      "datum": "2026-12-07",
+      "build": 97,
+      "app": 63,
+      "titel": "Erst recherchieren & planen, dann gezielt bauen",
+      "punkte": [
+        "Proaktiver Recherche-Anstoß im Lauf-Kontext (auch im Profil „Schnell“, KV-Cache bleibt stabil): bei Bugs, externen Libraries, Architektur- oder Setup-Fragen rät Forge dem Modell klar zu web_search (Doku, GitHub Issues, Reddit, Foren mit fetch_top=1) statt blind aus dem Gedächtnis zu raten.",
+        "Dreischritt vor dem ersten Edit: erst kurz recherchieren, dann Hypothese & Mini-Plan festlegen, erst danach gezielt ändern und mit verify abschließen.",
+        "Nach 2× rotem verify fordert der „Frischer Ansatz“-Pivot gezielt eine Web-Recherche zur Fehlermeldung/API, bevor weiterprobiert wird."
+      ]
+    },
+    {
+      "id": "w61",
+      "welle": "61",
+      "datum": "2026-12-07",
+      "build": 96,
+      "app": 62,
+      "titel": "Qwen-4-Turbo: Thinking-Bremse, Hybrid-Cache-Schutz, Anti-Rausch-Filter & Symbol-Edit",
+      "punkte": [
+        "Adaptive Thinking-Bremse pro Runde: in Suchrunden kurzes Denkbudget (768 Tokens), beim Editieren mittel (2048), nach rotem verify voll – ohne Systemprompt-Änderung (KV-Cache bleibt 100 % stabil).",
+        "Hybrid-Append-Only-Schutz: verhindert vorzeitiges Umschreiben alter Nachrichten bei Hybrid-Modellen (z. B. Qwen 4 35B-A3B), damit KV-Checkpoints erhalten bleiben.",
+        "Anti-Rausch-Filter für rotes verify: filtert bei langen Test-/Build-Ausgaben grünes Rauschen weg und zeigt dem Modell direkt die echten Fehlerblöcke (volle Ausgabe bleibt in der Oberfläche sichtbar).",
+        "Symbol-basiertes edit_file (symbol=\"Name\") ersetzt ganze Funktionen/Klassen ohne Zeilennummern-Raten; nach 2× rotem verify gibt es zusätzlich einen kompakten „Frischer Ansatz“-Pivot."
+      ]
+    },
+    {
+      "id": "w60",
+      "welle": "60",
+      "datum": "2026-12-07",
+      "build": 95,
+      "app": 61,
+      "titel": "Speed-Paket: clevere Tool-Diät, Scout, Batch-Lesen & Lauf-Röntgen",
+      "punkte": [
+        "Clevere Tool-Diät: seltene Spezial-Tools (Crawl, GitHub, HTTP, Stichwort-Regeln, Datei-Lernen) werden im normalen Coding ausgeblendet und automatisch für die Sitzung freigeschaltet, sobald dein Chat sie braucht (KV-Cache bleibt 100 % stabil).",
+        "Batch-Lesen & parallele Lese-Tools: read_file kann bis zu 5 Dateien in einem Zug lesen, und mehrere Lese-Aufrufe in einer Runde laufen parallel.",
+        "Deterministischer Scout vor Runde 1: findet passende Dateien und Symbole blitzschnell ohne LLM und gibt dem Modell sofort die richtigen Einstiegspunkte mit.",
+        "Lauf-Röntgen unter jeder Fertig-Karte: zeigt auf einen Blick, wie viel Zeit in Prefill, Denken, Antwort, Tools, Verify und KV-Cache floss (klickbar für Balken-Ansicht)."
+      ]
+    },
+    {
+      "id": "w59",
+      "welle": "59",
+      "datum": "2026-12-07",
+      "build": 94,
+      "app": 60,
+      "titel": "Skalierbare Seitenleisten, Panels & Eingabefeld",
+      "punkte": [
+        "Linke Seitenleiste am rechten Rand frei verbreitern (bis 560 px, damit lange Chat-Titel lesbar sind); ganz nach links ziehen klappt sie ein, nach rechts ziehen klappt sie wieder auf.",
+        "Eingabefeld am oberen Rand in der Höhe und seitlich in der Breite skalierbar; rechte Panels (Terminal/Web/Dateien/Änderungen) und Datei-Vorschau am linken Rand skalierbar.",
+        "Doppelklick auf jeden Rand setzt die Größe weich per GSAP auf Standard zurück; alle Größen werden in settings.json gespeichert und überleben Updates und Datensicherungen.",
+        "Vollständige Harness-Code-Dokumentation unter docs/harness/ für search_docs angelegt."
+      ]
+    },
+    {
+      "id": "w58",
+      "welle": "58",
+      "datum": "2026-12-07",
+      "build": 92,
+      "app": 60,
+      "titel": "Leerer Chat-Titel auf dem PC fixed",
+      "punkte": [
+        "Der automatische Titel blieb auf dem PC manchmal leer: lief die Wisch-Animation fest (Fenster versteckt, rAF gedrosselt), blieb der Titel unsichtbar (per clip-path/opacity versteckt).",
+        "Sicherheitsnetz in TitleReveal: nach maximal ~1,3 s wird die Animation abgeräumt und der Titel immer als normaler Text gezeigt – egal ob die TimelineCompleted oder festläuft.",
+        "Zusätzlich: ist das Fenster im Moment der Animation versteckt, gar nicht erst animieren, sondern den Titel sofort zeigen.",
+        "Geprüft: TitleReveal-Tests (11) grün, Typecheck grün, Voll-verify grün."
+      ]
+    },
+    {
+      "id": "w57",
+      "welle": "57",
+      "datum": "2026-12-07",
+      "build": 91,
+      "app": 59,
+      "titel": "verify gegen den Ausgangsstand + sauberes Gelerntes",
+      "punkte": [
+        "Der Prüfbefehl wertet jetzt gegen den Ausgangsstand aus: Nur Tests, die NEU rot werden, machen verify rot – bekannte Plattform-/Timing-Tests (test/bekannt-rot-win32.json) stören nicht mehr und werden nicht repariert.",
+        "Wackelige Tests (mal rot, mal grün bei gleichem Code) werden in einer Historie gemerkt und gemeldet statt „repariert“.",
+        "Feste Arbeitsregeln für das Modell: nur NEU rot, während der Arbeit nur Tests der geänderten Dateien, fremde Fehlschläge melden und weitermachen, max. 2 Versuche pro Fehler, Umfang nur nach Auftrag.",
+        "Gelerntes nur als vollständiger, deutsch formulierter Regel-Satz: keine Denk-Bruchstücke („No, that's not it… Actually, wait …“), keine Messzeilen („exit in 1428ms“), keine Trennlinien mehr im Lernspeicher.",
+        "Fehler im Auto-Lernen behoben: Titel sind der Fehler selbst („Fehler: Ursache war …“), nie „exit in …“.",
+        "Smooth-Stream-Pacer wieder wirksam: der W56-Nebeneffekt in store.ts hob ihn aus – entfernt, die Streaming-Tests (w50 + w55) sind wieder 8/8 grün.",
+        "Neue Tests: test/w57-verify-baseline.test.ts (12) und test/w57-lernqualitaet.test.ts (7)."
+      ]
+    },
+    {
+      "id": "w56",
+      "welle": "56",
+      "datum": "2026-12-07",
+      "build": 91,
+      "app": 59,
+      "titel": "Chat-Titel darf nach dem ersten Lauf nachgeholt werden",
+      "punkte": [
+        "Der automatische Chat-Titel blieb oft bei „Hallo“/„Neue Unterhaltung“ stehen, weil der Titel-Handschlag nur im ersten Lauf eines Chats galt.",
+        "Jetzt: Solange der Titel aussagekräftig fehlt, liefert das Modell ihn auch in einem späteren Lauf nach – ein guter Titel beendet den Nachschlag.",
+        "Umbenannte Chats bleiben unberührt; ein schwacher Modell-Titel („Hallo“) löst keine Falsch-Titel mehr aus.",
+        "Die Titel-Regel im Systemprompt nimmt das Thema aus der ersten aussagekräftigen Nutzer-Nachricht im Verlauf.",
+        "Neue Tests: test/w56-titel-retry.test.ts (6 Tests), alle alten Welle-42-Titeltests bleiben grün."
+      ]
+    },
+    {
+      "id": "w55",
+      "welle": "55",
+      "datum": "2026-12-07",
+      "build": 90,
+      "app": 58,
+      "titel": "Butterweiches 120-Hz-Streaming und Hintergrund-Knopf",
+      "punkte": [
+        "Kritischer Streaming-Bug behoben: ein Hintergrund-Listener hatte den Token-Puffer geleert, wodurch alle 4–6 Wörter gleichzeitig aufpoppten. Jetzt fließt der Text Zeichen für Zeichen im echten 60/120-Hz-Takt – im Gedankenfluss und in der Antwort.",
+        "Kein Springen mehr bei Absätzen, Listen oder Zeilenumbrüchen während der Live-Ausgabe.",
+        "Neuer Knopf „↘ Hintergrund“ direkt neben „■ Stop“, um auch einen bereits laufenden Auftrag sofort in den Hintergrund zu schieben.",
+        "grep hängt in riesigen Ordnern nicht mehr minutenlang fest."
+      ]
+    },
+    {
+      "id": "w54",
+      "welle": "54",
+      "datum": "2026-12-06",
+      "build": 90,
+      "app": 58,
+      "titel": "Bilder direkt vom Handy senden",
+      "punkte": [
+        "In der Android-App gibt es jetzt einen Bild-Knopf direkt im Eingabefeld – du kannst Screenshots oder Fotos aus Galerie/Kamera (oder per Einfügen) anhängen.",
+        "Große Handy-Fotos werden vor dem Upload automatisch verkleinert, damit sie blitzschnell beim PC ankommen; kleine Vorschaubilder lassen sich vor dem Senden per × entfernen.",
+        "Funktioniert mit oder ohne zusätzlichen Text und auch während eines laufenden Auftrags."
+      ]
+    },
+    {
+      "id": "w53",
+      "welle": "53",
+      "datum": "2026-12-06",
+      "build": 89,
+      "app": 57,
+      "titel": "Hintergrund-Aufgaben und klare Zwischentexte",
+      "punkte": [
+        "Mit /bg <Aufgabe> oder dem Knopf „⚙ Hintergrund“ neben Senden laufen Aufgaben jetzt im Hintergrund (bei Git-Projekten isoliert im Sandkasten), während du im Hauptchat einfach weiterschreibst.",
+        "Dein Hauptchat hat immer GPU-Vorrang: Hintergrund-Aufgaben pausieren automatisch, sobald du sendest, und machen danach selbstständig weiter (Tool-/Test-Schritte laufen sogar parallel).",
+        "Oben im Chat zeigt eine kompakte Leiste den Fortschritt deiner Hintergrund-Aufgaben mit Stopp, Diff/Übernehmen und „Ins Gespräch“.",
+        "Wenn das Modell zwischen Werkzeug-Aufrufen direkt mit dir spricht (z. B. eine Handlungsaufforderung), erscheint der Text jetzt immer in voller Größe und Helligkeit – nie mehr abgedunkelt wie eine Denk-Notiz."
+      ]
+    },
+    {
+      "id": "w52",
+      "welle": "52",
+      "datum": "2026-12-06",
+      "build": 88,
+      "app": 56,
+      "titel": "Prüfer-Hinweis schließbar",
+      "punkte": [
+        "Die Meldung „Unabhängige Prüfung: Unterbrochen …“ (und andere Prüfer-Hinweise ohne Bericht) lässt sich jetzt direkt per × wegklicken – am PC und in der App.",
+        "Sobald du im Chat weiterschreibst, verschwindet ein alter Unterbrochen-Hinweis automatisch und klebt nicht mehr nach jeder neuen Antwort ganz unten."
+      ]
+    },
+    {
+      "id": "w51",
+      "welle": "51",
+      "datum": "2026-12-06",
+      "build": 87,
+      "app": 55,
+      "titel": "Intelligente Web-Recherche bei Fehlern",
+      "punkte": [
+        "Bei API-, Import- oder wiederholten Build-Fehlern schlägt Forge jetzt leise über dein lokales SearXNG nach (max. 3,5 s) und gibt dem Modell 2–3 kurze Hinweise mit – deutlich weniger Raten und Wiederholungen.",
+        "web_search wählt die Suchsprache automatisch: Code- und API-Fragen suchen international (englische Dokus und GitHub-Issues), deutsche Alltagsfragen bleiben auf Deutsch.",
+        "Mit fetch_top kann das Modell die besten 1–2 Suchtreffer direkt in derselben Runde mitlesen, statt eine extra Runde zu verbrauchen.",
+        "Unter Einstellungen → Internet kannst du Suchsprache, Fehler-Auto-Suche und optional web_search ohne Rückfrage einstellen."
+      ]
+    },
+    {
+      "id": "w50",
+      "welle": "50",
+      "datum": "2026-12-06",
+      "build": 86,
+      "app": 54,
+      "titel": "Flüssigeres Text-Streaming",
+      "punkte": [
+        "Fertige Absätze und Codeblöcke frieren beim Antworten sofort ein – gezeichnet wird nur noch die allerletzte Zeile, die Grafikkarte bleibt frei fürs Modell.",
+        "Ein adaptiver Taktgeber gibt eingehende Wörter gleichmäßig im Monitor-Rhythmus aus statt in unregelmäßigen Blöcken.",
+        "Sanfter Schreib-Cursor am Zeilenende (wie in der Handy-App) und leichtes Einblenden neuer Textzeilen.",
+        "Jederzeit umschaltbar unter Einstellungen → Darstellung („Flüssiges Text-Streaming“)."
+      ]
+    },
+    {
+      "id": "w49",
+      "welle": "49",
+      "datum": "2026-12-06",
+      "build": 85,
+      "app": 53,
+      "titel": "Falsch gesendet? Korrigieren",
+      "punkte": [
+        "Wartende Nachricht zurückziehen (✕) oder bearbeiten (✎) – am PC und am Handy",
+        "Ist sie schon beim Modell angekommen, sagt Forge das; dein geänderter Text landet im Eingabefeld",
+        "„Bearbeiten“ geht jetzt auch während eines Laufs: Forge stoppt, setzt den Chat vor die Nachricht zurück, du korrigierst und sendest neu",
+        "Deine Dateien bleiben dabei, wie sie sind – außer du wählst „Dateien zurücksetzen“",
+        "„Rückgängig“ für 5 Sekunden nach dem Senden eines neuen Auftrags (PC)",
+        "Anhänge musst du nach dem Bearbeiten neu anhängen (Forge weist darauf hin)"
+      ]
+    },
+    {
+      "id": "w48",
+      "welle": "48",
+      "datum": "2026-12-06",
+      "build": 84,
+      "app": 53,
+      "titel": "MCP, Browser-Check, Sandkasten-Lauf",
+      "punkte": [
+        "MCP-Server einbinden (Einstellungen → MCP): lokal per stdio oder HTTP auf localhost/Heimnetz, mit „Verbindung testen“ – ohne Cache-Verlust",
+        "browser_check: Forge öffnet deine lokale Webseite unsichtbar und meldet Konsolenfehler, kaputte Anfragen, 0px-Canvas, optional Screenshot",
+        "read_file liest Funktionen/Klassen per Namen und zeigt uncommittete Änderungen (git_diff) – auch im Plan-Modus",
+        "Prüfer startet bei reinen Doku-/CSS-Änderungen nicht mehr unnötig",
+        "Sandkasten-Lauf (Schalter, Standard aus): Forge arbeitet in einer Kopie, du übernimmst oder verwirfst danach",
+        "RAM-Cache von llama-server wird richtig erkannt – weniger unnötiges Neu-Einlesen",
+        "„Direkter Stil“ und „Modell-Titel“ umschalten wirkt nur in neuen Chats – laufende Chats lesen nicht neu ein",
+        "App: Modell-Titel live, Chip für Schnell/Gründlich und Denk-Aufwand"
+      ]
+    },
+    {
+      "id": "w47",
+      "welle": "47",
+      "datum": "2026-12-06",
+      "build": 81,
+      "app": 51,
+      "titel": "Lange Chats flüssig, Etappen-Karten, „Jetzt senden“",
+      "punkte": [
+        "Lange Chats ruckeln nicht mehr: neue Wörter werden gesammelt gezeichnet, alte Nachrichten bleiben stehen (pro Wort ca. 1 ms statt 180 ms)",
+        "Es werden nur die letzten 150 Einträge angezeigt – „Ältere Nachrichten anzeigen“ holt den Rest",
+        "Nach jeder fertigen Etappe erscheint eine kleine Etappen-Karte im Chat, oben eine feste Etappen-Pille (Klick springt hin) – PC und Handy",
+        "„⚡ Jetzt senden“ an wartenden Nachrichten: unterbricht die laufende Antwort und speist sofort ein, der Auftrag läuft weiter",
+        "Kürzel am PC: Umschalt+Strg+Enter = einreihen und sofort senden",
+        "Läuft gerade ein Werkzeug, wartet „Jetzt senden“, bis es fertig ist – keine halben Dateien"
+      ]
+    },
+    {
+      "id": "w46",
+      "welle": "46",
+      "datum": "2026-12-06",
+      "build": 79,
+      "app": 49,
+      "titel": "Handy und PC wieder im Gleichschritt",
+      "punkte": [
+        "Schreibst du am Handy, während am PC schon ein Auftrag im Chat läuft, wird die Nachricht in den laufenden Auftrag eingespeist statt einen zweiten zu starten",
+        "Handy und PC zeigen immer den wirklich laufenden Auftrag, nicht einen wartenden",
+        "Stopp am Handy gilt erst als gestoppt, wenn der PC es bestätigt; sonst stoppt die App den richtigen Auftrag nach",
+        "Nach einem Stopp startet keine liegengebliebene Nachricht mehr heimlich einen neuen Auftrag",
+        "Gestoppte wartende Aufträge verschwinden sauber auf beiden Geräten"
+      ]
+    },
+    {
+      "id": "w45",
+      "welle": "44",
+      "datum": "2026-12-06",
+      "build": 78,
+      "app": 48,
+      "titel": "App: Etappen-Anzeige stimmt jetzt live",
+      "punkte": [
+        "Die App zeigt immer die aktuelle Etappe des PCs (kein „2/6“ mehr, wenn er bei 5/6 ist)",
+        "Nach Sperrbildschirm, Hintergrund oder Neuverbindung holt die App den echten Stand neu",
+        "Am Ende: kurz „Alle Etappen fertig“, dann verschwindet die Anzeige",
+        "Bei Abbruch oder Fehler: keine hängende Etappe und kein Dreh-Symbol mehr"
+      ]
+    },
+    {
+      "id": "w44",
+      "welle": "44",
+      "datum": "2026-12-06",
+      "build": 77,
+      "app": 48,
+      "titel": "Oberfläche feiner",
+      "punkte": [
+        "Bessere Lesbarkeit (Kontrast nach WCAG AA), deutliche Fokus-Rahmen für die Tastatur, Scrollleisten im Forge-Lila.",
+        "Hinweis-Meldungen verdecken nicht mehr den Senden-Knopf; Menüs blenden sanft ein und sehen überall gleich aus.",
+        "Breitere Seitenleiste – Chat-Titel passen besser; Titelleiste bleibt auch bei kleinen Fenstern ordentlich.",
+        "Behoben: doppelter Rahmen im Eingabefeld (Stichwort-Markierungen waren unsichtbar), Tab-Markierung in den Einstellungen, verrutschte Knöpfe an der Fertig-Karte."
+      ]
+    },
+    {
+      "id": "w43",
+      "welle": "43",
+      "datum": "2026-12-06",
+      "build": 77,
+      "app": 48,
+      "titel": "Prüfbefehl ohne Rätselraten",
+      "punkte": [
+        "Forge schlägt den Prüfbefehl selbst vor (z. B. build.bat, .sln, tsc, CMake) – eine Karte je Projekt: Übernehmen / Anderen eingeben / Ohne Prüfbefehl / Später.",
+        "Übernehmen schreibt forge.json für dich und gilt sofort, auch im laufenden Auftrag.",
+        "Findet Forge nichts, schlägt das Modell einen Befehl vor (propose_verify) – landet in derselben Karte, kein Raten mehr.",
+        "Kein ständiges „kein Prüfbefehl“ mehr: deine Wahl gilt je Projekt, Hinweis ans Modell höchstens einmal pro Chat.",
+        "Einstellungen → Agent: „Prüfbefehl je Projekt“ ansehen, ändern, erkennen, entfernen.",
+        "CMake-Projekte bauen jetzt auch frisch ausgecheckt (cmake -S . -B build && cmake --build build)."
+      ]
+    },
+    {
+      "id": "w42",
+      "welle": "42",
+      "datum": "2026-12-06",
+      "build": 76,
+      "app": 48,
+      "titel": "Passende Chat-Titel vom Modell",
+      "punkte": [
+        "Das Modell gibt in seiner ersten Antwort selbst einen kurzen Titel mit – ohne Extra-Aufruf, der Titel wischt animiert herein.",
+        "Der Titel steht jetzt auch oben in der Titelleiste, nicht nur in der Seitenleiste.",
+        "Beginnt ein Chat mit „Hallo“, „Test“ o. Ä., bekommt er den Titel aus der ersten Nachricht mit echtem Thema.",
+        "Selbst umbenannte Chats bleiben unangetastet; abschaltbar unter Einstellungen („Titel vom Modell“)."
+      ]
+    },
+    {
+      "id": "w41",
+      "welle": "41",
+      "datum": "2026-12-06",
+      "build": 75,
+      "app": 48,
+      "titel": "Rechtsklick auf Dateien im Chat",
+      "punkte": [
+        "Rechtsklick (oder Shift+F10) auf Dateien im Chat: Öffnen, Im Explorer zeigen, Pfad kopieren, Relativen Pfad kopieren, Als @-Erwähnung einfügen.",
+        "Geht in Tool-Karten, Suchtreffern, Antworten, „Geänderte Dateien“, Änderungen-Panel, Dateien-Panel und an Anhängen.",
+        "„Änderungen anzeigen“ erscheint, wenn ein Auftrag die Datei geändert hat.",
+        "Forge öffnet nur Dateien im Projektordner; Skripte und Programme werden nie gestartet, nur im Ordner gezeigt."
+      ]
+    },
+    {
+      "id": "w40",
+      "welle": "40",
+      "datum": "2026-12-05",
+      "build": 74,
+      "app": 48,
+      "titel": "Denk-Aufwand direkt im Chat wählen",
+      "punkte": [
+        "Klick auf das Modell oben: Menü mit Modellen und „Aufwand ›“ – Aus, Niedrig, Mittel (empfohlen), Hoch, Sehr hoch.",
+        "Gilt sofort für diesen Chat ab der nächsten Nachricht; im Feld steht die aktuelle Stufe (z. B. „· Mittel“).",
+        "Wechsel mitten im Chat: Forge sagt dir, dass der Verlauf dann einmal neu eingelesen wird.",
+        "Bedienbar mit Pfeiltasten, Enter und Esc; sanfte Animationen (aus bei „Bewegung reduzieren“).",
+        "Neue Stufe „Hoch“ (bei Qwen 4); der Standard für neue Chats bleibt unter Einstellungen → Modell."
+      ]
+    },
+    {
+      "id": "w39",
+      "welle": "39",
+      "datum": "2026-12-05",
+      "build": 73,
+      "app": 48,
+      "titel": "Weniger Neu-Einlesen + Komfort im Eingabefeld",
+      "punkte": [
+        "Neuer Schalter „Schnell / Gründlich“ in der Titelleiste: Schnell = kein Auto-Prüfer, kein Kritiker bei sauber grünen Tests, Lernen nur nach echten Fixes.",
+        "Der automatische Prüfer wartet, bis du 60 s nichts tippst, und pausiert sofort, wenn du schreibst – dein Chat wird nicht mehr mitten im Arbeiten verdrängt.",
+        "Lernen am Auftragsende nur noch bei echten Fixes oder deiner Korrektur – und nie mehr mit einem fremden Prompt, der den Zwischenspeicher leert.",
+        "Der gekürzte Verlauf bleibt nach einem Neustart erhalten – kein erneutes Komplett-Einlesen und Zusammenfassen.",
+        "Mit --slot-save-path: Wechsel zwischen Chats lädt den gespeicherten Stand statt alles neu einzulesen (letzte 4 Chats, abschaltbar).",
+        "Doktor warnt, wenn die Chat-Vorlage deines Modells das Nachdenken früherer Antworten verwirft.",
+        "@-Vorschläge beachten .gitignore und zeigen auch Funktionen/Klassen; große eingefügte Texte werden ein kompakter Chip.",
+        "Unter der Fertig-Karte: „Geänderte Dateien“ mit Vorher/Nachher-Ansicht und „Nur diese Datei zurücksetzen“."
+      ]
+    },
+    {
+      "id": "w38",
+      "welle": "38",
+      "datum": "2026-12-05",
+      "build": 72,
+      "app": 48,
+      "titel": "Schnelleres Editieren, Symbol-Umbenennung, ripgrep und Projekt-Umgebung",
+      "punkte": [
+        "Selbstheilung beim Bearbeiten: Will das Modell eine noch ungelesene oder inzwischen veränderte Datei ändern, bekommt es sofort den passenden Dateiausschnitt samt Prüfsumme zurück und spart eine Extra-Leserunde.",
+        "Kleine Zeilenverschiebungen (bis ±5 Zeilen) erkennt Forge anhand der Prüfsumme automatisch und korrigiert die Zeilennummern selbst, solange die Stelle eindeutig ist.",
+        "Textblöcke direkt ersetzen: edit_file und multi_edit können Code jetzt auch per eindeutigem Suchtext (old_text) statt Zeilennummern austauschen – inklusive automatischer Anpassung der Einrückung.",
+        "Projektweites Umbenennen über den Sprachserver: find_symbol benennt Funktionen, Klassen oder Variablen mit new_name in einem Schritt über alle Projektdateien hinweg um (mit Rückgängig-Sicherung und Schreibschutz für Prüftests).",
+        "Schnellere Textsuche: Ist ripgrep (rg) installiert, nutzt grep es automatisch, beachtet deine .gitignore und bricht nach genug Treffern sofort ab; ohne rg läuft die eingebaute Suche weiter.",
+        "Lokale Werkzeuge sofort parat: Bei Befehlen und Prüfungen liegen .venv/venv sowie node_modules/.bin des Projekts automatisch ganz vorne im Suchpfad – kein „pytest/vitest nicht gefunden“ mehr.",
+        "Neuer Schalter „Projekt-Werkzeuge automatisch finden“ (Einstellungen → Qualität, Standard an) – aus = nur System-Programme."
+      ]
+    },
+    {
+      "id": "w37",
+      "welle": "37",
+      "datum": "2026-12-05",
+      "build": 71,
+      "app": 47,
+      "titel": "Chats und Projekte besser sortiert",
+      "punkte": [
+        "Der Chat-Titel entsteht sofort aus deinem ersten Satz mit Inhalt – Füllsätze wie „Ich habe ein Problem.“ werden übersprungen.",
+        "Neue Chats und Projekte stehen immer ganz oben – am PC und in der Handy-App.",
+        "Liegt der Ordner in einem bestehenden Projekt (auch Unterordner), landet der Chat automatisch dort; ein neuer Ordner wird ein neues Projekt ganz oben.",
+        "Abschaltbar unter Einstellungen → Darstellung („Chats automatisch Projekten zuordnen“).",
+        "Rechtsklick auf Chats und Projekte: Umbenennen, Löschen, In Projekt verschieben, Ordner im Explorer zeigen (auch Shift+F10)."
+      ]
+    },
+    {
+      "id": "w36",
+      "welle": "36",
+      "datum": "2026-12-04",
+      "build": 68,
+      "app": 45,
+      "titel": "Emojis, Versionen auswählen, ruhigeres Wissen, Galaxie wieder sichtbar",
+      "punkte": [
+        "Emoji-Kürzel wie :joy: oder :rocket: werden im Chat als echte Emojis angezeigt – in Antworten und deinen Nachrichten.",
+        "Beim Tippen von „:jo…“ erscheint eine Emoji-Auswahl (Pfeiltasten, Enter/Tab, Esc); in der Handy-App eine Emoji-Leiste.",
+        "Wissensquellen und Gedächtnis kommen nur noch dazu, wenn sie wirklich zur Anfrage passen – kein ständiger Hinweis auf fremde Projekte mehr.",
+        "Neuer Schalter „Nur wirklich passende Abschnitte“ (Einstellungen → Wissen, Standard an).",
+        "Die Wissensgalaxie bleibt nicht mehr schwarz, wenn das Modell gerade rechnet: sie zeigt dann ein Standbild.",
+        "Fällt die Grafikkarte (WebGL) aus, erscheint eine klare Meldung mit „Neu aufbauen“ statt einer schwarzen Fläche.",
+        "Versionen auswählen (Einstellungen → Updates): die letzten 15 Builds installieren und festhalten, „Neueste wieder zulassen“ hebt das auf. Ab dem nächsten Build befüllt.",
+        "Kein Raten mehr beim Prüfbefehl: Forge sagt dem Modell das genaue forge.json-Format, deine Freigabe gilt sofort im selben Auftrag, build.bat/.sln werden erkannt und vorgeschlagen; eingebautes Forge-Handbuch zum Nachschlagen (search_docs)."
+      ]
+    },
+    {
+      "id": "w35",
+      "welle": "35",
+      "datum": "2026-12-04",
+      "build": 67,
+      "app": 45,
+      "titel": "Kein unnötiges Nachladen des Kontexts mehr",
+      "punkte": [
+        "Denktext im Verlauf behalten („Automatisch“) greift jetzt bei jedem Modell, dessen Server-Vorlage das unterstützt – auch bei Qwen 3.8.",
+        "Vorwärmen prüft zuerst, ob dein Chat schon fertig im Zwischenspeicher liegt, und spart sich dann die Anfrage – Hybrid-Modelle springen nicht mehr unnötig zurück.",
+        "Neue Einstellung „Kritiker bei sauberem grünem Test überspringen“ (Standard aus, erst mit dem Benchmark prüfen): Ist verify grün, nichts offen und der Diff unauffällig, schließt Forge sofort ab.",
+        "Nach einer automatischen Prüfung wird der Kritiker-Auftrag direkt an das Prüfergebnis angehängt, damit die Chat-Vorlage frühere Runden nicht neu aufbaut.",
+        "Ein grünes verify belegt im Modell-Kontext nur noch eine kompakte Zeile; im Terminal-Fenster und für den Test-Wächter bleibt die volle Ausgabe erhalten.",
+        "Neue Wissensquellen oder Stichwörter wie „alles lesen“ und „ohne Etappen“ mitten im Gespräch ändern den Systemprompt nicht mehr.",
+        "Alles einzeln abschaltbar (Einstellungen → Qualität): „Grünes verify kurz halten“, „Direkter Arbeitsstil im Systemprompt“ (ohne Floskeln + Lese-Tools gebündelt), Kritiker-Überspringen; Denktext unter Modell."
+      ]
+    },
+    {
+      "id": "w34",
+      "welle": "34",
+      "datum": "2026-12-04",
+      "build": 65,
+      "app": 45,
+      "titel": "Sprachserver ohne Handarbeit",
+      "punkte": [
+        "C/C++: clangd meldet jetzt auch ohne compile_commands.json echte Fehler. Forge erzeugt die Einstellungen selbst (C++-Standard und Include-Pfade).",
+        "Dein Projekt bleibt sauber: Forge legt dafür keine Datei im Projekt an, sondern nur im eigenen Datenordner.",
+        "Hat dein Projekt schon eine compile_commands.json (auch in build/), nutzt Forge diese.",
+        "TypeScript/JavaScript ohne tsconfig und Python mit .venv werden ebenfalls automatisch richtig eingestellt.",
+        "Im Doktor siehst du, was eingestellt wurde, z. B. „clangd: Flags automatisch erzeugt (c++17, 3 Include-Pfade)“.",
+        "Doktor: falsche Warnung „Chat-Template rendert frühere Runden neu“ entfernt – sie kam, obwohl der Test „verändert frühere Runden nicht“ ergab."
+      ]
+    },
+    {
+      "id": "w33b",
+      "welle": "33",
+      "datum": "2026-12-04",
+      "build": 64,
+      "app": 45,
+      "titel": "Schneller und klüger beim Programmieren",
+      "punkte": [
+        "Neues Werkzeug „multi_edit“: Forge ändert mehrere Stellen einer Datei in einem Schritt. Das spart Runden und Wartezeit.",
+        "Sehr lange Befehlsausgaben (z. B. Build-Logs) landen vollständig in .forge/tmp im Projekt. Das Modell sieht nur Anfang, Ende und Fehler und liest bei Bedarf gezielt nach.",
+        "Im Terminal-Fenster siehst du weiterhin die ganze Ausgabe.",
+        "Sprachserver (clangd, typescript-language-server, pyright): Sind sie installiert, sieht das Modell Typfehler direkt nach jeder Änderung und findet Definitionen genauer.",
+        "Fehlt ein Sprachserver, arbeitet Forge wie bisher. Der Doktor zeigt, welche gefunden wurden und wie man sie installiert.",
+        "Die Beschreibungen selten genutzter Werkzeuge sind kürzer, dadurch ist der Prompt-Anfang etwas kleiner. Die Werkzeug-Liste bleibt stabil, damit der Zwischenspeicher des Modells gültig bleibt.",
+        "Neue Einstellungen mit Hilfetext: „Lange Befehlsausgaben in eine Datei“ und „Sprachserver nutzen (LSP)“."
+      ]
+    },
+    {
+      "id": "w33a",
+      "welle": "33",
+      "datum": "2026-12-04",
+      "build": 60,
+      "app": 43,
+      "titel": "Vertrauensbericht kompakt",
+      "punkte": [
+        "Der Vertrauensbericht steht jetzt direkt beim Auftrag, den er prüft – nicht mehr immer ganz unten im Chat.",
+        "Er ist zuerst nur eine Zeile. Ein Klick klappt ihn auf, ein weiterer wieder zu.",
+        "Mit × verschwindet er; der Link „Vertrauensbericht anzeigen“ (oder Strg+K → „Vertrauensbericht“) holt ihn zurück. Forge merkt sich das je Chat.",
+        "Ist etwas rot oder konnte der Prüfer nicht testen, ist die Zeile rot markiert, bleibt aber klein.",
+        "Kommt ein Bericht, während du weiter oben liest, springt der Chat nicht – der Knopf „Zum Ende springen“ zeigt „Prüfbericht da“.",
+        "„Prüftest wurde verändert“ kam von Formatierern (z. B. black, prettier), die das ganze Projekt formatieren. Forge stellt die Prüftests jetzt sofort wieder her und nennt, welcher Befehl sie geändert hat."
+      ]
+    },
+    {
+      "id": "w32",
+      "welle": "32",
+      "datum": "2026-12-04",
+      "build": 59,
+      "app": 43,
+      "titel": "Qwen 4 antwortet schneller",
+      "punkte": [
+        "Bei Qwen 4 schickt Forge das Nachdenken früherer Antworten wieder mit – der Server muss so nicht jede Runde rund 2.000 Tokens neu einlesen (bisher über eine Minute).",
+        "Neue Einstellung „Denktext im Verlauf behalten“ (Automatisch, An, Aus). Automatisch schaltet es nur bei Qwen 4 ein, wenn der Server es unterstützt; Qwen 3.8 bleibt wie bisher.",
+        "Kennt Forge die Kontextgröße des Modells schon, wartet es vor dem Senden nicht mehr bis zu 4 Sekunden auf den Server.",
+        "Forge fragt den Server nur noch mit dem Modell des Chats an – Lernen, Prüfer und Zusammenfassen tauschen kein Modell mehr aus.",
+        "Die Wartezeile nennt bei „Modell geladen“ den Grund, z. B. „Wechsel von …“ oder „war entladen“.",
+        "Muss ein Hybrid-Modell zu einem Zwischenstand zurückspringen, sagt die Prognose das ehrlich: „Checkpoint-Rücksprung ~N Tokens“."
+      ]
+    },
+    {
+      "id": "w31",
+      "welle": "31",
+      "datum": "2026-12-04",
+      "build": 58,
+      "app": 42,
+      "titel": "Qwen 4 und Bilder",
+      "punkte": [
+        "Forge erkennt Qwen 4 am Modellnamen (oder über die neue Einstellung „Modellfamilie“) und sendet dort nur Denkstufen, die das Modell kennt: „Mittel“ wird zu high.",
+        "„Nachdenken: aus“ schickt bei Qwen 4 die Stufe „none“ – Qwen 3.8 läuft genau wie bisher.",
+        "Die gesendete Stufe bleibt im ganzen Chat gleich, damit der Zwischenspeicher des Servers hält.",
+        "Versteht das Modell Bilder, kannst du Bilder anhängen, ins Fenster ziehen oder mit Strg+V einfügen – mit Mini-Vorschau.",
+        "Im Chat steht das Vorschaubild in deiner Nachricht; versteht das Modell keine Bilder, sagt Forge das klar.",
+        "Bilder liegen als eigene Dateien im Forge-Datenordner, werden beim Löschen eines Chats aufgeräumt und sind in der Datensicherung enthalten.",
+        "Doktor und Kontext-Dialog zeigen die erkannte Modellfamilie, die gesendete Denkstufe und ob das Modell Bilder versteht.",
+        "Die Android-App zeigt angehängte Bilder als Chip „Bild: name“."
+      ]
+    },
+    {
+      "id": "w30",
+      "welle": "30",
+      "datum": "2026-10-19",
+      "build": 56,
+      "app": 41,
+      "titel": "Ehrliche Wartezeile und dein Auftrag zuerst",
+      "punkte": [
+        "Die Wartezeile sagt jetzt genau, worauf Forge wartet: auf den Prüfer oder das Lernen, die Vorbereitung, das Laden des Modells oder einen anderen Auftrag im Server.",
+        "Darunter steht, wie lange jede Phase gedauert hat; der Kontext-Dialog merkt sich das je Runde.",
+        "Startest du einen Auftrag, brechen Lernen und Vorwärmen sofort ab – das Lernen wird danach nachgeholt.",
+        "Rechnet gerade der unabhängige Prüfer, fragt Forge: „Prüfung pausieren und weiterarbeiten?“ – die Antwort kannst du dir merken lassen.",
+        "Etappen laufen jetzt im selben Verlauf weiter: nach einem Etappenwechsel muss das Modell nichts mehr neu einlesen.",
+        "Die Cache-Prognose rechnet mit dem, was wirklich im Zwischenspeicher liegt – keine geschönten Prozentwerte mehr.",
+        "Neue Einstellung „Modell warm halten, solange Forge offen ist“ (Standard aus, kostet dauerhaft Grafikspeicher).",
+        "Auch die Android-App zeigt die neue Wartezeile samt Frage beim Prüfer."
+      ]
+    },
+    {
+      "id": "w29",
+      "welle": "29",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Linux: Oberfläche wirklich auf der kleinen Grafik",
+      "punkte": [
+        "Unter Linux hält sich Forge jetzt an DRI_PRIME und zeichnet die Oberfläche auf der gewählten Grafik.",
+        "So bleibt der Grafikspeicher der großen Karte frei fürs Modell – weniger Hänger der Oberfläche.",
+        "Der Forge-Doktor zeigt unter „Grafik der Oberfläche“, welche Karte wirklich benutzt wird, und warnt bei der großen."
+      ]
+    },
+    {
+      "id": "w28",
+      "welle": "28",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Was kann Forge? + Neuigkeiten",
+      "punkte": [
+        "Neue Seite „Was kann Forge?“: alle Funktionen nach Bereichen, mit Suche, Tastenkürzel und Knopf „Ausprobieren“ (Strg+K → „Funktionen“ oder Menü ⋯).",
+        "Neuer Knopf „Neuigkeiten“ oben rechts: zeigt, was die letzten Updates gebracht haben.",
+        "Nach einem Update leuchtet der Knopf lila, bis du ihn einmal geöffnet hast.",
+        "Die Update-Karte zeigt jetzt verständliche Stichpunkte statt technischer Commit-Zeilen.",
+        "Hast du mehrere Updates übersprungen, siehst du die Punkte aller neueren Updates, neueste oben.",
+        "Android-App: Funktionen-Liste und Neuigkeiten im Status-Bildschirm."
+      ]
+    },
+    {
+      "id": "w27",
+      "welle": "27",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Weniger Wartezeit beim Einlesen",
+      "punkte": [
+        "Forge liest Dateiteile, die schon unverändert im Verlauf stehen, nicht noch einmal ein.",
+        "Nach einer Änderung zeigt Forge die neuen Zeilen gleich mit – kein erneutes Lesen nötig.",
+        "Reparatur-Läufe des Prüfers starten mit kleinem, frischem Kontext statt mit dem ganzen Verlauf.",
+        "Die Cache-Anzeige sagt ehrlich, warum neu eingelesen werden muss (z. B. ein Zwischenaufruf des Prüfers).",
+        "Der Kontext-Dialog zeigt je Runde, was aus dem Cache kam und was neu eingelesen wurde.",
+        "Forge liest die Einstellungen der Engine nur mit und prüft einmal die Chat-Vorlage (Ergebnis im Doktor)."
+      ]
+    },
+    {
+      "id": "w26b",
+      "welle": "26b",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Titel sofort + Wisch-Animation",
+      "punkte": [
+        "Der Chat-Titel erscheint sofort beim Senden – nicht mehr erst am Ende des Auftrags.",
+        "Der neue Titel wischt mit einem lila Lichtstreifen herein (Seitenleiste am PC, Liste und Chat-Kopf in der App).",
+        "Ältere Chats ohne Titel bekommen ihn automatisch nachgetragen.",
+        "Selbst umbenannte Chats bleiben, wie sie sind; bei reduzierter Bewegung gibt es keine Animation."
+      ]
+    },
+    {
+      "id": "w26",
+      "welle": "26",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Automatische Chat-Titel + Live-Code-Block",
+      "punkte": [
+        "Neue Chats bekommen automatisch einen kurzen, sinnvollen Titel – ohne das Modell zu fragen.",
+        "Selbst umbenannte Chats behält Forge so, wie du sie genannt hast.",
+        "Laufende Befehle und Datei-Änderungen erscheinen live als richtiger Code-Block mit Zeilenumbrüchen.",
+        "Lange Blöcke sind eingeklappt; Klick bzw. Antippen zeigt alles."
+      ]
+    },
+    {
+      "id": "w25b",
+      "welle": "25b",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Holo-Siegel wie auf einem Ausweis",
+      "punkte": [
+        "Die Holo-Folie wechselt beim Kippen des Handys deutlich die Farbe und blitzt auf.",
+        "Forge Pass in der App: Siegel „VERBUNDEN“ bzw. „OFFLINE“ und feines Sicherheitslinien-Muster.",
+        "Bei reduzierter Bewegung bleibt die Folie ruhig."
+      ]
+    },
+    {
+      "id": "w25",
+      "welle": "25",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Neues Logo + Holo-Effekt",
+      "punkte": [
+        "Neues Forge-Logo: ein glühendes Metall-„F“ mit Funke – überall gleich (Fenster, Taskleiste, App-Symbol).",
+        "Android: neues App-Symbol, auch als einfarbiges Themen-Symbol ab Android 13.",
+        "Holo-Schimmer auf dem Logo, der beim Neigen des Handys mitwandert."
+      ]
+    },
+    {
+      "id": "w24",
+      "welle": "24",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Lesebestätigung + „Weiter“ in der App",
+      "punkte": [
+        "Jede eigene Nachricht zeigt ✓ gesendet, ✓✓ gelesen (lila) oder „nicht zugestellt“ mit „Neu senden“.",
+        "Die App zeigt „Weiter“ auch dann, wenn sie das Ende eines Auftrags verpasst hat.",
+        "Nach einem Absturz kannst du auch in der App den Auftrag fortsetzen."
+      ]
+    },
+    {
+      "id": "w23",
+      "welle": "23",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Schleifen-Bremse auch bei erfolgreichen Wiederholungen",
+      "punkte": [
+        "Führt das Modell immer wieder dieselben Befehle mit demselben Ergebnis aus, bekommt es einen Hinweis.",
+        "Hört es nicht auf, hält Forge an und fragt dich: Weiter, anders versuchen oder stoppen.",
+        "Echter Fortschritt (neue Datei, neue Ausgabe, deine Nachricht) setzt den Zähler zurück."
+      ]
+    },
+    {
+      "id": "w22",
+      "welle": "22",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Prüfer versteht C++-Projekte besser",
+      "punkte": [
+        "Der Unabhängige Prüfer erkennt C++-Projekte, die nur aus Headern bestehen.",
+        "Er bekommt die ganze Aufgabe samt Aufgaben-Dateien (z. B. AUFGABE.md) zu lesen.",
+        "Technisch kaputte Prüftests repariert er selbst, statt sie falsch zu werten.",
+        "Konnte er gar nicht testen, sagt die Karte klar, warum."
+      ]
+    },
+    {
+      "id": "w21",
+      "welle": "21",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Rückfragen mit Antwort-Auswahl",
+      "punkte": [
+        "Ist eine Aufgabe mehrdeutig, fragt Forge mit einer Karte und Antwort-Möglichkeiten nach.",
+        "Ankreuzen, eigene Antwort unter „Sonstiges“ eintippen, mit den Tasten 1–4 wählen.",
+        "Funktioniert auch in der Android-App, mit Benachrichtigung."
+      ]
+    },
+    {
+      "id": "w20",
+      "welle": "20",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Feinschliff nach einem echten Lauf",
+      "punkte": [
+        "Eigene Testprogramme des Modells landen im Temp-Ordner; liegen doch welche im Projekt, bietet die Fertig-Karte „Aufräumen“ an.",
+        "Der Zwischenspeicher des Modells bleibt viel öfter erhalten – weniger Wartezeit.",
+        "Forge merkt sich, was bei eigenen Tests zum Erfolg geführt hat.",
+        "„N× derselbe Befehl“ fasst nur noch wirklich gleiche Befehle zusammen."
+      ]
+    },
+    {
+      "id": "w19",
+      "welle": "19",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Unabhängiger Prüfer",
+      "punkte": [
+        "Ein zweiter, unabhängiger Prüfer schreibt eigene Tests – ohne den Code des Entwicklers zu sehen.",
+        "Die Tests laufen wirklich; ein Schiedsrichter entscheidet bei Rot: Code falsch, Test falsch oder unklar.",
+        "Ist der Code falsch, repariert Forge ihn und prüft erneut.",
+        "Am Ende zeigt eine Karte, wie gut die Arbeit belegt ist.",
+        "Start mit dem Knopf „Unabhängig prüfen“ oder Sätzen wie „prüf das unabhängig“."
+      ]
+    },
+    {
+      "id": "w18d",
+      "welle": "18d",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Code und Ausgaben zeichengenau",
+      "punkte": [
+        "Code, Befehle und Ausgaben erscheinen genau so, wie sie sind – Leerzeichen und Tabs bleiben erhalten.",
+        "Unsichtbare Steuerzeichen werden sichtbar gemacht.",
+        "Gekürzte Anzeigen sagen es und lassen sich ganz aufklappen; „Kopieren“ kopiert immer das Original."
+      ]
+    },
+    {
+      "id": "w18c",
+      "welle": "18c",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Projekte löschen",
+      "punkte": [
+        "Projekte lassen sich am PC und in der App löschen.",
+        "Die Chats kannst du nach „Ohne Projekt“ verschieben oder mitlöschen.",
+        "Gelerntes Wissen bleibt dabei immer erhalten."
+      ]
+    },
+    {
+      "id": "w18b",
+      "welle": "18b",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Schleifen-Bremse",
+      "punkte": [
+        "Scheitert das Modell immer wieder am gleichen Schritt, bekommt es erst einen Hinweis.",
+        "Danach hält Forge an und zeigt die Karte „Schleife erkannt“ (Weiter, Anders versuchen, Stopp).",
+        "Wiederholte rote Befehle sind in der Schrittliste zusammengefasst."
+      ]
+    },
+    {
+      "id": "w18",
+      "welle": "18",
+      "datum": "2026-10-18",
+      "bisBuild": 55,
+      "bisApp": 40,
+      "titel": "Befehls-Palette, Vorlagen, Doktor, Infobereich",
+      "punkte": [
+        "Befehls-Palette mit Strg+K: Chats, Projekte, Einstellungen und Aktionen suchen; eigene Tastenkürzel.",
+        "Vorlagen für häufige Aufträge mit Platzhaltern wie {datei} – auch mit /vorlage.",
+        "Code-Blöcke mit Sprache, Kopieren, Zeilennummern und klickbaren Pfaden; Knopf „Zum Ende springen“.",
+        "Chats anheften und archivieren, Löschen mit „Rückgängig“.",
+        "Forge-Doktor prüft Werkzeuge, Modell-Server und System – mit „Was tun?“ je Punkt.",
+        "Datensicherung als .zip; nach einem Absturz kannst du den Auftrag fortsetzen.",
+        "Symbol im Infobereich, Fortschritt in der Taskleiste, „Mit Forge öffnen“ und leiser Ton beim Fertigwerden (abschaltbar)."
+      ]
+    }
+  ]
+}

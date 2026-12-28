@@ -1,0 +1,83 @@
+/* Welle 74: EINZIGE Stelle fuer Farben, Schriftgroessen und Radien (verbindlich: docs/design/DESIGN.md).
+   Ein Test (test/w74-aussehen.test.ts) verbietet Farbwerte in allen anderen Dateien der Oberflaeche.
+
+   Hell/Dunkel: data-theme am <html> stellt nur color-scheme um, light-dark() waehlt dann den Wert. Ein Bereich mit eigenem
+   color-scheme bekommt so automatisch die passenden Werte. */
+:root {
+  color-scheme: dark;
+
+  /* Flaechen */
+  --bg: light-dark(#fcfcfb, #171716);
+  --side: light-dark(#f3f2ef, #1c1c1b);
+  --up: light-dark(#ffffff, #222220);
+  --hov: light-dark(#e9e7e2, #2a2a28);
+  /* Linien */
+  --line: light-dark(#e0ded8, #2e2e2b);
+  --line2: light-dark(#cbc8c0, #41403c);
+  /* Text: Haupttext, Nebentext, Beiwerk */
+  --ink: light-dark(#1c1b19, #ebeae6);
+  --ink2: light-dark(#5b5852, #aeaca5);
+  --ink3: light-dark(#726f68, #8b8982);
+  /* Bedeutung: gruen/rot nur fuer Zeilen +/−, Tests und Fehler */
+  --ok: light-dark(#2c7a4b, #76b98f);
+  --bad: light-dark(#b93a31, #e5827a);
+  --addbg: light-dark(#e6f3ea, #1d2b22);
+  --delbg: light-dark(#fae9e7, #331f1d);
+  /* Grautreppe fuer Balken */
+  --g1: light-dark(#d6d3cb, #454440);
+  --g2: light-dark(#a5a29a, #7a7871);
+  --g3: light-dark(#6b6862, #b6b4ac);
+  --g4: light-dark(#1c1b19, #f0efeb);
+  /* Signalfarbe: nur wo etwas arbeitet, wo Forge wartet oder etwas unnoetig neu gelesen wurde */
+  --live: light-dark(#c2461c, #f07d50);
+  --on-live: light-dark(#ffffff, #171716);
+
+  /* Zusammengesetzt */
+  --shadow: 0 10px 30px rgb(0 0 0 / .18); /* nur Menues, kleine Fenster, Dialoge */
+  --shadow-feld: 0 12px 34px rgb(0 0 0 / .28); /* Notizfeld auf einer Webseite, Zitat-Feld im Chat */
+  --shadow-marke: 0 2px 8px rgb(0 0 0 / .3); /* nummerierte Marke auf der Seite */
+  --veil: rgb(0 0 0 / .4); /* hinter Dialogen */
+  /* Bild gross ansehen: immer dunkel, hell wie dunkel */
+  --bild-grund: rgb(12 12 11 / .86);
+  --bild-text: #ebeae6;
+  --bild-knopf: #2e2e2b;
+  --page: #ffffff; /* Papier fuer fremde Seiten (Vorschau, QR-Code) */
+
+  /* Quelltext: gedaempft, gleiche Helligkeit, damit nichts herausspringt */
+  --syn-key: light-dark(#7a4a63, #c9a3b6);
+  --syn-str: light-dark(#4a6b45, #a3bf9b);
+  --syn-num: light-dark(#8a5a24, #d3b088);
+  --syn-fn: light-dark(#3a5a7a, #9fb8d0);
+  --syn-type: light-dark(#6a6025, #c9bd90);
+
+  /* Schrift: alles haengt an EINER Grundgroesse (html font-size = Einstellung „Schriftgröße“, Standard 14 px) */
+  --sans: "IBM Plex Sans", system-ui, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --fs-12: calc(12rem / 14); /* Nebenzeit, Kuerzel */
+  --fs-13: calc(13rem / 14); /* Ergebnis rechts, Statuszeile, Hilfetexte */
+  --fs-135: calc(13.5rem / 14); /* Projektleiste */
+  --fs-14: 1rem; /* Oberflaeche */
+  --fs-15: calc(15rem / 14); /* Antworttext, Eingabe */
+  --fs-16: calc(16rem / 14); /* Fenster „Neuigkeiten“: die drei Updates davor */
+  --fs-17: calc(17rem / 14); /* Titel eines Fensters */
+  --fs-22: calc(22rem / 14); /* Ueberschrift */
+  --fs-26: calc(26rem / 14); /* Fenster „Neuigkeiten“: das neueste Update */
+  --fs-satz: calc(13.5rem / 14); /* Erklaersatz unter einer Zahl */
+  --fs-code: calc(12.5rem / 14); /* Code, Ausgaben, Unterschiede */
+
+  /* Radien: Kleinteile, Zeilen und Knoepfe, Flaechen */
+  --r1: 6px;
+  --r2: 8px;
+  --r3: 14px;
+
+  /* Masse des Aufbaus */
+  --sb-w: 252px;
+  --head-h: 46px;
+  --col: 720px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="system"] { color-scheme: light dark; }
+
+:root[data-akzent="patina"], .akzent-dot[data-akzent="patina"] { --live: light-dark(#0f766b, #56bfae); }
+:root[data-akzent="stahl"], .akzent-dot[data-akzent="stahl"] { --live: light-dark(#2f5fae, #7fa8e6); }
+.akzent-dot[data-akzent="glut"] { --live: light-dark(#c2461c, #f07d50); }

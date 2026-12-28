@@ -1,0 +1,190 @@
+/* Schritt-Zeilen im Gespraech, ihr aufgeklappter Inhalt, Bilder, Endzeile und der Reiter "Änderungen".
+   Masse und Farben aus der Vorlage (docs/design/quelle/stil.css: .s .det .dif .vh .kvs .op .wr .end .eg .fl .th .shot .lb .file .mk). */
+.antwort { margin: 12px 0; font-size: var(--chat-fs, var(--fs-15)); line-height: 1.62; }
+.schritte { display: contents; }
+
+.schritt { display: grid; grid-template-columns: 16px auto minmax(0, 1fr) auto 14px; align-items: center; gap: 10px; width: calc(100% + 16px); min-height: 30px; margin-left: -8px; padding: 0 8px; border-radius: 7px; color: var(--ink2); font-size: var(--fs-14); text-align: left; }
+.schritt:hover { background: var(--side); }
+.schritt .v { white-space: nowrap; }
+.schritt .o { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink3); }
+.schritt .o.m, .fl .m { font-family: var(--mono); font-size: var(--fs-13); }
+.schritt .r { color: var(--ink3); font-size: var(--fs-13); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.schritt .r.good { color: var(--ok); }
+.schritt .r.err { color: var(--bad); }
+.schritt .cv, .laufende .cv { display: flex; color: var(--ink3); rotate: -90deg; }
+.schritt[aria-expanded=true] .cv, .eg[aria-expanded=true] .cv { rotate: 0deg; }
+.schritt:hover .cv { color: var(--ink); }
+.schritt.now { color: var(--ink); }
+.schritt.now > .i { color: var(--live); }
+
+/* ---- aufgeklappt ---- */
+.det { margin: 2px 0 12px 18px; padding: 2px 0 2px 16px; border-left: 1px solid var(--line2); color: var(--ink2); font-size: var(--fs-14); }
+.det .teil + .teil, .det .bilder + .teil { margin-top: 12px; }
+.det .b { font-weight: 500; color: var(--ink); }
+.det .dim, .file .dim { color: var(--ink3); font-size: var(--fs-13); }
+/* Aussenabstaende fallen in der Spalte nicht zusammen: der letzte Schritt einer Antwort bringt keinen eigenen mit */
+.schritte > .det:last-child { margin-bottom: 0; }
+.det p { margin: 6px 0; }
+.det p:first-child { margin-top: 0; }
+.det p:last-child { margin-bottom: 0; }
+.det :not(pre) > code { background: var(--hov); padding: 1px 5px; border-radius: 4px; }
+.det .vh code { background: none; padding: 0; color: var(--ink); }
+.det .md { font-size: inherit; }
+.det .acts { margin: 8px 0 4px; }
+.gedanke, .det .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gedanke p { margin: 6px 0; }
+/* Laufender Gedanke: ein Fenster auf das Ende; ist er fertig, wird der Verlauf nur wenig kuerzer (kein Sprung) */
+.gedanke.live { display: flex; flex-direction: column-reverse; max-height: min(40vh, 320px); overflow-y: auto; }
+.det .text.schlecht { color: var(--bad); }
+.det pre, .dif { margin: 0; font: var(--fs-code)/1.6 var(--mono); overflow-x: auto; }
+.det pre { white-space: pre; tab-size: 4; color: var(--ink2); }
+.det pre span { display: block; min-height: 1.6em; }
+.det pre .good { color: var(--ok); }
+.det pre .err { color: var(--bad); }
+.det pre .b { color: var(--ink); }
+.det pre .file-link, .det pre .ext-link, .det .text .file-link, .det .text .ext-link { color: inherit; text-decoration: none; }
+.det pre :is(.file-link, .ext-link):hover, .det .text :is(.file-link, .ext-link):hover { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 3px; }
+/* Laufender Befehl: hoechstens 20 Zeilen, die neueste unten (column-reverse haelt das Ende ohne Nachrechnen im Bild) */
+.live-aus { font: var(--fs-code)/1.6 var(--mono); }
+.live-aus pre, .live-aus-text { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.live-aus pre { margin-bottom: 1.6em; }
+.live-aus-text { display: flex; flex-direction: column-reverse; max-height: calc(20 * 1.6em); overflow-y: auto; }
+
+.kopierbar { position: relative; }
+.kopierbar > .exact-copy { position: absolute; top: 0; right: 0; z-index: 1; opacity: 0; background: var(--bg); }
+.kopierbar:hover > .exact-copy, .kopierbar > .exact-copy:focus-visible { opacity: 1; }
+
+.vh { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; margin: 2px 0 8px; color: var(--ink); }
+.vh > :first-child { flex: 1; overflow-wrap: anywhere; }
+.vh .dim { flex: none; white-space: nowrap; }
+.vh code, .vh .m, .pfad { font-family: var(--mono); font-size: var(--fs-13); }
+.pfad { text-align: left; overflow-wrap: anywhere; }
+.pfad:hover { text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.dif + .vh { margin-top: 12px; }
+
+.dif { padding: 4px 0 10px; tab-size: 4; }
+.dif > div { width: max-content; min-width: 100%; padding: 0 8px; white-space: pre; }
+.dif .a { background: var(--addbg); }
+.dif .d { background: var(--delbg); }
+.dif .g { color: var(--ink3); }
+.dif .ln { display: inline-block; min-width: 3ch; margin-right: 16px; text-align: right; color: var(--ink3); user-select: none; }
+.dif mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--live) 26%, transparent); color: var(--ink); }
+
+.op { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.op > :first-child { flex: none; width: 16px; }
+.op .nr { color: var(--ink3); font-size: var(--fs-code); text-align: center; }
+.op.on, .op.jetzt { color: var(--ink); font-weight: 500; }
+.op.on .i, .op.fertig .i { color: var(--ok); }
+.frage + .frage { margin-top: 12px; }
+.wr { padding: 7px 0; }
+.wr:first-child { padding-top: 0; }
+.wr + .wr { border-top: 1px solid var(--line); }
+.wr .dim { overflow-wrap: anywhere; }
+.wr-text { white-space: pre-line; overflow-wrap: anywhere; }
+.wr a, .det .md a { color: inherit; text-decoration: none; }
+.wr a:hover, .det .md a:hover { text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.kvs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 18px; align-items: baseline; color: var(--ink); }
+.kvs > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.kvs .m { font-family: var(--mono); font-size: var(--fs-13); }
+.kvs + .b, .kvs + .md { margin-top: 12px; }
+.tw2 { overflow-x: auto; }
+.tw2 table { border-collapse: collapse; font-size: var(--fs-13); }
+.tw2 th { font-weight: 500; color: var(--ink3); text-align: left; }
+.tw2 th, .tw2 td { padding: 5px 22px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tw2 td { color: var(--ink); }
+
+/* ---- Bilder ---- */
+.schritt .r.im { display: flex; align-items: center; gap: 12px; }
+.minis { display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.mini { display: block; width: 34px; height: 22px; border-radius: 4px; overflow: hidden; outline: 1px solid var(--line2); cursor: zoom-in; }
+.mini img { display: block; width: 34px; height: 22px; object-fit: cover; object-position: 0 0; }
+.mini:hover { outline: 1.5px solid var(--ink2); }
+.bilder { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; padding: 4px 0; }
+.shot { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-content: start; font-size: var(--fs-13); text-align: left; }
+.shot > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot img, .shot .shot-leer { grid-column: 1/-1; display: block; width: 100%; height: 104px; margin-bottom: 5px; border-radius: 7px; outline: 1px solid var(--line2); object-fit: cover; object-position: 0 0; cursor: zoom-in; }
+.shot .shot-leer { display: grid; place-content: center; color: var(--ink3); cursor: default; }
+.shot.hoch img { object-fit: contain; object-position: 50% 0; background: var(--side); }
+.shot:hover img { outline: 1.5px solid var(--ink2); }
+.bildgross { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 20px; background: var(--bild-grund); }
+.bildgross img { width: auto; height: 80vh; max-width: min(1280px, 92vw); max-height: 80vh; object-fit: contain; border-radius: 8px; }
+.bildgross .leer { color: var(--bild-text); }
+.lc { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; color: var(--bild-text); font-size: var(--fs-13); }
+.lc span { margin-right: 10px; }
+.lc .sbtn { background: var(--bild-knopf); color: var(--bild-text); }
+
+.bub-bilder { margin-top: 6px; }
+.bub-bilder:first-child { margin-top: 0; }
+.bub-zeile { display: inline-flex; align-items: center; gap: 12px; min-height: 28px; color: var(--ink3); font-size: var(--fs-13); font-variant-numeric: tabular-nums; }
+.bub-bilder .bilder { width: min(520px, 60vw); }
+
+/* ---- Ende eines Laufs ---- */
+.laufende { margin: 18px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink2); font-size: var(--fs-13); }
+.eh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-variant-numeric: tabular-nums; }
+.eh .good { color: var(--ok); }
+.eh .err { color: var(--bad); }
+.eg { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; color: var(--ink); }
+.antwort + .laufende { margin-top: 6px; } /* mit den 12 px der Antwort zusammen 18 wie in der Vorlage (hier fallen Abstände nicht zusammen) */
+.laufende .lk { min-height: 28px; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.laufende .lk:hover { text-decoration-color: var(--ink); }
+.eh-mehr { display: inline-flex; align-items: center; gap: 6px; } /* brechen nur zusammen um */
+.laufende .ep { width: 28px; height: 28px; color: var(--ink3); }
+.laufende .ep:hover, .laufende .ep[aria-expanded=true] { color: var(--ink); }
+.eh-grund { white-space: pre-wrap; overflow-wrap: anywhere; }
+.efs { margin-top: 6px; }
+.fl { display: grid; grid-template-columns: minmax(0, 1fr) auto 72px; gap: 14px; align-items: center; width: calc(100% + 16px); min-height: 32px; margin-left: -8px; padding: 0 8px; border-radius: 7px; color: var(--ink2); text-align: left; }
+.fl:hover { background: var(--side); color: var(--ink); }
+.fl .m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Gedaechtnis im Chat ---- */
+.er { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: calc(100% + 8px); min-height: 29px; margin-left: -8px; padding: 0 8px; border-radius: 6px; color: var(--ink2); font-size: var(--fs-13); text-align: left; }
+button.er:hover { background: var(--hov); color: var(--ink); }
+.er .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.er .dim { font-size: var(--fs-code); }
+.erh { margin-top: 6px; }
+.mz { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.mst { margin-top: 4px; color: var(--ink3); font-size: var(--fs-13); overflow-wrap: anywhere; }
+.mst.zwei { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 0 2px; }
+.mst .rolle { grid-column: 2; max-width: 100%; height: 26px; }
+.mst .rolle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ni2.nst { margin: 8px 0 0; }
+.mk p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ni2 { width: 100%; height: 36px; margin: 0 0 8px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: var(--fs-14); }
+.ned { display: block; width: 100%; padding: 7px 10px; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: var(--fs-14); resize: vertical; outline: 0; }
+.ned:focus, .ni2:focus { border-color: var(--live); outline: 0; }
+
+/* ---- kleine Knoepfe unter einem Inhalt ---- */
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.bt { height: 32px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 8px; color: var(--ink); }
+.bt:hover:not(:disabled) { background: var(--hov); }
+.bt:disabled { opacity: .5; }
+.bt.weg { border-color: var(--bad); color: var(--bad); }
+
+/* Auswahl einzelner Stellen (ChangesPanel FileHunks) */
+.w14-file-hunks { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 10px; }
+
+/* ---- Reiter "Änderungen" ---- */
+.aend > * { flex: none; }
+.aend h3 { display: flex; align-items: baseline; gap: 6px; margin: 4px 0 8px; font-size: var(--fs-14); font-weight: 600; }
+.aend .ges { margin: 2px 0 12px; }
+.aend .auftrag { max-width: 100%; margin: 0 0 6px -8px; }
+.aend .auftrag > span { overflow: hidden; text-overflow: ellipsis; }
+.aend .leer, .aend .hinw { margin: 8px 0; color: var(--ink3); }
+.aend .hinw { font-size: var(--fs-13); }
+.file { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.file > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; text-align: left; }
+.file > button > .i { flex: none; rotate: -90deg; }
+.file > button[aria-expanded=true] > .i { rotate: 0deg; }
+.file .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-13) var(--mono); }
+.file .dim { flex: none; font-size: var(--fs-12); }
+.file-in .acts { margin: 2px 0 10px; }
+.frage-weg { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 10px; }
+.frage-weg p { margin: 0; }
+
+/* Es zaehlt die Breite des Gespraechs, nicht die des Fensters. Das Ergebnis steht immer da; wird es eng, kuerzt sich das Ziel, dann faellt
+   die Aufloesung der Bilder weg. */
+@container chat (max-width: 540px) { .schritt .sz { display: none; } }
+@container chat (max-width: 480px) {
+  .fl { grid-template-columns: minmax(0, 1fr) auto; }
+  .fl .balken { display: none; }
+}

@@ -1,0 +1,36 @@
+# Prueft jeden Push auf master unter Linux: Typpruefung und Testsuite gegen die Liste bekannt roter Tests
+# (test/bekannt-rot-linux.json). Rot heisst: ein Test ist NEU rot. Haelt noch kein Release auf (eigener Workflow).
+name: Pruefung
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Nur der neueste Stand zaehlt
+concurrency:
+  group: pruefung-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      # Tests und Typpruefung lesen auch Code der Android-App (mobile/src)
+      - run: npm ci --ignore-scripts
+        working-directory: mobile
+      - run: npm run typecheck
+      - run: node scripts/verify-baseline.mjs

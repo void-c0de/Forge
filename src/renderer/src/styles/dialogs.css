@@ -1,0 +1,187 @@
+/* Dialoge (components/ui/Dialog.tsx) und ihre Inhalte. */
+
+.overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: var(--veil); }
+.dialog { display: flex; flex-direction: column; width: min(880px, 92vw); max-height: 88vh; overflow: hidden; background: var(--bg); border: 1px solid var(--line2); border-radius: var(--r3); box-shadow: var(--shadow); outline: 0; }
+.dialog.small { width: min(540px, 92vw); }
+.dialog-head { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 14px 12px 12px 20px; }
+.dialog-heading { flex: 1; padding-top: 4px; }
+.dialog-title { font-size: var(--fs-15); font-weight: 600; }
+.kopplung-code { font-size: var(--fs-22); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dialog-note { margin-top: 2px; color: var(--ink3); font-size: var(--fs-13); line-height: 1.5; overflow-wrap: anywhere; }
+.dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 20px; }
+.dialog-actions { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.dialog-actions > .muted { flex: 1; }
+.dialog-actions.col { flex-direction: column; align-items: stretch; border: 0; padding: 0; margin: 16px 0 10px; }
+
+/* Kontext */
+.ctx-big { margin-bottom: 14px; }
+.ctx-bignum { font-size: var(--fs-22); font-weight: 500; }
+.ctx-est { font-size: var(--fs-13); font-weight: 400; color: var(--ink3); }
+.ctx-est-note, .ctx-warm-note, .ctx-engine { margin: 8px 0; }
+.ctx-bar { display: block; height: 10px; margin: 8px 0; border-radius: 3px; background: var(--hov); overflow: hidden; }
+.ctx-fill { display: block; height: 100%; background: var(--g3); }
+.ctx-big.red .ctx-fill { background: var(--live); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; margin-bottom: 14px; }
+.cache-rounds { margin-top: 14px; }
+.cache-rounds-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-weight: 500; }
+
+/* Befehls-Palette */
+.palette-overlay { place-items: start center; padding-top: 11vh; }
+.dialog.palette { width: min(640px, 92vw); max-height: min(560px, 76vh); }
+.palette-search { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); color: var(--ink3); }
+.palette-search input, .feat-search input { flex: 1; min-height: 36px; padding: 0; border: 0; background: none; color: var(--ink); font-size: var(--fs-15); }
+.palette-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.palette-head { padding: 8px 10px 2px; color: var(--ink3); font-size: var(--fs-13); }
+.palette-item { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+.palette-item.sel { background: var(--hov); }
+.palette-ico { color: var(--ink2); display: grid; }
+.palette-main { flex: 1; display: flex; align-items: baseline; gap: 10px; }
+.palette-label, .palette-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-detail { flex: 1; font-size: var(--fs-13); }
+.palette-item.sel .palette-detail { color: var(--ink2); }
+.palette-sec { flex: none; font-size: var(--fs-12); }
+.palette-empty { padding: 20px; text-align: center; }
+.palette-foot { flex: none; padding: 8px 16px; border-top: 1px solid var(--line); font-size: var(--fs-12); }
+
+/* Tabellen: Stichwoerter, Tastenkuerzel */
+.kw-help, .sc-help { width: min(760px, 92vw) !important; }
+.kw-help-body { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 20px; }
+.kw-help-body h4 { margin: 18px 0 4px; }
+.kw-help-body table { width: 100%; border-collapse: collapse; }
+.kw-help-body td { padding: 6px 12px 6px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+.kw-help-key { width: 42%; }
+.kw-help-key code { background: var(--hov); padding: 1px 6px; border-radius: 4px; }
+.sc-help-keys { width: 34%; white-space: nowrap; }
+.sc-help-hint { display: block; }
+.sc-kbds { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+
+/* Was kann Forge? */
+.dialog.feat-dialog { width: min(980px, 94vw); height: min(780px, 88vh); }
+.feat-search { flex: none; display: flex; align-items: center; gap: 10px; margin: 0 20px; padding: 0 12px; border: 1px solid var(--line2); border-radius: var(--r2); background: var(--up); color: var(--ink3); }
+.feat-search:focus-within { border-color: var(--ink3); }
+.feat-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 20px; }
+.feat-sec h4 { margin: 22px 0 4px; }
+.feat-sec h4 .small { font-weight: 400; }
+.feat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 28px; }
+.feat-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.feat-head, .feat-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.feat-name { flex: 1; font-weight: 500; }
+.feat-tag { color: var(--ink3); font-size: var(--fs-12); }
+.feat-text { color: var(--ink2); font-size: var(--fs-13); line-height: 1.5; }
+.feat-foot { margin-top: auto; }
+.feat-spacer { flex: 1; }
+.feat-empty { padding: 24px 0; }
+
+/* Neuigkeiten nach einem Update (components/NewsButton.tsx). Kommt und geht einmal weich, danach steht alles still. */
+@keyframes news-da { from { opacity: 0; } }
+@keyframes news-hoch { from { translate: 0 14px; } }
+.news-tuch { animation: news-da .18s; }
+.news-tuch > .dialog { animation: news-hoch .26s cubic-bezier(.2, .8, .2, 1); transition: translate .26s cubic-bezier(.2, .8, .2, 1); }
+.news-tuch.geht { opacity: 0; pointer-events: none; transition: opacity .16s; }
+.news-tuch.geht > .dialog { translate: 0 14px; }
+.dialog.news-dialog { width: min(620px, 100vw - 48px); max-height: min(760px, 100vh - 48px); }
+.news-dialog .dialog-head { align-items: center; gap: 14px; padding: 16px 12px 14px 24px; }
+.news-dialog .dialog-head > svg { flex: none; }
+.news-dialog .dialog-heading { padding: 0; }
+.news-dialog .dialog-title { line-height: 1.35; }
+.news-dialog .dialog-note { margin: 1px 0 0; }
+.news-dialog .dialog-head .icon-btn { align-self: flex-start; width: 36px; height: 36px; }
+.news-dialog .dialog-actions { flex-wrap: wrap; gap: 10px 16px; padding: 12px 24px; }
+.news-dialog .dialog-actions > .muted { flex: 1 1 200px; }
+.news-dialog .dialog-actions .btn { min-height: 36px; padding: 4px 18px; }
+.news-body { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 24px 20px; line-height: 1.5; }
+.news-body ul { margin: 0; padding: 0; list-style: none; }
+.news-titel { margin: 0 0 12px; font-size: var(--fs-26); line-height: 1.2; letter-spacing: -.01em; text-wrap: balance; }
+.news-jetzt li { padding: 9px 0; border-top: 1px solid var(--line); font-size: var(--fs-15); line-height: 1.45; }
+.news-jetzt li > span { color: var(--ink2); }
+.news-schild { display: inline-block; margin-right: 7px; padding: 0 7px; border: 1px solid var(--line2); border-radius: var(--r1); color: var(--ink2); font-size: var(--fs-12); font-style: normal; line-height: calc(19 / 12); vertical-align: 1px; }
+.news-body .link-btn { color: var(--ink); text-decoration-color: var(--ink3); }
+.news-body .link-btn:hover { text-decoration-color: currentColor; }
+.news-davor { margin-top: 28px; }
+.news-davor h3 { display: flex; align-items: baseline; gap: 14px; margin: 0 0 4px; font-size: var(--fs-16); }
+.news-body :is(time, small) { flex: none; margin-left: auto; color: var(--ink3); font-size: var(--fs-13); font-weight: 400; }
+.news-klein li { position: relative; padding: 3px 0 3px 16px; color: var(--ink2); line-height: 1.45; }
+.news-klein li::before { content: ""; position: absolute; left: 2px; top: calc(1px + .725em); width: 4px; height: 4px; border-radius: 50%; background: var(--line2); } /* Mitte der ersten Zeile, auch bei grosser Schrift */
+.news-grenze { display: flex; align-items: center; gap: 12px; margin-top: 28px; color: var(--ink3); font-size: var(--fs-13); }
+.news-grenze::before, .news-grenze::after { content: ""; flex: 1; height: 1px; background: var(--line2); }
+.news-grenze + .news-davor { margin-top: 20px; }
+.news-alt { margin-top: 26px; border-top: 1px solid var(--line); }
+.news-alt > .klapp:not(.auf) .klapp { visibility: hidden; } /* sonst waere ein offenes Update im zugeklappten Teil mit der Tastatur erreichbar */
+.news-zeile { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 0; border-radius: 7px; line-height: 1.35; }
+.news-zeile .chev { width: 16px; height: 16px; transition: rotate .2s; }
+.news-zeile:hover { color: var(--ink); }
+.news-zeile.haupt { font-weight: 500; }
+.news-suche { gap: 9px; margin: 4px 0 0; padding: 0 11px; background: none; }
+.news-suche:focus-within { border-color: var(--ink2); }
+.news-suche input { font-size: var(--fs-14); }
+.news-suche input::-webkit-search-cancel-button { appearance: none; width: 16px; height: 16px; cursor: pointer; background: var(--ink2); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E"); } /* das x von Forge statt dem des Browsers */
+.news-alt h4 { display: flex; align-items: baseline; gap: 14px; margin: 20px 0 6px; font-size: var(--fs-14); }
+.news-eintrag { border-top: 1px solid var(--line); }
+.news-eintrag .news-zeile { padding-left: 2px; }
+.news-eintrag .news-zeile:not(:hover, [aria-expanded="true"]) { color: var(--ink2); }
+.news-eintrag ul { padding: 0 0 12px 26px; }
+.news-leer { margin: 16px 0 8px; color: var(--ink2); }
+.news-leer:empty { margin: 0; }
+@media (max-width: 640px) { .news-titel { font-size: var(--fs-22); } .news-davor h3 { flex-direction: column; align-items: flex-start; gap: 2px; } .news-davor time { margin-left: 0; } }
+
+/* Update-Karte */
+.upd-card { width: 420px; }
+.upd-card-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.upd-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.upd-title { font-weight: 600; }
+.upd-sub { color: var(--ink3); font-size: var(--fs-13); margin-bottom: 4px; }
+.upd-changes ul { margin: 0; padding-left: 18px; max-height: 220px; overflow-y: auto; }
+.upd-changes li { margin: 3px 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.upd-news { max-height: 300px; overflow-y: auto; }
+.upd-news ul { max-height: none; }
+.upd-news-group + .upd-news-group { margin-top: 10px; }
+.upd-news-title { font-weight: 500; }
+.upd-progress { display: flex; flex-direction: column; gap: 6px; }
+.upd-bar { height: 5px; border-radius: 3px; background: var(--hov); overflow: hidden; }
+.upd-bar-fill { height: 100%; background: var(--live); }
+.upd-state { display: flex; align-items: center; gap: 8px; }
+.upd-err { white-space: pre-wrap; }
+.upd-ask { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r2); background: var(--side); }
+.upd-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+
+/* Forge-Doktor: gleich so hoch wie mit Ergebnissen, sonst springt das Fenster beim Oeffnen */
+.dialog.doctor { height: min(680px, 88vh); }
+.doc-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 20px; display: flex; flex-direction: column; gap: 6px; }
+.doc-top { display: flex; align-items: center; gap: 16px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
+.doc-summary { flex: 1; }
+.doc-summary-text { font-weight: 500; font-size: var(--fs-15); }
+.doc-ampel { flex: none; display: flex; flex-direction: column; gap: 5px; }
+.doc-ampel .lamp { display: none; width: 9px; height: 9px; border-radius: 50%; }
+.doc-ampel.rot .lamp.rot { display: block; background: var(--bad); }
+.doc-ampel.gelb .lamp.gelb { display: block; background: var(--live); }
+.doc-ampel.gruen .lamp.gruen { display: block; background: var(--ok); }
+.doc-group h4 { margin: 16px 0 2px; }
+.doc-item { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.doc-dot { flex: none; width: 7px; height: 7px; margin-top: 8px; border-radius: 50%; background: var(--line2); }
+.doc-item.ok .doc-dot { background: var(--ok); }
+.doc-item.warn .doc-dot { background: var(--live); }
+.doc-item.error .doc-dot { background: var(--bad); }
+.doc-main { flex: 1; }
+.doc-label { font-weight: 500; }
+.doc-label .dim { margin-left: 4px; color: var(--ink3); font-size: var(--fs-12); font-weight: 400; }
+.doc-detail { color: var(--ink2); overflow-wrap: anywhere; }
+.doc-fix summary { cursor: pointer; margin-top: 2px; color: var(--ink2); font-size: var(--fs-13); text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.doc-fix p { margin-top: 4px; color: var(--ink2); font-size: var(--fs-13); }
+.doc-act { flex: none; }
+
+/* Projekt loeschen, FORGE.md, Windows-Daten */
+.pd-dialog .dialog-body p { margin-bottom: 14px; }
+.pd-path { word-break: break-all; }
+.pd-choice { border: 0; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pd-choice legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
+.pd-opt { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: var(--r2); cursor: pointer; }
+.pd-opt:hover { background: var(--side); }
+.pd-opt.sel { border-color: var(--ink3); background: var(--hov); }
+.pd-opt.danger.sel { border-color: var(--bad); background: var(--delbg); }
+.pd-opt input { margin-top: 4px; }
+.pd-opt > span { display: flex; flex-direction: column; }
+.pd-opt b { font-weight: 500; }
+.pd-desc { color: var(--ink2); font-size: var(--fs-13); }
+.pd-keep { color: var(--ink2); margin-bottom: 0 !important; }
+.w14-init-dialog { width: min(760px, 92vw) !important; }
+.w14-init-dialog textarea { width: 100%; min-height: 360px; margin-top: 12px; font: var(--fs-code)/1.6 var(--mono); }

@@ -1,0 +1,1 @@
+package android.view.inputmethod; public class InputMethodManager { public static final int SHOW_IMPLICIT = 1; public static int gezeigt; public boolean showSoftInput(android.view.View v, int f){ gezeigt++; return true; } }

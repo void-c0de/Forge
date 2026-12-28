@@ -1,0 +1,57 @@
+/* Zitieren (docs/design/DESIGN.md „Zitieren“): Maße aus docs/design/quelle/zitat.css. Die Stelle im Text malt der Browser (CSS Custom
+   Highlights), am Verlauf selbst aendert sich nichts. */
+::highlight(zitat), ::highlight(zitat-blick) { background-color: color-mix(in srgb, var(--live) 26%, transparent); }
+
+/* Markieren und Strg C nehmen nur Text: Knoepfe und Zeiten an Nachrichten und Code (dieselbe Liste wie OHNE in lib/zitatstelle.ts) sowie Leiste,
+   Kopfzeile und Raender des Fensters sind nicht markierbar. */
+[data-kein-text], .chat-older, .nz, .mehr, .w7-msg-foot, .w7-actions, .code-lang, .code-copy, .exact-copy, .sbtn, .lk,
+.side, .hd, .fenster, .pan-kopf, .composer .row, .composer .stat { user-select: none; }
+.side input { user-select: text; }
+
+/* Leiste und Blase */
+.zb { position: fixed; z-index: 30; background: var(--up); border: 1px solid var(--line2); border-radius: 12px; box-shadow: var(--shadow-feld); color: var(--ink); font-size: var(--fs-14); animation: zb .14s ease-out; }
+@keyframes zb { from { opacity: 0; transform: translateY(4px); } }
+.zl { display: flex; padding: 3px; border-radius: 10px; user-select: none; }
+.zl button { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-radius: 7px; white-space: nowrap; }
+.zl button + button { color: var(--ink2); }
+.zl button:hover { background: var(--hov); }
+.zn { width: min(340px, calc(100vw - 16px)); padding: 10px 12px 8px; }
+.zn-q { color: var(--ink3); font-size: var(--fs-13); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-bottom: 5px; }
+.zn textarea, .zn textarea:hover, .zn textarea:focus { display: block; width: 100%; height: 22px; min-height: 0; max-height: 120px; padding: 0; border: 0; border-radius: 0; background: none; resize: none; outline: 0; font: inherit; font-size: var(--fs-15); line-height: 22px; overflow-y: auto; scrollbar-width: none; }
+.zn textarea::placeholder { color: var(--ink3); opacity: 1; }
+.zn-i { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.zn-i span { position: relative; }
+.zn-i img, .zn-i .zb-leer { display: block; width: 52px; height: 52px; object-fit: cover; border-radius: var(--r2); }
+.zn-i button { position: absolute; right: -5px; top: -5px; width: 19px; height: 19px; border-radius: 10px; background: var(--ink); color: var(--bg); display: grid; place-items: center; }
+.zb-leer { display: grid !important; place-items: center; background: var(--hov); color: var(--ink3); }
+.zn-l { margin: 7px -6px 0; border-top: 1px solid var(--line); padding-top: 5px; }
+.zn-l button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border-radius: 7px; font-family: var(--mono); font-size: var(--fs-13); text-align: left; }
+.zn-l button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; unicode-bidi: plaintext; }
+.zn-l .on, .zn-l button:hover { background: var(--hov); }
+.zn-l .i { flex: none; color: var(--ink3); }
+.zn-r { display: flex; align-items: center; gap: 2px; margin: 7px -6px 0 -6px; }
+.zn-r .ib { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 7px; color: var(--ink2); }
+.zn-r .ib:hover:not(:disabled) { background: var(--hov); }
+.zn-r .sp { flex: 1; }
+.zn-g { height: 30px; padding: 0 13px; border-radius: var(--r2); background: var(--ink); color: var(--bg); font-weight: 500; }
+
+/* Karten am Eingabefeld */
+.zks { max-height: 34vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.zk { display: flex; align-items: flex-start; gap: 2px; margin: 0 4px 8px 0; padding-right: 3px; border-radius: 10px; background: var(--hov); }
+.zk-a { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 9px; padding: 8px 4px 8px 11px; text-align: left; align-items: start; }
+.zk-a > .i { color: var(--ink3); margin-top: 2px; }
+.zk-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--ink2); font-size: var(--fs-135); line-height: calc(19rem / 14); }
+.zk-n { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-14); line-height: calc(20rem / 14); overflow-wrap: anywhere; }
+.zk-n img, .zk-n .zb-leer { width: 34px; height: 34px; object-fit: cover; border-radius: var(--r1); }
+.zk-x { flex: none; width: 30px; height: 34px; display: grid; place-items: center; color: var(--ink3); }
+.zk-x:hover { color: var(--ink); }
+
+/* In der gesendeten Nachricht */
+.zq { border-left: 2px solid var(--line2); padding-left: 11px; margin: 2px 0 9px; }
+.zq-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-line; color: var(--ink2); font-size: var(--fs-13); cursor: pointer; }
+.zq-t.alles { display: block; white-space: pre-wrap; }
+.zq-n { margin-top: 3px; }
+.zq-i { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.zq-i img, .zq-i .zb-leer { width: 64px; height: 64px; object-fit: cover; border-radius: var(--r2); cursor: pointer; }
+.zqs.allein > .zq:last-child { margin-bottom: 2px; }
+.wart-zitat { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; vertical-align: -2px; color: var(--ink3); }

@@ -1,0 +1,375 @@
+// @vitest-environment happy-dom
+// Welle 74, Handy: die App bedienen wie mit dem Finger - gegen die erfundenen Daten (MockClient), ohne PC, ohne Netz.
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../src/lib/update-native', () => ({
+  capacitorUpdateNative: () => ({ available: false }), loadUpdatePrefs: async () => ({ token: '', autoCheck: false }), saveUpdateToken: async () => undefined, saveUpdateAuto: async () => undefined,
+  loadPendingApk: async () => null, savePendingApk: async () => undefined
+}))
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+import { App } from '../src/App'
+import '../src/lib/mock' // liegt damit schon bereit, wenn die App ihn holt
+import { getClient, getState, mockUpdateState, resetForTests, set } from '../src/state/store'
+import { uiStand, uiVergessen } from '../src/state/ui'
+import { zurueck } from '../src/ui/gehen'
+
+let root: Root
+const q = <T extends HTMLElement = HTMLElement>(s: string): T | null => document.querySelector<T>(s)
+const alle = (s: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(s)]
+const warte = (ms: number): Promise<void> => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
+const tipp = (e: HTMLElement | null | undefined): Promise<void> => act(async () => { if (!e) throw new Error('nichts zum Antippen'); e.click(); await new Promise((r) => setTimeout(r, 5)) })
+const mit = (s: string, t: string): HTMLElement | undefined => alle(s).find((e) => e.textContent?.includes(t))
+const schreib = (e: HTMLInputElement | HTMLTextAreaElement | null, t: string): Promise<void> => act(async () => {
+  if (!e) throw new Error('kein Feld')
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value')!.set!.call(e, t)
+  e.dispatchEvent(new Event('input', { bubbles: true }))
+})
+async function start(suche = '?mock=1', ms = 1150): Promise<void> {
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: (m: string) => ({ matches: m.includes('reduced-motion'), addEventListener() {}, removeEventListener() {} }) })
+  history.replaceState(null, '', suche)
+  document.body.innerHTML = '<div id="root"></div>'
+  root = createRoot(q('#root')!)
+  await act(async () => { root.render(<App />) })
+  await warte(ms)
+}
+beforeEach(() => { localStorage.clear(); resetForTests(); uiVergessen() })
+afterEach(async () => { await act(async () => { root.unmount() }); vi.restoreAllMocks() })
+
+describe('Startseite', () => {
+  it('zeigt PC, die vier neuesten Chats und Ordner mit Anzahl; ein Ordner geht erst beim Antippen auf', async () => {
+    await start()
+    expect(q('.big')!.textContent).toBe('Chats')
+    expect(q('.pc.an .n')!.textContent).toBe('BEISPIEL-PC')
+    const kasten = q('[data-ebene="sessions"] .sc')!
+    expect(kasten.querySelectorAll(':scope > div > .rw')).toHaveLength(4)
+    const ordner = mit('button.se', 'spiel-engine')!
+    expect(ordner.getAttribute('aria-expanded')).toBe('false')
+    await tipp(ordner)
+    expect(mit('.hier', 'Neuer Chat in spiel-engine')).toBeTruthy()
+    expect(mit('.rw small', 'arbeitet gerade')).toBeTruthy()
+  })
+  it('PC weg: die Liste bleibt abgeblendet stehen, „Neuer Chat“ sagt warum, nichts zwingt zum Scannen', async () => {
+    await start()
+    await act(async () => { set((s) => ({ conn: 'reconnecting', verbindung: { ...s.verbindung, art: 'nicht_erreichbar', pc: 'BEISPIEL-PC', zuletzt: Date.now() } })) })
+    expect(q('.big')!.textContent).toBe('Chats')
+    expect(q('.pc.aus small')!.textContent).toMatch(/^Nicht erreichbar, zuletzt heute, \d\d:\d\d$/)
+    expect(q('.ohne .rw')).toBeTruthy()
+    expect(q<HTMLInputElement>('#neu')!.disabled).toBe(true)
+    expect(q<HTMLInputElement>('#neu')!.placeholder).toBe('Sobald dein PC da ist')
+    await tipp(q('.pc'))
+    expect(q('.fe')!.textContent).toContain('Jetzt suchen')
+    expect(q('.fe')!.textContent).toContain('QR-Code scannen')
+  })
+  it('noch nie gekoppelt: PCs im Heimnetz antippen; die Zahl wird auch am Handy bestaetigt; Update geht trotzdem', async () => {
+    await start('?mock=1&screen=pair&funde=1&update=1', 60)
+    expect(q('.big')!.textContent).toBe('Verbinden')
+    expect(mit('.kg button', 'LAPTOP')).toBeTruthy()
+    expect(mit('.kg button', 'QR-Code scannen')).toBeTruthy()
+    expect(mit('.up .pi', 'Laden')).toBeTruthy()
+    await act(async () => { set((s) => ({ verbindung: { ...s.verbindung, art: 'sucht' } })) })
+    expect(q('.up')).toBeTruthy()
+  })
+  it('Update-Karte in jedem Zustand: laden, Fortschritt mit Anhalten, installieren, weg wenn nichts da ist', async () => {
+    await start()
+    for (const [phase, t] of [['idle', 'Laden'], ['downloading', 'Anhalten'], ['ready', 'Installieren']] as const) {
+      await act(async () => { mockUpdateState(phase) })
+      expect(mit('.up .pi', t), phase).toBeTruthy()
+    }
+    await act(async () => { set((s) => ({ update: { ...s.update!, available: null } })) })
+    expect(q('.up')).toBeNull()
+  })
+  it('lange auf eine Zeile druecken: umbenennen, archivieren mit „Rückgängig“, loeschen fragt nach', async () => {
+    await start()
+    const zeile = (): HTMLElement => mit('.ch', 'Kollisionen mit Kapseln') ?? mit('.ch', 'Neuer Name')!
+    const menue = async (): Promise<void> => { await act(async () => { zeile().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) }) }
+    await menue()
+    await tipp(mit('.pop button', 'Umbenennen'))
+    await schreib(q<HTMLInputElement>('.fe input'), 'Neuer Name')
+    await tipp(mit('.fe .pi', 'Speichern'))
+    expect(mit('.ch', 'Neuer Name')).toBeTruthy()
+    await menue()
+    await tipp(mit('.pop button', 'Archivieren'))
+    expect(getState().sessions.find((s) => s.title === 'Neuer Name')?.archived).toBe(true)
+    await warte(200)
+    await tipp(q('.ms button'))
+    await warte(400)
+    expect(getState().sessions.find((s) => s.title === 'Neuer Name')?.archived).toBeFalsy()
+    await menue()
+    await tipp(mit('.pop button', 'Löschen'))
+    expect(getState().sessions.some((s) => s.title === 'Neuer Name')).toBe(true) // erst fragen
+    await tipp(mit('.fe .pi', 'Löschen'))
+    await warte(300)
+    expect(getState().sessions.some((s) => s.title === 'Neuer Name')).toBe(false)
+  })
+})
+
+describe('Chat', () => {
+  it('Zeile antippen oeffnet die Schritte, Schritt antippen den Inhalt, Zurueck fuehrt Stufe fuer Stufe heraus', async () => {
+    await start('?mock=1&screen=chat', 1500)
+    expect(alle('.chat .ln').map((e) => e.textContent)).toEqual(['3 Dateien gelesen, 1 Suche (1 fehlgeschlagen)', '3 Dateien geändert, 1 Befehl (1 fehlgeschlagen)', '49 Tests grün+39 −13'])
+    expect(q('.chat')!.textContent).not.toMatch(/Fertig in|✓|verify/)
+    await tipp(alle('.chat .ln')[1])
+    expect(alle('.fe .st')).toHaveLength(6)
+    await tipp(alle('.fe .st')[2])
+    expect(q('.fe .co .a')!.textContent).toContain('tagesEnde')
+    await act(async () => { zurueck() })
+    expect(alle('.fe .st')).toHaveLength(6)
+    await act(async () => { zurueck() })
+    expect(uiStand().seiten).toHaveLength(0)
+    await act(async () => { zurueck() })
+    expect(getState().screen).toBe('sessions')
+  })
+  it('jeder Schritt hat aufgeklappt lesbaren Inhalt', async () => {
+    await start('?mock=1&screen=chat', 1500)
+    for (const g of [0, 1]) {
+      await tipp(alle('.chat .ln')[g])
+      const n = alle('.fe .st').length
+      for (let i = 0; i < n; i++) {
+        await tipp(alle('.fe .st')[i])
+        expect((q('.fe .sb')!.textContent ?? '').length + alle('.fe .bg1').length, `${g}/${i}`).toBeGreaterThan(8)
+        expect(q('.fe .sb')!.textContent).not.toContain('{"')
+        await act(async () => { zurueck() })
+      }
+      await act(async () => { zurueck() })
+    }
+  })
+  it('Endzeile oeffnet die Aenderungen; alles zuruecknehmen fragt vorher', async () => {
+    await start('?mock=1&screen=chat', 1500)
+    await tipp(alle('.chat .ln').at(-1))
+    await warte(200)
+    expect(alle('.fe .kg button').map((b) => b.textContent)).toEqual(['test/zeit.test.ts+22', 'src/zeit.ts+14 −8', 'src/verlauf.ts+3 −5'])
+    await tipp(mit('.fe .pi', 'Alles zurücknehmen'))
+    expect(mit('.fe .pi', 'Abbrechen')).toBeTruthy()
+  })
+  it('„+“ und „⋮“ wie in der Vorlage; Einzelheiten, Nutzung, Modell und Aufwand oeffnen sich', async () => {
+    await start('?mock=1&screen=chat', 1500)
+    await tipp(q('.br .c'))
+    expect(alle('.pop button').map((b) => b.textContent)).toEqual(['Kamera', 'Fotos', 'Dateien', 'Aus dem Projekt', 'Ordner hinzufügen', 'BerechtigungAuto'])
+    await tipp(mit('.pop button', 'Berechtigung'))
+    await tipp(mit('.fe [role=radio]', 'Nachfragen'))
+    expect(getState().mode).toBe('manual')
+    await tipp(q('.chat [aria-label="Mehr"]'))
+    expect(alle('.pop button').map((b) => b.textContent)).toEqual(['Einzelheiten', 'Hintergrund1 läuft', 'Anheften', 'Umbenennen', 'Titel neu finden', 'Teilen', 'Archivieren', 'Löschen'])
+    await tipp(mit('.pop button', 'Einzelheiten'))
+    await warte(150)
+    expect(q('.fe')!.textContent).toContain('wetter-app')
+    await tipp(q('.chat .gr button'))
+    expect(q('.fe')!.textContent).toContain('33 %')
+    expect(q('.fe')!.textContent).toContain('Kontext verkleinern')
+    const frag = vi.spyOn(getClient()!, 'call')
+    await tipp(q('.br .md'))
+    await warte(150)
+    expect(frag.mock.calls.filter(([k]) => k === 'models:info')).toEqual([['models:info', { refresh: false }], ['models:info', { refresh: true }]]) // erst, was der PC weiß, dann seine Modell-Liste frisch (Welle 81)
+    await tipp(mit('.fe .kg button', 'Aufwand'))
+    // Welle 78: nur, was dieses Modell kennt - keine toten Knöpfe
+    expect(alle('.fe [role=radio]').map((b) => b.querySelector('.t')!.firstChild!.textContent)).toEqual(['Aus', 'low', 'medium', 'xhigh'])
+    expect(alle('.fe [role=radio]').some((b) => (b as HTMLButtonElement).disabled)).toBe(false)
+    await tipp(mit('.fe [role=radio]', 'low'))
+    expect(getState().session!.effortPick).toBe('low')
+  })
+  it('Auftrag: eine laufende Zeile, Einreihen mit Zurueckziehen, Erlaubnis als Karte, danach Antwort und wieder Ruhe', async () => {
+    await start('?mock=1&screen=chat&chat=s4', 1500)
+    await schreib(q<HTMLTextAreaElement>('#feld'), 'Bau das Datum ein')
+    expect(q('.chat .go')!.getAttribute('aria-label')).toBe('Senden')
+    await tipp(q('.chat .go'))
+    await warte(900)
+    expect(q('.chat .go')!.getAttribute('aria-label')).toBe('Anhalten')
+    expect(q('.chat .ln .pts')).toBeTruthy()
+    await vi.waitFor(async () => { await warte(100); expect(q('.karte')!.textContent).toContain('Darf Forge diesen Befehl ausführen?') }, { timeout: 9000 })
+    expect(alle('.chat .ln .pts')).toHaveLength(1) // nie zwei laufende Zeilen
+    await tipp(mit('.karte .pi', 'Erlauben'))
+    await vi.waitFor(async () => { await warte(100); expect(getState().activeRunId).toBeNull() }, { timeout: 9000 })
+    expect(q('.karte')).toBeNull()
+    expect(q('.chat .pts')).toBeNull()
+    expect(alle('.chat .mk').at(-1)!.textContent).toContain('alle Tests sind grün')
+  }, 25_000)
+  it('Rueckfrage: Antwort antippen, naechste Frage, eigene Antwort; geht erst mit vollstaendiger Antwort ab', async () => {
+    await start('?mock=1&screen=chat&chat=s4', 1500)
+    await schreib(q<HTMLTextAreaElement>('#feld'), 'frag mich etwas')
+    await tipp(q('.chat .go'))
+    await vi.waitFor(async () => { await warte(100); expect(q('.karte')).toBeTruthy() }, { timeout: 9000 })
+    expect(q<HTMLButtonElement>('.karte .pi')!.disabled).toBe(true)
+    await tipp(alle('.karte [role=radio]')[0])
+    await tipp(mit('.karte .pi', 'Weiter'))
+    await schreib(q<HTMLInputElement>('.karte .eigen input'), 'Nur Text')
+    await tipp(mit('.karte .pi', 'Antworten'))
+    await warte(200)
+    expect(getState().asks).toHaveLength(0)
+  }, 20_000)
+  it('Entwurf je Chat bleibt beim Wechseln stehen; „/“ schlaegt Befehle vor, „@“ Dateien', async () => {
+    await start('?mock=1&screen=chat', 1500)
+    await schreib(q<HTMLTextAreaElement>('#feld'), 'halb fertig')
+    await act(async () => { zurueck() })
+    await tipp(mit('.rw .ch', 'Fehlende Stunde'))
+    await warte(200)
+    expect(q<HTMLTextAreaElement>('#feld')!.value).toBe('halb fertig')
+    await schreib(q<HTMLTextAreaElement>('#feld'), '/')
+    expect(alle('.vor-liste button').length).toBeGreaterThan(2)
+    const f = q<HTMLTextAreaElement>('#feld')!
+    await schreib(f, 'Sieh dir @zeit')
+    await act(async () => { f.setSelectionRange(14, 14); f.dispatchEvent(new Event('select', { bubbles: true })) })
+    await warte(350)
+    await tipp(mit('.vor-liste button', 'src/zeit.ts'))
+    expect(f.value).toBe('Sieh dir @src/zeit.ts ')
+  })
+})
+
+describe('Gedächtnis, Hintergrund, Einstellungen', () => {
+  it('Gedaechtnis: merken, bearbeiten, umschalten, vergessen mit „Rückgängig“, suchen', async () => {
+    await start('?mock=1&screen=mem')
+    expect(alle('[data-ebene="mem"] .se').map((e) => e.textContent)).toEqual(['Überall', 'wetter-app', 'Mehr'])
+    await tipp(q('[data-ebene="mem"] [aria-label="Mehr"]'))
+    await tipp(mit('.pop button', 'Etwas merken'))
+    await schreib(q<HTMLTextAreaElement>('.fe textarea'), 'Datum so: 26.12.2026')
+    await tipp(mit('.fe .pi', 'Merken'))
+    await warte(200)
+    await tipp(mit('[data-ebene="mem"] .kg button', 'Datum so'))
+    await tipp(mit('.fe .pi', 'Bearbeiten'))
+    await schreib(q<HTMLTextAreaElement>('.fe textarea'), 'Datum immer so: 26.12.2026')
+    await tipp(mit('.fe .pi', 'Speichern'))
+    await warte(200)
+    await tipp(mit('.fe .kg button', 'Gilt für'))
+    await tipp(mit('.fe [role=radio]', 'wetter-app'))
+    await warte(200)
+    expect(getState().memory.find((p) => p.title.startsWith('Datum immer'))?.project).toContain('wetter-app')
+    await tipp(mit('.fe .pi', 'Vergessen'))
+    expect(getState().memory.some((p) => p.title.startsWith('Datum'))).toBe(false)
+    await warte(200)
+    await tipp(q('.ms button'))
+    expect(getState().memory.some((p) => p.title.startsWith('Datum'))).toBe(true)
+    await tipp(q('[data-ebene="mem"] [aria-label="Im Gedächtnis suchen"]'))
+    await schreib(q<HTMLInputElement>('.fe input'), 'zeitzone')
+    await warte(50)
+    expect(alle('.fe .kg button').map((b) => b.textContent)).toEqual(['Zeiten immer mit Zeitzone rechnenneu'])
+  })
+  it('Hintergrund: Stand mit Balken, Ausgabe, anhalten, neuen Auftrag starten', async () => {
+    await start('?mock=1&screen=bg')
+    expect(q('[data-ebene="bg"] .kg .bar i')!.getAttribute('style')).toContain('28%')
+    await tipp(mit('[data-ebene="bg"] .kg button', 'Bilder verkleinern'))
+    await warte(250)
+    expect(q('.fe .aus')!.textContent).toContain('foto-033.jpg')
+    await tipp(mit('.fe .pi', 'Anhalten'))
+    await warte(250)
+    expect(mit('[data-ebene="bg"] small', 'angehalten')).toBeTruthy()
+    await tipp(q('[data-ebene="bg"] [aria-label="Mehr"]'))
+    await tipp(mit('.pop button', 'Auftrag starten'))
+    await schreib(q<HTMLTextAreaElement>('.fe textarea'), 'Räum die Tests auf')
+    await tipp(mit('.fe .pi', 'Starten'))
+    await warte(250)
+    expect(mit('[data-ebene="bg"] .kg button', 'Räum die Tests auf')).toBeTruthy()
+  })
+  it('Einstellungen: Aussehen gilt sofort und nur hier, Schalter des PCs werden einzeln gespeichert', async () => {
+    await start('?mock=1&screen=set')
+    expect(alle('[data-ebene="set"] .se').map((e) => e.textContent)).toEqual(['Aussehen', 'Modell', 'Verhalten', 'Mitteilungen', 'Verbindung und Updates'])
+    await tipp(mit('.kg button', 'Farbe'))
+    await tipp(mit('.fe [role=radio]', 'Patina'))
+    expect(document.documentElement.dataset['akzent']).toBe('patina')
+    await tipp(mit('.kg button', 'Hell und dunkel'))
+    await tipp(alle('.fe [role=radio]').find((b) => b.textContent?.startsWith('Hell')))
+    expect(document.documentElement.dataset['theme']).toBe('light')
+    const s = (): HTMLElement => mit('[role=switch]', 'In einer Kopie arbeiten')!
+    expect(s().getAttribute('aria-checked')).toBe('false')
+    await tipp(s())
+    await warte(350)
+    expect(s().getAttribute('aria-checked')).toBe('true')
+    expect(getState().pcSettings).toMatchObject({ agent: { sandbox: true, autoVerify: true }, server: { loadOnStart: true } })
+  })
+})
+
+describe('Was selten vorkommt', () => {
+  const ruf = async (): Promise<{ (kanal: string): unknown[]; leer(): void }> => { const sp = vi.spyOn(getClient()!, 'call'); return Object.assign((k: string) => sp.mock.calls.filter((x) => x[0] === k).map((x) => x[1] as unknown), { leer: () => void sp.mockClear() }) }
+  it('Ordner: lange druecken; aus der Liste nehmen laesst die Chats, samt Chats loeschen fragt noch einmal nach', async () => {
+    await start()
+    const r = await ruf()
+    const auf = async (): Promise<void> => { await act(async () => { mit('button.se', 'wetter-app')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) }) }
+    await auf()
+    expect(q('.fe')!.textContent).toContain('Der Ordner am PC und Gelerntes bleiben')
+    await tipp(mit('.fe .kg button', 'Samt Chats löschen'))
+    expect(q('.fe')!.textContent).toContain('Das lässt sich nicht zurücknehmen')
+    expect(r('project:delete')).toEqual([])
+    await act(async () => { zurueck() })
+    await tipp(mit('.fe .kg button', 'Aus der Liste nehmen'))
+    await warte(40)
+    expect(r('project:delete').map((a) => (a as { chats: string }).chats)).toEqual(['move'])
+  })
+  it('Archiv: archivierter Chat steht dort und laesst sich zurueckholen', async () => {
+    await start()
+    const id = getState().sessions.find((s) => s.title === 'Physik-Schritt stabilisieren')!.id
+    await act(async () => { set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, archived: true } : x)) })) })
+    await tipp(q('[data-ebene="sessions"] [aria-label="Mehr"]'))
+    await tipp(mit('.pop button', 'Archivierte Chats'))
+    const z = mit('.fe .ch', 'Physik-Schritt')!
+    await act(async () => { z.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) })
+    await tipp(mit('.pop button', 'Aus dem Archiv holen'))
+    await warte(40)
+    expect(getState().sessions.find((s) => s.id === id)?.archived).toBeFalsy()
+  })
+  it('Schleife: Weiter, Anders versuchen, Stopp oder eine eigene Anweisung', async () => {
+    await start('?mock=1&screen=chat', 1500)
+    const sid = getState().session!.id
+    await act(async () => { set({ continueOffer: { [sid]: { runId: 'r-alt', message: 'Dreht sich im Kreis.', loop: true } } }) })
+    const k = q('.karte')!
+    expect(k.textContent).toContain('Dreht sich im Kreis.')
+    expect(alle('.karte [role=radio]').map((b) => b.querySelector('.t')?.firstChild?.textContent)).toEqual(['Weiter', 'Anders versuchen', 'Stopp'])
+    const r = await ruf()
+    await tipp(mit('.karte [role=radio]', 'Stopp'))
+    await tipp(mit('.karte .pi', 'Los'))
+    await warte(20)
+    expect(q('.karte')).toBeNull()
+    expect(r('run:start')).toEqual([])
+  })
+  it('Grafikkarte belegt: Vorziehen bzw. Pausieren, auf Wunsch die Antwort merken', async () => {
+    await start('?mock=1&screen=chat', 1500)
+    const r = await ruf()
+    const warteAuf = (ask: boolean): Promise<void> => act(async () => { set({ activeRunId: 'r9', waitProgress: { phase: 'gpu_wait', holder: 'Prüfung', detail: 'Prüfung läuft', preemptible: true, ask, at: Date.now() } as never }) })
+    await warteAuf(false)
+    await tipp(mit('.karte .pi', 'Vorziehen'))
+    expect(r('run:gpuYield')[0]).toEqual({ runId: 'r9', pause: true })
+    expect(q('.karte')).toBeNull()
+    r.leer()
+    await act(async () => { set({ waitProgress: null }) })
+    await warteAuf(true)
+    expect(alle('.karte .pi').map((b) => b.textContent)).toEqual(['Pausieren', 'Warten'])
+    await tipp(q('.karte [role=switch]'))
+    await tipp(mit('.karte .pi', 'Warten'))
+    expect(r('run:gpuYield')[0]).toEqual({ runId: 'r9', pause: false, remember: true })
+  })
+  it('Neuer Chat von der Startseite: reisst die Leitung beim Anlegen, steht der Text wieder im Feld', async () => {
+    await start()
+    const c = getClient()!
+    const echt = c.call.bind(c)
+    vi.spyOn(c, 'call').mockImplementation(((k: string, ...a: unknown[]) => (k === 'session:create' ? Promise.reject(new Error('Verbindung weg')) : echt(k, ...a))) as never)
+    await schreib(q<HTMLInputElement>('#neu'), 'Bau eine Uhr')
+    await act(async () => { q('form.nt')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    await warte(40)
+    expect(q<HTMLInputElement>('#neu')!.value).toBe('Bau eine Uhr')
+    expect(getState().screen).toBe('sessions')
+  })
+  it('Unabhaengig pruefen: aus den Einzelheiten starten, Frage des Pruefers beantworten, Bericht am Ende', async () => {
+    await start('?mock=1&screen=chat', 1500)
+    const sid = getState().session!.id
+    const r = await ruf()
+    await tipp(q('.chat [aria-label="Mehr"]'))
+    await tipp(mit('.pop button', 'Einzelheiten'))
+    await tipp(mit('.fe .kg button', 'Unabhängig prüfen'))
+    expect(r('pruefer:start')).toHaveLength(1)
+    const stand = (p: object): Promise<void> => act(async () => { set({ pruefer: { [sid]: { sessionId: sid, trigger: 'knopf', phase: 'laeuft', progress: 'Schreibt Tests', round: 1, startedAt: 1, updatedAt: 1, ...p } as never } }) })
+    await stand({})
+    expect(mit('.chat .ln', 'Prüft unabhängig')).toBeTruthy()
+    await stand({ phase: 'frage', question: { id: 'f1', kind: 'urteil', file: 'a.pruefer.mjs', question: 'Soll leer 0 liefern?', reason: 'Der Test erwartet 0' } })
+    expect(q('.karte')!.textContent).toContain('Soll leer 0 liefern?')
+    await tipp(mit('.karte .pi', 'Ansehen'))
+    await tipp(mit('.fe [role=radio]', 'Test ist falsch'))
+    await tipp(mit('.fe .pi', 'Antworten'))
+    await warte(20)
+    expect(r('pruefer:answer')).toMatchObject([{ sessionId: sid, questionId: 'f1', choice: 'test' }])
+    await stand({ phase: 'fertig', report: { level: 'belegt', summary: '3 Tests nur aus der Aufgabe', files: [{ file: 'a.pruefer.mjs', status: 'gruen' }], verdicts: [], checklist: ['Schrift ansehen'], notChecked: [], rounds: 1, tests: 1, green: 1, red: 0, cases: 3, edgeCases: [], found: 0, fixed: 0, discarded: [], levelText: 'belegt', at: 1, task: '' } })
+    await tipp(mit('.chat .ln', 'Vertrauensbericht'))
+    expect(q('.fe')!.textContent).toContain('3 Tests nur aus der Aufgabe')
+    expect(q<HTMLInputElement>('.fe .haken input')!.checked).toBe(false)
+    await tipp(q('.fe .haken input'))
+    expect(q<HTMLInputElement>('.fe .haken input')!.checked).toBe(true)
+  })
+})
