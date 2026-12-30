@@ -65,9 +65,10 @@ export function chatText(s: Pick<Session, 'title' | 'messages'>): string {
 }
 export async function chatTeilen(s: Session): Promise<void> { const r = await teilen(s.title, chatText(s)); if (r === 'kopiert') melde('Als Text kopiert') }
 
+const alleAntworten = (s: Session): ReturnType<typeof antworten> => antworten(stuecke({ messages: s.messages, records: s.runRecords, laufId: null }))
 /** Eine fruehere Antwort als Markdown kopieren: Liste aller Antworten, neueste zuerst. */
 function AntwortWahl({ s }: { s: Session }): React.JSX.Element {
-  const l = antworten(stuecke({ messages: s.messages, laufId: null }))
+  const l = alleAntworten(s)
   return <Gruppe>{l.map((a) => <Zeig key={a.key} symbol="copy" text={<span className="zwei">{lesezeile(a.text)}</span>} klein={wann(s.messages[a.index]!.createdAt)} onClick={() => { fensterZu(); kopiere(a.text) }} />)}</Gruppe>
 }
 const lesezeile = (t: string): string => t.replace(/```[^\n]*\n?/g, ' ').replace(/[*_`#>|]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 160)
@@ -77,7 +78,7 @@ export function teilenFenster(s: Session): void {
   fenster({ name: 'Teilen', inhalt: <Gruppe>
     <Zeig symbol="share" text="Chat teilen" klein="Als Text, ohne die einzelnen Schritte" onClick={() => { fensterZu(); void chatTeilen(s) }} />
     {letzte && <Zeig symbol="copy" text="Letzte Antwort kopieren" onClick={() => { fensterZu(); kopiere(ohneFertig(letzte.content)) }} />}
-    {s.messages.filter((m) => m.role === 'user' && !m.hidden && !isHarnessMessage(m)).length > 1 && <Zeig symbol="copy" text="Frühere Antwort kopieren" klein="Aus der Liste wählen" onClick={() => weiter({ name: 'Antwort kopieren', inhalt: <AntwortWahl s={s} /> })} />}
+    {alleAntworten(s).length > 1 && <Zeig symbol="copy" text="Frühere Antwort kopieren" klein="Aus der Liste wählen" onClick={() => weiter({ name: 'Antwort kopieren', inhalt: <AntwortWahl s={s} /> })} />}
     <Zeig symbol="copy" text="Ganzen Chat kopieren" onClick={() => { fensterZu(); kopiere(chatText(s)) }} />
   </Gruppe> })
 }

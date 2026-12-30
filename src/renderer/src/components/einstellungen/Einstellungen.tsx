@@ -1,9 +1,9 @@
 // Welle 74: Einstellungen als Seite in der Mitte (docs/design/DESIGN.md, Vorlage settings/SET). Oben die wenigen wichtigen Schalter, der Rest
 // unter "Erweitert" auf derselben Seite, eine Suche ueber alles. Was es gibt, steht in felder.ts; hier steht nur, wie es aussieht.
 import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useStore } from '../../state/store'
+import { ZURUECK, leaveViews, useStore } from '../../state/store'
 import { zuruecksetzen } from '../../state/einstellungen'
-import { Button } from '../ui/Button'
+import { Button, IconButton } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { Tabs } from '../ui/Tabs'
 import { BLOECKE } from './Bloecke'
@@ -111,6 +111,7 @@ export default function Einstellungen(): React.JSX.Element {
           <label className="find"><Icon name="search" size={14} />
             <input type="text" role="combobox" aria-expanded={sucht} aria-controls="set-funde" aria-label="Einstellungen durchsuchen" placeholder="Suchen" autoComplete="off" value={q} onChange={(e) => { setQ(e.target.value); setWahl(0) }} onKeyDown={taste} />
           </label>
+          <IconButton icon="x" className="seite-zu" label={ZURUECK} onClick={leaveViews} />
         </div>
         <div className="dim">Was man wirklich umstellt. Alles andere liegt gesammelt unter Erweitert.</div>
         <Tabs className="set-seiten" label="Seiten der Einstellungen" value={seite} onChange={(id) => { setQ(''); setSprung(null); setSeite(id) }} items={SEITEN.map((x) => ({ id: x.id, label: x.titel }))} />

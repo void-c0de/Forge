@@ -46,6 +46,8 @@ export interface BgListeDeps {
   now?: () => number
   /** Gibt es den Chat noch? (Eintraege geloeschter Chats fallen beim Laden weg) */
   gibtEs?: (sessionId: string) => boolean
+  /** Chat geloescht, aber noch zurueckzuholen */
+  imPapierkorb?: (sessionId: string) => boolean
 }
 
 export class BgTaskManager {
@@ -77,7 +79,8 @@ export class BgTaskManager {
       let unterbrochen = false
       for (const t of Array.isArray(j.tasks) ? j.tasks : []) {
         if (!t || typeof t.id !== 'string' || typeof t.title !== 'string' || typeof t.startedAt !== 'number') continue
-        if (this.deps.gibtEs && !this.deps.gibtEs(t.sessionId)) { unterbrochen = true; continue }
+        if (this.deps.imPapierkorb?.(t.sessionId)) this.versteckt.add(t.sessionId) // Welle 83: kommt der Chat zurueck, stehen sie wieder da
+        else if (this.deps.gibtEs && !this.deps.gibtEs(t.sessionId)) { unterbrochen = true; continue }
         if (lebt(t)) {
           unterbrochen = true
           Object.assign(t, UNTERBROCHEN)

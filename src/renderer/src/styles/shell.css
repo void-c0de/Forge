@@ -171,8 +171,13 @@ mark { background: color-mix(in srgb, var(--live) 24%, transparent); color: inhe
 .pan.ueber:not(.zu) { box-shadow: var(--shadow); }
 .pi { position: relative; display: grid; grid-template-rows: var(--head-h) minmax(0, 1fr); height: 100%; overflow: hidden; container-type: inline-size; }
 .pan-kopf { display: flex; align-items: center; gap: 2px; height: var(--head-h); padding: 0 calc(6px + var(--knoepfe)) 0 10px; }
-.ts { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.ts { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .ts::-webkit-scrollbar { display: none; }
+/* Liegt links oder rechts noch ein Reiter verdeckt, laeuft die Zeile dort weich aus (panel/reiterzeile.ts) */
+.ts { --rand: 56px; }
+.ts:is([data-links], [data-rechts]) { --l: 0px; --r: 0px; mask: linear-gradient(90deg, transparent, currentColor var(--l) calc(100% - var(--r)), transparent); }
+.ts[data-links] { --l: var(--rand); }
+.ts[data-rechts] { --r: var(--rand); }
 .t-huelle { flex: none; display: inline-flex; align-items: center; position: relative; }
 .ts .t { height: 32px; padding: 0 10px; border-radius: 7px; color: var(--ink2); white-space: nowrap; }
 .ts .t:hover { color: var(--ink); }

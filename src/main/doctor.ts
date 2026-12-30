@@ -238,7 +238,7 @@ export function serverItem(st: ServerStatus | null, autoStart: boolean, fehlt = 
     default:
       if (st.otherModelProcesses?.length) {
         return item('server', 'server', label, 'warn', `aus – ein anderer Modell-Server läuft (${st.otherModelProcesses.join(', ')}), Forge startet keinen zweiten`,
-          st.orphanModelProcesses?.length ? 'Der andere Server ist verwaist (siehe unten) – „Beenden“ gibt den Grafikspeicher frei, danach kann Forge starten.' : 'Den anderen Server selbst beenden oder die Adresse auf ihn umstellen (Einstellungen → Modell).')
+          st.orphanModelProcesses?.length ? 'Der andere Server ist verwaist (siehe oben) – „Beenden“ gibt den Grafikspeicher frei, danach kann Forge starten.' : 'Den anderen Server selbst beenden oder die Adresse auf ihn umstellen (Einstellungen → Modell).')
       }
       if (fehlt) return item('server', 'server', label, autoStart ? 'info' : 'warn', 'aus – Forge kann ihn noch nicht starten', eintragen, start)
       return autoStart
@@ -383,7 +383,7 @@ export function gpuItem(g: GpuCheck | null): DoctorItem {
 export function diskItem(disk: { dir: string; freeBytes: number | null }): DoctorItem {
   const label = 'Freier Speicher (Datenordner)'
   if (disk.freeBytes === null) return item('system', 'disk', label, 'info', 'nicht feststellbar')
-  const fix = `Platz schaffen (Papierkorb leeren, alte Downloads löschen) – sonst kann Forge Chats, Wissen und Sicherungen nicht mehr speichern. Ordner: ${disk.dir}`
+  const fix = `Platz schaffen (Papierkorb leeren, alte Downloads löschen, in Forge unter „Alle Befehle“ → „Gelöschte Chats zurückholen“ endgültig löschen) – sonst kann Forge Chats, Wissen und Sicherungen nicht mehr speichern. Ordner: ${disk.dir}`
   if (disk.freeBytes < GIB) return item('system', 'disk', label, 'error', `nur noch ${fmtGb(disk.freeBytes)} frei`, fix)
   if (disk.freeBytes < 5 * GIB) return item('system', 'disk', label, 'warn', `nur noch ${fmtGb(disk.freeBytes)} frei`, fix)
   return item('system', 'disk', label, 'ok', `${fmtGb(disk.freeBytes)} frei`)

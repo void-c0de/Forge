@@ -4,7 +4,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   useStore, getState, send, abortRun, consumeComposerInsert, toast, enqueue, newSession, compress, selectModel, saveSettings, setDraft, sendOnce, runVerifyNow, exportSession,
-  addLocalHarnessMessage, openKeywordHelp, learnFiles, requestPrewarm, checkWarm, startInit, steerActiveRun, insertIntoComposer, startBgTask
+  addLocalHarnessMessage, openKeywordHelp, learnFiles, requestPrewarm, checkWarm, startInit, steerActiveRun, steuereOderReihe, insertIntoComposer, startBgTask
 } from '../state/store'
 import { startbildText } from '../state/neuer-chat'
 import { getApi } from '../state/api'
@@ -584,9 +584,8 @@ export default function Composer(): React.JSX.Element {
   }
   /** Sofort einspeisen - unterbricht nur die laufende Antwort des Modells. */
   const steerNowSubmit = (): void => {
-    const sid = getState().session?.id
-    if (!getState().activeRunId || !sid) return submit()
-    starten((full, files, zitate) => void steerActiveRun(full, files, true, zitate).then((ok) => { if (!ok) enqueue(sid, full, files, zitate) }))
+    if (!getState().activeRunId || !getState().session) return submit()
+    starten((full, files, zitate) => void steuereOderReihe(full, files, true, zitate))
   }
   /** „+“ → Datei aus dem Ordner / Befehle: das Zeichen ins Feld setzen, die Liste geht dann von selbst auf. */
   const zeichen = (z: '@' | '/'): void => {

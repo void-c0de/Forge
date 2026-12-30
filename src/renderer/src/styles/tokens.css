@@ -32,6 +32,9 @@
   --live: light-dark(#c2461c, #f07d50);
   --on-live: light-dark(#ffffff, #171716);
 
+  /* Kleiner Knopf im Schalter, wenn er auf „Aus“ steht: heller als die Bahn, sonst sieht er gesperrt aus */
+  --knopf-aus: light-dark(var(--up), var(--ink2));
+
   /* Zusammengesetzt */
   --shadow: 0 10px 30px rgb(0 0 0 / .18); /* nur Menues, kleine Fenster, Dialoge */
   --shadow-feld: 0 12px 34px rgb(0 0 0 / .28); /* Notizfeld auf einer Webseite, Zitat-Feld im Chat */

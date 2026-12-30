@@ -9,7 +9,7 @@ import { applyWindowLook } from './look'
 import { zitateFeld } from './zitate'
 import type { NachrichtZitate } from '../core/zitat'
 import { neuerChat } from './neuer-chat'
-import { listSessions, getSession, getSessionForUi, deleteSession, renameSession, setSessionMeta, listProjects, adoptFolder, forgetProject, replaceMessages, workspaceRoot, deleteProject, sessionExists, trashedSessionIds } from './sessions'
+import { listSessions, getSession, getSessionForUi, renameSession, setSessionMeta, listProjects, adoptFolder, forgetProject, replaceMessages, workspaceRoot, deleteProject, sessionExists, trashedSessionIds } from './sessions'
 import { visionState, engineReport, prewarmSession, type WarmZiel, startRun, startRunRemote, abortRun, listRuns, laufendStand, replyPermission, replyAsk, replyGpuYield, pendingAskList, steerRun, agent, gpuSlot, isRunBusy, isSessionRunBusy, rewarmSession, abortPrewarm, steerNow, steerCancel, steerEdit, noteUser, effortCapsFor, profileNachsehen, summarizeSession, yieldLearning, retitleSession } from './runs'
 import { meldeTitel, titelVon } from './titel'
 import { readProjectFile } from './fs-bridge'
@@ -46,7 +46,7 @@ import { registerHandyDienste } from './handy-dienste'
 import { EntwurfSpeichernSchema, hatAngefangenes, ladeEntwuerfeGeduldig, speichereEntwurf } from './entwuerfe'
 import { hauptordnerNein, nurBekannteVomHandy, ordnerNein, ordnerPruefen, projektListe, projektVergessen } from './ordner'
 import { applyWinGpuChoice } from './gpu-win-wire'
-import { registerSessionExtrasIpc } from './session-extras'
+import { aufhebenAn, loescheChat, registerSessionExtrasIpc } from './session-extras'
 import { registerSchritteIpc } from './schritte'
 import { registerVorschauIpc } from './preview-wire'
 import { registerRobustIpc } from './robust-wire'
@@ -176,7 +176,7 @@ export function registerIpc(): void {
   })
   ipcMain.handle(IPC.SESSION_DELETE, (_e, id: unknown) => {
     if (isSessionRunBusy(str(id))) throw new Error(`${CHAT_LAEUFT} Erst stoppen, dann löschen.`)
-    deleteSession(str(id))
+    loescheChat(str(id))
   })
   ipcMain.handle(IPC.SESSION_RENAME, (_e, id: unknown, title: unknown) => {
     const hiess = titelVon(str(id))
@@ -199,7 +199,7 @@ export function registerIpc(): void {
   // Danach laden alle Fenster und die App Chats und Projekte neu (sonst bliebe das Projekt dort stehen).
   ipcMain.handle(IPC.PROJECT_DELETE, (_e, o: unknown) => {
     const { cwd, chats } = z.object({ cwd: z.string().min(1), chats: z.enum(['delete', 'move']) }).parse(o)
-    const r = deleteProject(cwd, chats, { isBusy: isSessionRunBusy })
+    const r = deleteProject(cwd, chats, { isBusy: isSessionRunBusy, aufheben: aufhebenAn() })
     projektVergessen(cwd)
     broadcast(IPC.SESSIONS_CHANGED, null)
     return r

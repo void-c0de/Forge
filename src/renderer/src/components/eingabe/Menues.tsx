@@ -168,7 +168,7 @@ export function SendeKnoepfe({ laeuft, hatText, name, senden, jetzt, einreihen, 
       <button type="button" className="go stop" aria-label="Stoppen" title="Stoppen (Strg .)" onClick={stopp}><Icon name="stop" /></button>
       {auf && (
         <Menu anchor={ref} placement="top-end" label="Anders senden" onClose={() => setAuf(false)} entries={[
-          { label: 'Jetzt senden', desc: 'Unterbricht nur die laufende Antwort', keys: 'Umschalt Strg Enter', run: jetzt },
+          { label: 'Jetzt senden', desc: 'Geht sofort in den laufenden Auftrag', keys: 'Umschalt Strg Enter', run: jetzt },
           { label: 'Einreihen', desc: 'Geht raus, wenn der Auftrag fertig ist', keys: 'Alt Enter', run: einreihen }
         ]} />
       )}

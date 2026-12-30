@@ -189,14 +189,14 @@ describe('Lauf-Bilanz je Chat (Status-Punkt, Diff-Zaehler)', () => {
 })
 
 describe('session-extras: IPC, Laufende, Zeitgeber', () => {
-  it('trash plant das endgueltige Loeschen nach 10 s + Puffer; restore stoppt es; Laeufe sperren das Loeschen', async () => {
+  it('nur fuer „Rückgängig“ (leere Chats bzw. Einstellung aus): trash plant das endgueltige Loeschen nach 10 s + Puffer; restore stoppt es; Laeufe sperren das Loeschen', async () => {
     vi.useFakeTimers()
     h.handlers.clear()
     h.appOn.clear()
     const know = await fakeKnowledge()
     const a = createSession(cwd, 'auto', 'm')
     const b = createSession(cwd, 'auto', 'm')
-    trashSession(b.id) // liegt von "vorher" im Papierkorb -> beim Start endgueltig weg
+    trashSession(b.id, { kurz: true }) // liegt von "vorher" im Papierkorb, nur fuer „Rückgängig“ -> beim Start endgueltig weg (30 Tage: test/w83-papierkorb.test.ts)
     registerSessionExtrasIpc()
     expect(trashedSessionIds()).toEqual([])
     const trash = h.handlers.get(IPC.SESSION_TRASH)!

@@ -77,6 +77,31 @@ export function Eingabe({ onHin }: { onHin: (z: Zitat) => void }): React.JSX.Ele
   const id = useStore((s) => s.session?.id)
   return id ? <Feld key={id} id={id} onHin={onHin} /> : null
 }
+/** Was im leeren Feld steht, waehrend Forge arbeitet: derselbe Satz wie am PC. Schmales Handy, grosse Schrift: der naechste, der ganz hineinpasst. */
+export const HINWEIS = ['Hinweis an den laufenden Auftrag', 'Hinweis an den Auftrag', 'Hinweis']
+/** Der erste Satz, der in den Platz passt, sonst der kuerzeste. */
+export const passend = (breiten: readonly number[], platz: number): number => { const i = breiten.findIndex((b) => b <= platz); return i < 0 ? breiten.length - 1 : i }
+/** Misst die Saetze in der echten Schrift (auch mit der Schriftgroesse von Android) und misst neu, wenn sich Schrift oder Breite aendern. */
+function useHinweis(feld: React.RefObject<HTMLTextAreaElement | null>, an: boolean): [string, React.JSX.Element | null] {
+  const mass = useRef<HTMLSpanElement>(null)
+  const [n, setN] = useState(0)
+  useLayoutEffect(() => {
+    const el = feld.current, m = mass.current
+    if (!an || !el || !m) return
+    const miss = (): void => {
+      if (!el.clientWidth) return // gerade nicht zu sehen
+      const cs = getComputedStyle(el)
+      setN(passend([...m.children].map((x) => x.getBoundingClientRect().width), el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)))
+    }
+    miss()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(miss)
+    ro.observe(el)
+    ro.observe(m)
+    return () => ro.disconnect()
+  }, [an, feld])
+  return [HINWEIS[n]!, an ? <span ref={mass} className="mass" aria-hidden>{HINWEIS.map((t) => <span key={t}>{t}</span>)}</span> : null]
+}
 function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.JSX.Element {
   const [text, setText] = useState(() => draftOf(id))
   const [marke, setMarke] = useState(0)
@@ -91,6 +116,7 @@ function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.J
   const mode = useStore((s) => s.mode)
   const tune = useTune()
   const ta = useRef<HTMLTextAreaElement>(null)
+  const [hinweis, mass] = useHinweis(ta, laeuft)
   const wahlFoto = useRef<HTMLInputElement>(null), wahlDatei = useRef<HTMLInputElement>(null), kamera = useRef<HTMLInputElement>(null)
 
   const schreib = useCallback((t: string, zeiger?: number): void => {
@@ -114,7 +140,7 @@ function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.J
     setLang(h >= 110)
     el.style.height = `${zu ? 45 : Math.min(h, max)}px`
     el.style.overflowY = !zu && h > max ? 'auto' : 'hidden'
-  }, [text, zu])
+  }, [text, zu, hinweis])
 
   const leer = !text.trim() && !bilder.length && !zitate.length
   const los = async (danach = false): Promise<void> => {
@@ -158,6 +184,7 @@ function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.J
       <Wartende id={id} />
       <Getrennt />
       <div className={`bx${zu ? ' kl' : ''}`}>
+        {mass}
         <Vorschlaege id={id} text={text} marke={marke} setze={schreib} />
         {bilder.length > 0 && (
           <div className="ath">{bilder.map((a) => (
@@ -166,7 +193,7 @@ function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.J
         )}
         <ZitatKarten liste={zitate} onHin={onHin} onWeg={(z) => { ticken(); const zurueck = nimmZitatWeg(id, z.id); melde('Zitat entfernt', 'Rückgängig', zurueck) }} />
         {lang && <button type="button" className="klb" aria-label="Feld verkleinern oder vergrößern" style={zu ? { transform: 'rotate(180deg)' } : undefined} onClick={() => setZu(!zu)}><Icon name="down" /></button>}
-        <textarea id="feld" ref={ta} rows={1} value={text} placeholder={laeuft ? 'Nachricht einreihen' : 'Auftrag oder Frage'} aria-label="Nachricht" style={lang ? { paddingRight: 44 } : undefined}
+        <textarea id="feld" ref={ta} rows={1} value={text} placeholder={laeuft ? hinweis : 'Auftrag oder Frage'} aria-label="Nachricht" style={lang ? { paddingRight: 44 } : undefined}
           onChange={(e) => { schreib(e.target.value); setMarke(e.target.selectionStart ?? e.target.value.length) }} onSelect={(e) => setMarke(e.currentTarget.selectionStart ?? 0)}
           onPaste={(e) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.length) { e.preventDefault(); dateienDazu(id, f) } }} />
         <div className="br">

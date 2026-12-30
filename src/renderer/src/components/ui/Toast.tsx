@@ -1,6 +1,6 @@
-// Welle 74: Hinweise stehen als EINE ruhige Zeile im Fluss - ueber dem Eingabefeld, ohne Eingabefeld oben im Bereich, bei offenem Dialog in
+// Welle 74: Hinweise stehen als EINE ruhige Zeile im Fluss - ueber dem Eingabefeld, in Einstellungen und Gedaechtnis unten, bei offenem Dialog in
 // diesem. Nie schwebend ueber Text oder Knoepfen (docs/design/DESIGN.md, Grundsatz 5).
-import React, { useEffect } from 'react'
+import React, { useEffect, useLayoutEffect, useRef } from 'react'
 import { useStore, dismissToast, haltToast, weiterToast, type Toast } from '../../state/store'
 import { useLayers, openDialogs } from '../../lib/layers'
 import { Icon, type IconName } from './Icon'
@@ -44,4 +44,26 @@ export function ToastLine({ className, since = 0 }: { className?: string; since?
 export function WindowToast({ className }: { className?: string }): React.JSX.Element | null {
   const covered = useLayers(() => openDialogs() > 0)
   return covered ? null : <ToastLine className={className} />
+}
+
+/** So viel gibt der Leerraum am Ende der Seite hoechstens ab: genau ein einzeiliger Hinweis (42 px und 10 px Luft); 8 px bleiben (settings.css, .set). */
+const LEERRAUM = 52
+/**
+ * Hinweis in Einstellungen und Gedaechtnis: Er steht unten, die Seite endet darueber. Damit beim Kommen und Gehen nichts rutscht, auch nicht fuer den, der ganz ans Ende gerollt ist,
+ * gibt der Leerraum am Seitenende so viel ab, wie der Hinweis braucht (--hinweis). Ein langer Fehler braucht mehr: Um diesen Rest bleibt die Seite danach laenger.
+ * Im DOM steht er vor der Seite (Tab-Reihenfolge und Vorleser), nach unten bringt ihn das CSS.
+ */
+export function SeitenHinweis(): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  const rest = useRef(0)
+  const zu = useLayers(() => openDialogs() > 0)
+  const t = useStore((s) => pickToast(s.toasts))
+  useLayoutEffect(() => {
+    const e = ref.current!, bereich = e.parentElement!
+    const setze = (hoch: number): void => { rest.current = Math.max(rest.current, hoch - LEERRAUM); bereich.style.setProperty('--hinweis', `${rest.current - hoch}px`) }
+    setze(0) // erst den ganzen Leerraum zurueckgeben: Beim Messen darf die Seite nie zu kurz sein, sonst rollt der Browser sie zurueck
+    setze(e.offsetHeight)
+  }, [t, zu])
+  useLayoutEffect(() => { const bereich = ref.current!.parentElement!; return () => { bereich.style.removeProperty('--hinweis') } }, [])
+  return <div ref={ref} className="seiten-hinweis"><WindowToast /></div>
 }

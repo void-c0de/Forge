@@ -30,6 +30,9 @@ export interface Analyse {
   zeiten: Zeiten | null
 }
 
+/** Ab hier zaehlt „noch einmal gelesen“ (Analyse und Wartezeile); darunter ist es ein Rundungsfehler der Token-Schaetzung: 0. */
+export const nennenswert = (doppelt: number, gesamt: number): number => (doppelt < 200 || doppelt < gesamt * 0.015 ? 0 : doppelt)
+
 /** Name eines Zwischenaufrufs, wie ihn der Knopf nennt. */
 const wofuer = (name: string): string => (name === 'Vorwärmen' ? 'Verlauf vorab einlesen' : name)
 

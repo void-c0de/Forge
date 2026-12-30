@@ -287,7 +287,7 @@ describe('Was selten vorkommt', () => {
     await auf()
     expect(q('.fe')!.textContent).toContain('Der Ordner am PC und Gelerntes bleiben')
     await tipp(mit('.fe .kg button', 'Samt Chats löschen'))
-    expect(q('.fe')!.textContent).toContain('Das lässt sich nicht zurücknehmen')
+    expect(q('.fe')!.textContent).toContain('Vom Handy aus lässt sich das nicht zurücknehmen')
     expect(r('project:delete')).toEqual([])
     await act(async () => { zurueck() })
     await tipp(mit('.fe .kg button', 'Aus der Liste nehmen'))

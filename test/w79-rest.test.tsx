@@ -285,7 +285,7 @@ describe('Modell-Server in der Leiste', () => {
 
 describe('Projekte', () => {
   it('Löschen-Knopf sagt, dass die Chats mitgehen', async () => {
-    const box = async (n: number, chats: 'move' | 'delete'): Promise<string> => { await tut(() => root.render(<ProjectDeleteBox cwd={A} chatCount={n} chats={chats} busy={false} onChats={() => undefined} onConfirm={() => undefined} onCancel={() => undefined} />)); return $('.pd-confirm').textContent! }
+    const box = async (n: number, chats: 'move' | 'delete'): Promise<string> => { await tut(() => root.render(<ProjectDeleteBox cwd={A} chatCount={n} chats={chats} aufheben={false} busy={false} onChats={() => undefined} onConfirm={() => undefined} onCancel={() => undefined} />)); return $('.pd-confirm').textContent! }
     expect(await box(3, 'move')).toBe('Projekt löschen')
     expect(await box(3, 'delete')).toBe('Projekt und 3 Chats löschen')
     expect($('.pd-choice').textContent).toContain('das lässt sich nicht zurücknehmen')

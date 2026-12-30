@@ -39,7 +39,10 @@ const api = {
     search: (o: unknown) => invoke(IPC.SESSION_SEARCH, o),
     // Welle 18: Loeschen mit "Rueckgaengig"
     trash: (id: string) => invoke(IPC.SESSION_TRASH, id),
-    restore: (id: string) => invoke(IPC.SESSION_RESTORE, id)
+    restore: (id: string) => invoke(IPC.SESSION_RESTORE, id),
+    // Welle 83: gelöschte Chats 30 Tage aufheben
+    trashList: () => invoke(IPC.SESSION_TRASH_LIST),
+    purge: (ids: string[]) => invoke(IPC.SESSION_PURGE, ids)
   },
   projects: {
     list: () => invoke(IPC.PROJECTS_LIST),

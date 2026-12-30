@@ -55,6 +55,8 @@ code,.m{font-family:var(--mono);font-size:.9em}
 .bx{background:var(--feld);border-radius:28px;box-shadow:inset 0 0 0 1px var(--line2);padding:10px;position:relative}
 .bx textarea{display:block;width:100%;border:0;background:none;resize:none;padding:8px 10px 10px;font-size:calc(17.5px*var(--fs));line-height:1.5;scrollbar-width:none;height:45px;outline:0}
 .bx textarea::placeholder{color:var(--ink3)}
+/* unsichtbar: misst, welcher Hinweis ins leere Feld passt (Eingabe.tsx) */
+.mass{position:absolute;top:0;left:0;visibility:hidden;pointer-events:none;white-space:nowrap;font-size:calc(17.5px*var(--fs));line-height:0}
 .kl textarea{white-space:pre;overflow:hidden;-webkit-mask:linear-gradient(90deg,#000 80%,transparent);mask:linear-gradient(90deg,#000 80%,transparent)}
 .br{display:flex;gap:9px;align-items:center}
 .br button{height:42px;border-radius:21px;background:var(--hov);display:grid;place-items:center;flex:none}
@@ -136,7 +138,10 @@ button.se{color:var(--ink);font-size:calc(17.5px*var(--fs));min-height:52px;marg
 .rw{position:relative;overflow:hidden;margin:0 -22px}.rw .ch{padding:9px 22px;background:var(--bg);position:relative;transition:transform .24s var(--auf)}
 .ak{position:absolute;inset:3px 8px;border-radius:18px;background:var(--card);display:flex;align-items:center;padding-left:18px;color:var(--ink2)}.ak .i{position:absolute;opacity:0;transform:scale(.7);transition:opacity .14s,transform .2s var(--auf)}[data-s="0"] .i:first-child,[data-s="1"] .i:first-child{opacity:1}[data-s="1"] .i:first-child{transform:none;color:var(--ink)}[data-s="2"] .ak{background:var(--live);color:var(--auf-live)}[data-s="2"] .i:last-child{opacity:1;transform:none}
 .ch .t .i{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-1px;color:var(--ink3)}.rw .ch .i,.rw .t .i{opacity:1;transform:none;color:var(--ink3)}
-.ohne{opacity:.5}
+/* angeheftet: Die Nadel nimmt 20 px. Ohne das passt ein langer Titel nicht daneben, und statt seiner stehen nur drei Punkte da */
+.ch .i+.title-text{max-width:calc(100% - 20px)}
+/* Liste vom letzten Mal, der PC fehlt: alles eine Stufe leiser, aber gut zu lesen (deshalb Farben statt Durchsicht) */
+.ohne{color:var(--ink2)}.ohne small{color:var(--blass)}.ohne :is(.dt,.cv,.bar){opacity:.6}
 .hier{display:flex;align-items:center;gap:16px;width:100%;min-height:50px;color:var(--ink2);font-size:calc(16.5px*var(--fs))}
 .bx{--zk:var(--card)}.zks{padding:2px 0 2px}.zq-t{font-size:calc(15.5px*var(--fs))}
 .p,.me{-webkit-user-select:text;user-select:text}

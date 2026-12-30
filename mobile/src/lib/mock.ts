@@ -215,12 +215,12 @@ export class MockClient implements RemoteClient {
     const runId = `r${++this.runN}`
     const s = sessions.find((x) => x.id === sessionId)
     // Welle 26b: Titel sofort (wie der PC) und Liste melden
-    if (s) { s.messages.push({ role: 'user', content: input, createdAt: Date.now() }); if (s.title === 'Neue Unterhaltung') { s.title = input.replace(/\s+/g, ' ').trim().slice(0, 48); this.emit(CH.SESSIONS_CHANGED, null) } }
+    if (s) { s.messages.push({ role: 'user', content: input, createdAt: Date.now(), runId }); if (s.title === 'Neue Unterhaltung') { s.title = input.replace(/\s+/g, ' ').trim().slice(0, 48); this.emit(CH.SESSIONS_CHANGED, null) } }
     this.runs = [{ runId, sessionId, title: s?.title ?? input, status: 'running', startedAt: Date.now(), verifyGreen: false }, ...this.runs]
     this.emit(CH.RUN_LIST_CHANGED, this.runs)
     let t = 300
     const at = (ms: number, fn: () => void): void => { t += ms; this.timers.push(setTimeout(fn, t)) }
-    at(0, () => this.ev({ type: 'message', runId, message: { role: 'user', content: input, createdAt: Date.now() } }))
+    at(0, () => this.ev({ type: 'message', runId, message: { role: 'user', content: input, createdAt: Date.now(), runId } }))
     at(1400, () => this.ev({ type: 'tasks', runId, tasks: [{ id: 't1', title: 'Code lesen', files: ['src/App.tsx'], status: 'running' }, { id: 't2', title: 'Änderung schreiben', files: ['src/App.tsx'], status: 'open' }, { id: 't3', title: 'Tests ausführen', files: [], status: 'open' }] }))
     const think = 'Ich prüfe zuerst, welche Dateien betroffen sind, dann ändere ich nur das Nötige.'
     for (const w of think.split(/(?<= )/)) at(40, () => this.ev({ type: 'token', runId, channel: 'reasoning', text: w }))

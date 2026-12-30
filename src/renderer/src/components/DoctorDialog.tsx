@@ -30,6 +30,12 @@ export function itemsOf(report: DoctorReport | null, group: DoctorGroup): Doctor
   return (report?.items ?? []).filter((i) => i.group === group)
 }
 
+/** Was den Benutzer braucht, egal aus welcher Gruppe: zuerst die Probleme, dann die Hinweise, sonst in der Reihenfolge der Pruefung. */
+export function offenePunkte(report: DoctorReport | null): DoctorItem[] {
+  const items = report?.items ?? []
+  return [...items.filter((i) => i.level === 'error'), ...items.filter((i) => i.level === 'warn')]
+}
+
 function ItemAction({ item, onDone }: { item: DoctorItem; onDone: () => void }): React.JSX.Element | null {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -87,6 +93,7 @@ export function Ampel({ level }: { level: DoctorReport['level'] | null }): React
 }
 
 export function DoctorBody({ report, busy, error, onRerun }: { report: DoctorReport | null; busy: boolean; error: string | null; onRerun: () => void }): React.JSX.Element {
+  const braucht = offenePunkte(report)
   return (
     <div className="doc-body">
       <div className="doc-top">
@@ -101,16 +108,14 @@ export function DoctorBody({ report, busy, error, onRerun }: { report: DoctorRep
         <button type="button" className="btn" disabled={busy} title="Alle Punkte noch einmal prüfen (dauert einige Sekunden)" onClick={onRerun}>{busy ? <><span className="spinner" /> Prüft …</> : 'Erneut prüfen'}</button>
       </div>
       {error && <div className="err small">{error}</div>}
-      {DOCTOR_GROUPS.map((g) => {
-        const items = itemsOf(report, g.id)
-        if (!items.length) return null
-        return (
+      {[{ id: 'offen', title: 'Das braucht dich', items: braucht }, ...DOCTOR_GROUPS.map((g) => ({ ...g, items: itemsOf(report, g.id).filter((i) => !braucht.includes(i)) }))].map((g) => (
+        g.items.length > 0 && (
           <section key={g.id} className="doc-group">
             <h4>{g.title}</h4>
-            {items.map((i) => <DoctorItemRow key={i.id} item={i} onDone={onRerun} />)}
+            {g.items.map((i) => <DoctorItemRow key={i.id} item={i} onDone={onRerun} />)}
           </section>
         )
-      })}
+      ))}
     </div>
   )
 }

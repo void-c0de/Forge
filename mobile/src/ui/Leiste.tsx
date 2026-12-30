@@ -5,17 +5,24 @@ import { taktAn } from '../../../src/renderer/src/lib/takt'
 import { Icon, type IconName } from '../components/Icon'
 import { feldUnter, mitte, pille, pilleWeiter } from '../lib/federn'
 import { reducedMotion, ticken } from '../lib/native'
+import { wartetWo } from '../lib/stand'
+import type { State } from '../state/reducer'
 import { useStore } from '../state/store'
 import { gehTab, tabVon } from './gehen'
 import { app, leiste, TABS } from './ebenen'
 
 const FELDER: [IconName, string][] = [['chat', 'Chats'], ['bg', 'Hintergrund'], ['mark', 'Gedächtnis'], ['gear', 'Einstellungen']]
 const HALTEN_MS = 170
+const WARTET = 'dort wartet Forge auf dich'
+/** Wo Forge auf dich wartet, als Zahl (1 = Chats, 2 = Hintergrund): Beim Schreiben aendert sie sich nicht, dann zeichnet hier auch nichts neu. */
+const wartet = (s: State): number => { const w = wartetWo(s, s.screen === 'chat' ? s.session?.id : null); return (w.chats ? 1 : 0) + (w.hintergrund ? 2 : 0) }
 
 export function Leiste(): React.JSX.Element {
   const tab = useStore((s) => tabVon(s.screen))
-  // Punkt am Hintergrund: dort arbeitet gerade etwas oder wartet auf dich
-  const bg = useStore((s) => s.hintergrund.some((t) => t.status === 'running' || t.status === 'queued' || !!t.waiting))
+  // Punkt an „Chats“: Ein Chat wartet auf dich. Am Hintergrund auch, solange dort etwas arbeitet
+  const w = useStore(wartet)
+  const bg = useStore((s) => s.hintergrund.some((t) => t.status === 'running' || t.status === 'queued'))
+  const punkt = [w & 1 ? WARTET : '', w & 2 ? WARTET : bg ? 'dort läuft etwas' : '']
   const i = Math.max(0, TABS.indexOf(tab))
   const nav = useRef<HTMLElement>(null)
   const pil = useRef<HTMLElement>(null)
@@ -91,8 +98,8 @@ export function Leiste(): React.JSX.Element {
       onPointerUp={() => ende(true)} onPointerCancel={() => ende(false)}>
       <i className="pil" ref={pil} /><span className="nam" ref={nam} />
       {FELDER.map(([s, n], k) => (
-        <button key={n} type="button" aria-label={k === 1 && bg ? `${n}, dort läuft etwas` : n} aria-current={k === i ? 'page' : undefined} onClick={(e) => { if (e.detail === 0) gehTab(TABS[k]!) }}>
-          <Icon name={s} />{k === 1 && bg && <b />}
+        <button key={n} type="button" aria-label={punkt[k] ? `${n}, ${punkt[k]}` : n} aria-current={k === i ? 'page' : undefined} onClick={(e) => { if (e.detail === 0) gehTab(TABS[k]!) }}>
+          <Icon name={s} />{punkt[k] && <b />}
         </button>
       ))}
     </nav>

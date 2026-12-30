@@ -2,9 +2,27 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w83",
+      "welle": "83",
+      "datum": "2026-12-30",
+      "titel": "Gelöschte Chats zurückholen, mehr Ruhe beim Arbeiten",
+      "punkte": [
+        "Gelöschte Chats holst du 30 Tage lang zurück: „Alle Befehle“, dann „Gelöschte Chats zurückholen“. Das gilt auch für Chats, die du am Handy oder mit einem Projekt löschst. Ausschalten kannst du es unter Allgemein.",
+        "„Jetzt senden“ bricht nichts mehr ab: Der Pfeil gibt auch eine eingereihte Nachricht direkt in den laufenden Auftrag.",
+        "Beim Warten steht nur noch eine kurze Zeile da: was Forge gerade macht, wie weit es ist und wie lange schon. Alles Genaue zeigt der Hilfetext.",
+        "Hinweise in den Einstellungen und im Gedächtnis schieben nichts mehr weg, und ein Kreuz bringt dich dort zurück zum Chat.",
+        "Der Doktor zeigt oben zuerst, was dich braucht, dann den Rest.",
+        "Im Seitenfenster siehst du am weichen Rand, ob noch Reiter verdeckt sind. Ausgeschaltete Schalter erkennst du im Dunkeln besser.",
+        "Handy: Ein Punkt an „Chats“ zeigt, wenn Forge auf dich wartet, und die Chat-Liste ist auch ohne PC gut lesbar.",
+        "Handy: Beim ersten Verbinden steht der wichtigste Schritt oben, und lange Titel angehefteter Chats sind wieder zu sehen."
+      ]
+    },
+    {
       "id": "w82",
       "welle": "82",
       "datum": "2026-12-28",
+      "build": 118,
+      "app": 80,
       "titel": "Forge findet deine Programme selbst",
       "punkte": [
         "Windows: Liegt llama-swap oder die Suchmaschine nicht am üblichen Ort, sucht Forge selbst danach und trägt den Fund in den Einstellungen ein. Was du schon eingetragen hast, bleibt.",

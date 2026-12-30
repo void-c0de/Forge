@@ -10,7 +10,7 @@ import type {
 } from '../../../preload/api'
 import { DEFAULT_SETTINGS } from '../../../preload/api'
 import { mitStufenWahl } from '../../../core/effort'
-import { contextLimits, TRASH_PURGE_GRACE_MS, TRASH_UNDO_MS, CHAT_LAEUFT, type DoctorItem, type BackupPreview } from '../../../core/types'
+import { contextLimits, TRASH_KEEP_MS, TRASH_PURGE_GRACE_MS, TRASH_UNDO_MS, CHAT_LAEUFT, type DoctorItem, type BackupPreview } from '../../../core/types'
 import { fold, parseQuery } from '../../../core/search-terms'
 import { pathStyleKey } from '../../../core/platform'
 import { clampZoom } from '../../../core/ui-zoom'
@@ -88,7 +88,9 @@ export function createMockApi(): ForgeApi {
   let settings: Settings = structuredClone(DEFAULT_SETTINGS)
   const sessions = new Map<string, Session>()
   const titelHoerer = new Set<(e: TitleChanged) => void>()
-  const trashed = new Map<string, { s: Session; timer: ReturnType<typeof setTimeout> }>() // Welle 18: Papierkorb
+  const geloeschteProjekte = new Set<string>()
+  const projektWeg = (p: string): boolean => geloeschteProjekte.has(pathStyleKey(p)) && !projects.some((x) => pathStyleKey(x) === pathStyleKey(p))
+  const trashed = new Map<string, { s: Session; at: number; bis: number; timer?: ReturnType<typeof setTimeout> }>() // Welle 18: Papierkorb (timer: nur fuer „Rückgängig“, Welle 83)
   const runs: RunSummary[] = []
   const eventSubs = new Set<(e: RunEvent) => void>()
   const listSubs = new Set<(r: RunSummary[]) => void>()
@@ -382,21 +384,32 @@ export function createMockApi(): ForgeApi {
       async list(): Promise<SessionSummary[]> {
         return [...sessions.values()].map(mockSummary).sort((a, b) => neuZeit(b) - neuZeit(a))
       },
-      // Welle 18: Loeschen mit "Rueckgaengig" (Mock: Papierkorb im Speicher, endgueltig nach TRASH_UNDO_MS + Puffer)
+      // Welle 18: Loeschen mit "Rueckgaengig" (Mock: Papierkorb im Speicher; ohne „30 Tage aufheben“ endgueltig nach TRASH_UNDO_MS + Puffer)
       async trash(id) {
         const s = sessions.get(id); if (!s) throw new Error('Sitzung nicht gefunden')
         if (runs.some((r) => r.sessionId === id && (r.status === 'running' || r.status === 'queued'))) throw new Error(CHAT_LAEUFT)
         sessions.delete(id)
-        const purgeAt = Date.now() + TRASH_UNDO_MS + TRASH_PURGE_GRACE_MS
-        for (const [x, alt] of [...trashed, [id, { s, timer: undefined }] as const]) { // wie im Hauptprozess: die wartenden bekommen wieder die volle Frist
+        const at = Date.now()
+        if (settings.ui.keepDeletedChats !== false && s.messages.length) { trashed.set(id, { s, at, bis: at + TRASH_KEEP_MS }); return { id, purgeAt: at + TRASH_KEEP_MS } }
+        const purgeAt = at + TRASH_UNDO_MS + TRASH_PURGE_GRACE_MS
+        for (const [x, alt] of [...[...trashed].filter(([, t]) => t.timer), [id, { s, at, timer: undefined }] as const]) { // wie im Hauptprozess: die wartenden bekommen wieder die volle Frist
           clearTimeout(alt.timer)
-          trashed.set(x, { s: alt.s, timer: setTimeout(() => trashed.delete(x), TRASH_UNDO_MS + TRASH_PURGE_GRACE_MS) })
+          trashed.set(x, { s: alt.s, at: alt.at, bis: purgeAt, timer: setTimeout(() => trashed.delete(x), purgeAt - at) })
         }
         return { id, purgeAt }
       },
+      async trashList() {
+        return [...trashed].filter(([, t]) => !t.timer).map(([id, t]) => {
+          const ort = projektVon(mockSummary(t.s), projects)
+          return { id, title: t.s.title, project: ort && projektWeg(ort) ? '' : ort, deletedAt: t.at, purgeAt: t.bis }
+        }).sort((a, b) => b.deletedAt - a.deletedAt)
+      },
+      async purge(ids) { return ids.filter((id) => { clearTimeout(trashed.get(id)?.timer); return trashed.delete(id) }) },
       async restore(id) {
-        const t = trashed.get(id); if (!t) throw new Error('Der Chat ist schon endgültig gelöscht – Rückgängig geht nicht mehr.')
+        const t = trashed.get(id); if (!t) throw new Error('Der Chat ist schon endgültig gelöscht. Zurückholen geht nicht mehr.')
         clearTimeout(t.timer); trashed.delete(id); sessions.set(id, t.s)
+        const ort = projektVon(mockSummary(t.s), projects)
+        if (ort && projektWeg(ort)) t.s.project = ''
         return mockSummary(t.s)
       },
       async get(id) { const s = sessions.get(id); if (!s) throw new Error('Sitzung nicht gefunden'); return structuredClone(s) },
@@ -496,16 +509,18 @@ export function createMockApi(): ForgeApi {
       async delete({ cwd, chats }) {
         const same = (p: string): boolean => pathStyleKey(p) === pathStyleKey(cwd)
         let deleted = 0, moved = 0
+        const kept = settings.ui.keepDeletedChats !== false
+        geloeschteProjekte.add(pathStyleKey(cwd))
         const known = [...projects]
         for (const s of [...sessions.values()]) {
           const at = chatPlace(s, known)
           if (at.kind !== 'project' || !same(at.cwd)) continue
-          if (chats === 'delete') { sessions.delete(s.id); deleted++ }
+          if (chats === 'delete') { if (kept && s.messages.length) trashed.set(s.id, { s, at: Date.now(), bis: Date.now() + TRASH_KEEP_MS }); sessions.delete(s.id); deleted++ }
           else if (!s.noFolder && !same(s.cwd)) { s.project = ''; moved++ }
           else { delete s.project; s.noFolder = true; s.cwd = mockWorkspaceDir(new Date(s.createdAt)); moved++ }
         }
         for (let i = projects.length - 1; i >= 0; i--) if (same(projects[i])) projects.splice(i, 1)
-        return { projects: [...projects], deleted, moved }
+        return { projects: [...projects], deleted, moved, ...(kept && deleted ? { kept: true } : {}) }
       },
       async pick() {
         const p = window.prompt('Projektordner (Mock):', DEMO_CWD)

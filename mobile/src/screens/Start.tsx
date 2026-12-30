@@ -62,7 +62,7 @@ export function loeschFenster(s: SessionSummary): void {
 /** Lange auf einen Ordner druecken: neuer Chat darin, aus der Liste nehmen (der Ordner am PC bleibt). */
 function ordnerFenster(cwd: string, name: string, n: number): void {
   const los = (was: ProjectChatsAction): void => { fensterZu(); void deleteProject(cwd, was) }
-  const wirklich = { name: 'Wirklich löschen?', inhalt: <><p className="p">{n} {n === 1 ? 'Chat' : 'Chats'} in „{name}“ {n === 1 ? 'wird' : 'werden'} gelöscht. Das lässt sich nicht zurücknehmen.</p><div className="acts"><Knopf haupt text="Löschen" onClick={() => los('delete')} /></div></> }
+  const wirklich = { name: 'Wirklich löschen?', inhalt: <><p className="p">{n} {n === 1 ? 'Chat' : 'Chats'} in „{name}“ {n === 1 ? 'wird' : 'werden'} gelöscht. Vom Handy aus lässt sich das nicht zurücknehmen.</p><div className="acts"><Knopf haupt text="Löschen" onClick={() => los('delete')} /></div></> }
   fenster({
     name, inhalt: (
       <>
@@ -152,23 +152,25 @@ function Verbinden(): React.JSX.Element {
   // Gerade per QR-Code oder Link gekoppelt und noch nie verbunden (nicht: die Suche nach dem alten PC)
   const frisch = !!v.pc && v.zuletzt === null
   const verbindet = frisch && v.art === 'sucht' && <div className="ln still" role="status"><Punkte /><span className="t">Verbindet mit {v.pc}</span></div>
-  const fehler = frisch && v.art === 'nicht_erreichbar' && nurWeg(v) ? `${verbindungsText(v)}${v.hinweis || ohneWlan ? '' : ' Ist der PC an und Forge geöffnet? Beide müssen im selben WLAN sein.'}` : v.fehler
+  const fehler = frisch && v.art === 'nicht_erreichbar' && nurWeg(v) ? `${verbindungsText(v)}${v.hinweis || ohneWlan ? '' : ' Ist der PC an und Forge geöffnet?'}` : v.fehler
   return (
     <div className="sc">
       <UpdateKarte />
-      <p className="p">Forge auf dem Handy arbeitet mit Forge auf deinem PC zusammen. Beide müssen einmal im selben WLAN sein.</p>
+      <div className="p mk">
+        <p>Forge auf dem Handy arbeitet mit Forge auf deinem PC zusammen.</p>
+        <p>Schalte am PC unter Einstellungen → System „Zugriff vom Handy“ ein. Beide müssen einmal im selben WLAN sein.</p>
+      </div>
       {v.gefunden.length > 0
         ? <><div className="se">Im Heimnetz gefunden</div><Gruppe>{v.gefunden.map((p) => {
           const bekannt = v.weitere.some((w) => w.id === p.pcId)
           if (p.pcId === v.pcId) return <Zeig key={p.pcId + p.host} symbol="laptop" text={p.name} {...(neuNoetig(v) ? { klein: 'Antippen zum Neuverbinden', onClick: () => koppelFenster(p) } : { klein: 'Mit diesem PC ist das Handy schon gekoppelt', onClick: () => go('sessions') })} />
           return <Zeig key={p.pcId + p.host} symbol="laptop" text={p.name} klein={bekannt ? 'Schon gekoppelt, antippen zum Wechseln' : 'Antippen zum Verbinden'} onClick={() => (bekannt ? wechsle(p.pcId, p.name) : koppelFenster(p))} />
         })}</Gruppe>{verbindet}</>
-        : verbindet || (ohneWlan ? <p className="note">Das Handy ist gerade nicht im WLAN. Zum ersten Verbinden braucht es das WLAN deines PCs.</p>
+        : verbindet || (ohneWlan ? <p className="note" style={{ marginTop: 14 }}>Das Handy ist gerade nicht im WLAN. Zum ersten Verbinden braucht es das WLAN deines PCs.</p>
           : <div className="ln still" role="status"><Punkte /><span className="t">Sucht im Heimnetz</span></div>)}
       {fehler && <p className="note schlecht">{fehler}</p>}
       <div className="se">Nichts gefunden?</div>
       <Gruppe><Zeig symbol="qr" text="QR-Code scannen" onClick={() => void scanne()} /><Zeig symbol="link" text="Link einfügen" onClick={linkFenster} /></Gruppe>
-      <p className="note">Am PC unter Einstellungen → System „Zugriff vom Handy“ einschalten.</p>
     </div>
   )
 }

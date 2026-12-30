@@ -1,7 +1,7 @@
 // Zweite Zeile und Punkt einer Chatzeile (rein): was dort zuletzt war, in Worten.
 import { ago } from './format'
 import { neuZeit } from './sessions'
-import type { AskPrompt, PermissionPrompt, RunSummary, SessionSummary } from './types'
+import type { AskPrompt, BgTaskInfo, PermissionPrompt, RunSummary, SessionSummary } from './types'
 
 export interface Stand { text: string; punkt: '' | 'l' | 'n' | 'f' }
 export function standVon(s: SessionSummary, o: { runs: readonly RunSummary[]; permissions: readonly PermissionPrompt[]; asks: readonly AskPrompt[]; neu?: boolean; jetzt?: number }): Stand {
@@ -21,4 +21,17 @@ export function standVon(s: SessionSummary, o: { runs: readonly RunSummary[]; pe
   const z = s.diff
   if (z && (z.added || z.removed)) return { text: `+${z.added} −${z.removed} Zeilen`, punkt }
   return { text: ago(neuZeit(s), o.jetzt), punkt }
+}
+
+/**
+ * Wo wartet Forge auf dich (Frage oder Erlaubnis)? Fuer die Punkte in der unteren Leiste. Ein Auftrag im Hintergrund zaehlt nur dort (seine
+ * Kennung ist die Nummer des Laufs). vorn = der Chat, den du gerade vor dir hast: Er zaehlt nicht, dort steht die Karte schon.
+ */
+export function wartetWo(o: { runs: readonly RunSummary[]; permissions: readonly PermissionPrompt[]; asks: readonly AskPrompt[]; hintergrund: readonly BgTaskInfo[] }, vorn?: string | null): { chats: boolean; hintergrund: boolean } {
+  const offen = new Set([...o.asks, ...o.permissions].map((p) => p.runId))
+  const hinten = new Set(o.hintergrund.map((t) => t.id))
+  return {
+    chats: o.runs.some((r) => offen.has(r.runId) && (r.status === 'running' || r.status === 'queued') && !hinten.has(r.runId) && r.sessionId !== vorn), // wie die Zeile in der Liste (standVon)
+    hintergrund: o.hintergrund.some((t) => !!t.waiting || offen.has(t.id))
+  }
 }

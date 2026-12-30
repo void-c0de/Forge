@@ -10,7 +10,7 @@ import { BgTaskManager } from './bg-tasks'
 import { sitzungsProzesse } from './prozesse'
 import { abortRun, isSessionRunBusy, runToBackground, runToFront, setHintergrundZuhoerer, spur, startRun } from './runs'
 import { loadSettings, dataDir } from './settings'
-import { appendMessages, createSession, getSession, onChatWeg, saveSession, sessionExists } from './sessions'
+import { appendMessages, createSession, getSession, onChatWeg, saveSession, sessionExists, trashedSessionIds } from './sessions'
 import { sandboxes } from './sandbox'
 import { broadcast } from './services'
 import { addSink } from './bus'
@@ -27,7 +27,8 @@ export const HINTERGRUND_DATEI = 'hintergrund.json'
 const liste = new BgTaskManager({
   broadcast: (tasks) => broadcast(IPC.BG_TASKS_CHANGED, tasks),
   datei: () => join(dataDir(), HINTERGRUND_DATEI),
-  gibtEs: sessionExists
+  gibtEs: sessionExists,
+  imPapierkorb: (id) => !sessionExists(id) && trashedSessionIds().includes(id)
 })
 // Chat geloescht: seine Server und Befehle enden, und auch in der Liste bleibt nichts von ihm stehen (im Papierkorb nur ausgeblendet)
 onChatWeg((id, was) => {

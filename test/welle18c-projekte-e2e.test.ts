@@ -111,10 +111,11 @@ describe('E2E Electron: Projekt löschen in der Seitenleiste (echte Mausklicks)'
     expect(r.dialogText).toContain('Mitlöschen')
     expect(r.checked).toBe('delete')
     expect(r.sessionsChanged).toBeGreaterThanOrEqual(1) // Fernzugriff-Senke: die Android-App laedt neu
-    expect(r.toasts).toContain('Projekt „alpha“ gelöscht (2 Chats gelöscht, Ordner bleibt). Gelerntes Wissen bleibt erhalten.')
+    expect(r.toasts).toContain('Projekt „alpha“ gelöscht (2 Chats gelöscht, noch 30 Tage zurückzuholen, Ordner bleibt). Gelerntes Wissen bleibt erhalten.')
     // auf der Platte
     expect(existsSync(sessionFile('e2e-alpha-1'))).toBe(false)
     expect(existsSync(sessionFile('e2e-alpha-2'))).toBe(false)
+    for (const id of ['e2e-alpha-1', 'e2e-alpha-2']) expect(existsSync(join(forge, 'sessions', 'papierkorb', `${id}.json`)), id).toBe(true) // Welle 83
     for (const id of ['e2e-beta-1', 'e2e-beta-2', 'e2e-ohne-1']) expect(existsSync(sessionFile(id)), id).toBe(true)
     expect(JSON.parse(readFileSync(join(forge, 'projects.json'), 'utf8'))).toEqual([beta])
     // Ordner und seine FORGE.md bleiben, Wissen unveraendert
@@ -127,6 +128,7 @@ describe('E2E Electron: Projekt löschen in der Seitenleiste (echte Mausklicks)'
     expect(r.ok, r.error ?? '').toBe(true)
     expect(r.sidebar.projects).toEqual([beta])
     expect(r.sidebar.chats).toEqual(['Ohne Ordner eins'])
+    expect(existsSync(join(forge, 'sessions', 'papierkorb', 'e2e-alpha-1.json'))).toBe(true) // Beenden und Starten räumen nur weg, was abgelaufen ist
   }, 120_000)
 
   it('verschieben (Standard): die Chats stehen danach unter „Chats“ (Ohne Projekt), das Projekt ist weg, Wissen bleibt', async () => {

@@ -212,8 +212,8 @@ describe('Feste Regel: gelerntes Wissen ist nie projekt- oder chatabhängig', ()
 })
 
 describe('Oberfläche: Dialog „Projekt löschen“', () => {
-  const box = (chatCount: number, chats: 'delete' | 'move' = 'move', busy = false): string =>
-    renderToStaticMarkup(<ProjectDeleteBox cwd={onWin ? 'C:\\Erfunden\\alpha' : '/home/erfunden/alpha'} chatCount={chatCount} chats={chats} busy={busy} onChats={noop} onConfirm={noop} onCancel={noop} />)
+  const box = (chatCount: number, chats: 'delete' | 'move' = 'move', busy = false, aufheben = true): string =>
+    renderToStaticMarkup(<ProjectDeleteBox cwd={onWin ? 'C:\\Erfunden\\alpha' : '/home/erfunden/alpha'} chatCount={chatCount} chats={chats} aufheben={aufheben} busy={busy} onChats={noop} onConfirm={noop} onCancel={noop} />)
   /** Ist die Option (value) im HTML angewaehlt? */
   const on = (html: string, value: string): boolean => /\bchecked=""/.test(new RegExp(`<input[^>]*value="${value}"[^>]*>`).exec(html)?.[0] ?? '')
 
@@ -232,6 +232,14 @@ describe('Oberfläche: Dialog „Projekt löschen“', () => {
     expect(html.match(/<label[^>]*title="[^"]+"/g)).toHaveLength(2)
     expect(on(box(1, 'delete'), 'delete')).toBe(true)
     expect(box(1)).toContain('dem Chat dieses Projekts')
+  })
+
+  it('Welle 83: „Mitlöschen“ sagt, was wirklich passiert - 30 Tage zurückzuholen oder endgültig weg', () => {
+    const an = box(3), aus = box(3, 'move', false, false)
+    expect(an).toContain('Noch 30 Tage lang holst du sie unter „Alle Befehle“ mit „Gelöschte Chats zurückholen“ zurück.')
+    expect(an).not.toMatch(/endgültig|nicht zurücknehmen|nicht rückgängig/)
+    expect(aus).toContain('Die Chats werden endgültig gelöscht, das lässt sich nicht zurücknehmen.')
+    expect(aus).not.toContain('30 Tage')
   })
 
   it('ohne Chats keine Wahl, der Hinweis bleibt; beim Löschen gesperrt', () => {
@@ -274,7 +282,7 @@ describe('Store: Projekt löschen (Mock-API)', () => {
     expect(s.sessions.some((x) => x.cwd === P('loeschen'))).toBe(false)
     expect(s.sessions.some((x) => x.id === keep.id)).toBe(true)
     expect(leiste({ sessions: s.sessions, runs: [], projects: s.projects }).gruppen.map((p) => p.cwd)).not.toContain(P('loeschen'))
-    expect(s.toasts.at(-1)?.text).toBe('Projekt „loeschen“ gelöscht (2 Chats gelöscht, Ordner bleibt). Gelerntes Wissen bleibt erhalten.')
+    expect(s.toasts.at(-1)?.text).toBe('Projekt „loeschen“ gelöscht (2 Chats gelöscht, noch 30 Tage zurückzuholen, Ordner bleibt). Gelerntes Wissen bleibt erhalten.')
   })
 
   it('verschieben: die offene Unterhaltung bleibt offen und steht jetzt unter „Chats“', async () => {

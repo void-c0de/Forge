@@ -27,6 +27,7 @@ import { useStore, getState, bootstrap, leaveViews, openDrawer, closePanel, isOv
 import { runShortcut } from './state/actions'
 import { bindingsOf, comboFromEvent, matchShortcut } from './lib/shortcuts'
 import DoctorDialog from './components/DoctorDialog'
+import GeloeschteChats from './components/GeloeschteChats'
 import KopplungFrage from './components/KopplungFrage'
 import { useAnimEnabled } from './lib/anim'
 import { useSchreibmarke } from './lib/fokus'
@@ -36,7 +37,7 @@ import { getApi } from './state/api'
 import { startBackground } from './lib/background'
 import { applySavedLayoutSizes } from './lib/resize'
 import TooltipHost from './components/ui/Tooltip'
-import { WindowToast } from './components/ui/Toast'
+import { SeitenHinweis } from './components/ui/Toast'
 import './styles/index.css'
 
 /** Welle 74: Lebenszeichen (Punkt, Laderad) nur, solange etwas laeuft - sonst zeichnet das Fenster nichts (lib/ruhe.ts).
@@ -96,7 +97,7 @@ export default function App(): React.JSX.Element {
         return
       }
       // Welle 18: Tastenkuerzel aus EINER Liste (lib/shortcuts.ts), eigene Belegung aus den Einstellungen. Was ein Eingabefeld
-      // schon selbst behandelt hat (z. B. Strg+Enter = einreihen), bleibt dort.
+      // schon selbst behandelt hat (z. B. Alt+Enter = einreihen), bleibt dort.
       if (e.defaultPrevented || (e.repeat && !/^(Arrow|Page)/.test(e.key))) return // gedrueckt halten nur beim Blaettern
       const combo = comboFromEvent({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey, altGraph: e.getModifierState?.('AltGraph') })
       const id = matchShortcut(combo, bindingsOf(getState().settings.ui.shortcuts))
@@ -121,7 +122,7 @@ export default function App(): React.JSX.Element {
       <main className="main">
         <TitleBar />
         {bootError && <div className="err banner">Start-Fehler: {bootError}</div>}
-        {seite && <WindowToast className="at-top" />}
+        {seite && <SeitenHinweis />}
         {seite ? (
           <div key={seite} className="view-anim">{seite === 'einstellungen' ? <Einstellungen /> : <Gedaechtnis />}</div>
         ) : (
@@ -147,6 +148,7 @@ export default function App(): React.JSX.Element {
       <FeaturesDialog />
       <NewsHost />
       <DoctorDialog />
+      <GeloeschteChats />
       <FrageHost />
       <KopplungFrage />
       <TooltipHost />

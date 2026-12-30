@@ -3,7 +3,7 @@
 // demselben Ordner-Symbol wie der Dateibaum, zugeklappt steht die Zahl der Chats da und ein Punkt, wenn einer laeuft.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  getState, leaveViews, moveChats, newSession, openDrawer, openMemory, openProjectDialog, openSettings, renameProject, revealFolder, setPanelSize, setPinnedProjects, setSessionFilter, setzeGanz, setzeZu,
+  ZURUECK, getState, leaveViews, moveChats, newSession, openDrawer, openMemory, openProjectDialog, openSettings, renameProject, revealFolder, setPanelSize, setPinnedProjects, setSessionFilter, setzeGanz, setzeZu,
   setSidebarCollapsed, trashChats, useSessionFilter, useStore
 } from '../state/store'
 import { LEISTE_ZU, PANEL_LIMITS, applySavedLayoutSizes, getCssPx, leisteMax, savePanelSize, setCssPx } from '../lib/resize'
@@ -31,7 +31,6 @@ import ProjectDeleteDialog from './ProjectDeleteDialog'
 import { basename } from '../lib/paths'
 
 const ZIEH_PROJEKT = 'text/forge-projekt'
-const ZURUECK = 'Zurück zum Chat (Esc)'
 const gleich = (a: string, b: string): boolean => pathStyleKey(a) === pathStyleKey(b)
 /** Angeheftete Projekte ohne dieses. */
 const moveOut = (gruppen: readonly LeistenGruppe[], cwd: string): string[] => gruppen.filter((g) => g.angeheftet && g.cwd !== cwd).map((g) => g.cwd)

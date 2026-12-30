@@ -371,7 +371,7 @@ export const CH = {
   SESSION_GET: 'session:get',
   SESSION_CREATE: 'session:create',
   SESSION_DELETE: 'session:delete',
-  SESSION_TRASH: 'session:trash', // Papierkorb: 10 Sekunden mit SESSION_RESTORE zurueckzuholen
+  SESSION_TRASH: 'session:trash', // Papierkorb: 10 Sekunden mit SESSION_RESTORE zurueckzuholen (am PC 30 Tage, Welle 83)
   SESSION_RESTORE: 'session:restore',
   SESSION_SET_META: 'session:set-meta',
   PROJECTS_LIST: 'projects:list',

@@ -53,6 +53,9 @@ man sie öffnet. Ab 1181 px Fensterbreite schiebt es den Chat (der behält minde
 Alles, was dort etwas aufmacht, ruft `state/layout.ts` (auch über `state/store.ts`): `openPanel(reiter?)`, `togglePanel(reiter)`, `toggleSidePanel()`,
 `openFile(pfad[:zeile])` / `closeFile()` (zurück zum Reiter davor), `toggleTree(an?)`, `revealInTree(pfad)` (Zustand `treeReveal`), `openMemory(id?)`,
 `openProjectDialog(projekt?, danach?)`, `leaveViews()` (zurück zum Chat). Breiten rechnet `lib/resize.ts` (`panelMass`, `leisteMax`).
+Reiterzeile (`panel/reiterzeile.ts`): Der gewählte Reiter steht immer frei im Bild, auch wenn das Fenster schmaler oder die Schrift größer wird (`rolleZu`);
+fehlt zum Anfang oder Ende nur noch ein Stück Rand, rollt sie ganz dorthin. Wo Reiter verdeckt sind, läuft die Zeile weich aus
+(`data-links`, `data-rechts`); das meldet der Browser (`IntersectionObserver` auf den ersten und letzten Reiter), beim Rollen rechnet Forge nicht mit.
 
 ### 1.4 Modi (Berechtigungen)
 | Modus | Verhalten |
@@ -893,8 +896,8 @@ Leitsatz: im Zweifel laufen lassen, ein Fehlalarm ist schlimmer als eine spät e
   Hybrid-Modelle rollen nur bis zu Checkpoints zurück, Verwerfen/Umschreiben hieße neu einlesen); halbe Tool-Calls fallen weg. Zu sehen, zu kopieren und zu finden ist die
   Markierung nicht (`wieAngezeigt`), statt ihrer steht eine ruhige Zeile da (`core/prompts/schnitt.ts`; nach Stopp nur, wenn es keine Endzeile gibt). Danach
   wie gewohnt Event `steer` `injected`. `ok: false` = Nachricht wartet nicht (mehr) bzw. Auftrag wird gestoppt. Oberfläche: Knopf
-  „⚡ Jetzt senden“ an jeder wartenden Nachricht (PC und App) und am Eingabefeld, Umschalt+Strg+Enter = einreihen und sofort senden
-  (Strg+Enter bleibt „für danach einreihen“). Fernzugriff erlaubt `run:steer-now`.
+  „Jetzt senden“ an jeder wartenden und (Welle 83) jeder eingereihten Nachricht und am Eingabefeld, Umschalt+Strg+Enter = einreihen und sofort senden
+  (Alt+Enter = für danach einreihen). Fernzugriff erlaubt `run:steer-now`.
 - **Falsch gesendet? Korrigieren** (Welle 49; IPC `run:steer-cancel` `{ runId, id }`, `run:steer-edit` `{ runId, id, text }` →
   `{ ok, error? }`, `run:edit-message` `{ sessionId, messageIndex, createdAt?, text?, runId?, files=false, keepCopy=false }` →
   `EditRunMessageResult`; Fernzugriff erlaubt alle drei): Eine **wartende** Steuer-Nachricht lässt sich zurückziehen (✕, Event `steer`
@@ -1188,9 +1191,9 @@ Leitsatz: im Zweifel laufen lassen, ein Fehlalarm ist schlimmer als eine spät e
   und App zeigen archivierte Chats nur im Bereich „Archiv“ (zugeklappt, bei Suche offen); Inhalt und Wissen bleiben unberührt.
 - **Löschen mit „Rückgängig“**: `IPC.SESSION_TRASH = 'session:trash'` (invoke(id) → `{ id, purgeAt }`) legt die Datei nach
   `<Daten>/sessions/papierkorb/` (sofort aus allen Listen, auch App/Volltextsuche); `IPC.SESSION_RESTORE = 'session:restore'`
-  (invoke(id) → SessionSummary) holt sie zurück. Endgültig gelöscht nach `TRASH_UNDO_MS` (10 s) + `TRASH_PURGE_GRACE_MS`, beim Beenden
-  (`will-quit`) und beim nächsten Start. Mit laufendem Auftrag abgelehnt. Beide nicht in `ALLOWED_CALLS` (die App löscht wie bisher
-  direkt). Oberfläche: Hinweis mit Knopf „Rückgängig“ (`toast(text, kind, { action, ms, key })`).
+  (invoke(id) → SessionSummary) holt sie zurück. Endgültig gelöscht nach 30 Tagen (Welle 83, dort steht alles Weitere), ohne diese Einstellung nach
+  `TRASH_UNDO_MS` (10 s) + `TRASH_PURGE_GRACE_MS`, spätestens beim Beenden (`will-quit`). Mit laufendem Auftrag abgelehnt. Beide auch für die App
+  (`ALLOWED_CALLS`, Welle 79). Oberfläche: Hinweis mit Knopf „Rückgängig“ (`toast(text, kind, { action, ms, key })`).
 - **Diff-Zähler und Status je Chat**: beim Laufende (`done` bzw. fataler `error`, Senke am Bus) merkt `recordRunOutcome` je Lauf
   `SessionRunRecord { status, endedAt, added, removed, telemetry? }` (Messwerte: Welle 72) in `Session.runRecords` (höchstens `SESSION_RUN_RECORDS_MAX`, Rest in
   `diffCarry`); Zeilen aus den Sicherungen (`BackupStore.runDiffStat`, Sicherung → Stand beim Laufende, nur write_file/edit_file,
@@ -1435,8 +1438,7 @@ llama.cpp läuft mit `--parallel 1` (ein Cache-Platz). Ziel: sichtbar machen, wa
   Benutzer-Nachricht, vorher Schritte nach der letzten, Server hat etwa bis zur vorigen Benutzer-Nachricht wiederverwendet) →
   Grund `REASON_TEMPLATE_PREFIX …`, vor „Modell neu geladen“/„Engine“. Kein Tipp nennt Server-Flags mehr: jeder `cacheTip` lautet
   „Server-Einstellungen nicht ändern; Ursache: …“ (`causeTip`). Nachgestellt im Mock mit `MockTurn.thinkTemplate`.
-- **Anzeige:** Wartezeile „Modell verarbeitet den Kontext · Cache ~98 % · ~412 neu“ (gelb mit „Neuaufbau: <Grund>“), sonst „letzte Runde:
-  Cache 98 % · 412 neu (1,2 s)“; Kontext-Ring gelber Punkt bei Fehltreffer (Panel: Grund + Tipp); Kontext-Dialog Liste der letzten 20
+- **Anzeige:** Wartezeile (Welle 83: kurz, Zahlen und Gründe im Hilfetext); Kontext-Ring gelber Punkt bei Fehltreffer (Panel: Grund + Tipp); Kontext-Dialog Liste der letzten 20
   Runden; Nutzungsübersicht „Cache-Quote (Ø)“ (`UsageEvent.cacheTokens/promptEvalTokens`, `UsageOverview.cacheHitPct/cacheRounds`).
 
 ---
@@ -1840,6 +1842,12 @@ Ziel: 60 Bilder je Sekunde beim Schreiben, 0 Bilder im Leerlauf, kaum Last. Mess
   der sichtbare Teil (`gedaechtnis/Liste.tsx`). `Karte` steht auch unter der Zeile „Gemerkt“ im Chat. Die Lernlogik ist unverändert.
 - **Additiv im Vertrag:** `MemoryPoint.sessionId` (Chat, in dem der Punkt entstand; `MemoryStore.noteOrigin`), `MEMORY_DELETE` und `MEMORY_RESTORE` nehmen auch Listen, `RULES_PROJECT_GET/SET`
   (FORGE.md eines Projekts, nur bekannte Ordner, `expectCurrent` verhindert Überschreiben), `SkillInfo.tokens` (nur Anzeige).
+- **Hinweise auf diesen Seiten** (`SeitenHinweis` in `ui/Toast.tsx`) stehen unten, die Seite endet darüber: Verdeckt wird nichts, und nichts verschiebt sich. Dafür gibt der Leerraum am Seitenende so viel ab, wie
+  der Hinweis hoch ist (`--hinweis`); braucht ein langer Fehler mehr, bleibt die Seite danach um den Rest länger. Im DOM steht der Hinweis vor der Seite, Tab-Reihenfolge und Vorleser bleiben wie bisher.
+- **Zurück zum Chat:** Kreuz rechts oben auf beiden Seiten (`.seite-zu`, Hilfetext `ZURUECK` in `state/layout.ts`), Esc oder noch ein Klick auf den Eintrag links.
+- **Schalter** (`ui/Switch.tsx`): Auf „Aus“ hat der kleine Knopf `--knopf-aus`; gesperrt ist er dunkel wie zuvor und der ganze Schalter blass.
+- **Forge-Doktor** (`DoctorDialog.tsx`): nach dem Prüfen oben „Das braucht dich“ mit allen Problemen, dann allen Hinweisen (`offenePunkte`), darunter der Rest nach Gruppen. Jeder Punkt steht einmal da. Texte in
+  `main/doctor.ts` („siehe oben“) richten sich nach dieser Reihenfolge. Beim zweiten Prüfen bleibt alles stehen, bis das Ergebnis da ist. Tests zu diesen Punkten: `test/w83-seiten.test.tsx`.
 - **Rückfragen** stellt `await fragen({ titel, text, ja })` (`ui/Frage.tsx`) statt `window.confirm`.
 
   Verlauf Kopieren und Zitieren (siehe „Zitieren“).
@@ -2012,6 +2020,10 @@ Vertrag der Oberfläche: `docs/design/DESIGN.md` „Handy-App“. Am Protokoll �
 - **Mehrere PCs:** `forge.pair` = gewählter PC (wie bisher), `forge.pairs` = weitere, je PC eine gemerkte Chat-Liste. `wechsleZu(id)`, `vergiss(id)`, `andereSuchen(an)`; `trennen()` liefert den Namen des PCs,
   der danach dran ist, sonst `null`.
 - **Laufender Text** (`mobile/src/state/laufend.ts`): derselbe Schreiber und derselbe Takt wie am PC, höchstens 60 Bilder je Sekunde, bei Ruhe keine. Dauerbewegung gibt es nur bei Punkten, die auf etwas warten (2 je Sekunde).
+- **Wo ein Auftrag anfängt** (`mobile/src/lib/stuecke.ts`, Welle 83, wie am PC): bei einer eigenen Nachricht mit eigener `runId` oder mit `delivery` (gerade abgeschickt, nicht zugestellt). Eine ohne
+  beides hat der laufende Auftrag zwischendurch gelesen (`mitten`), außer er war da laut `runRecords.endedAt` schon zu Ende („update forge“ speichert der PC ohne beides). `mitten`: keine Abschlusszeile davor, kein zweites „Erinnert“; Bericht des Prüfers, „Antwort kopieren“ und Endzeile gelten über sie hinweg.
+- **Wo Forge wartet** (`mobile/src/lib/stand.ts` `wartetWo`, Welle 83): offene Fragen und Freigaben je Lauf. Kennung eines Hintergrund-Auftrags = `runId`, er zählt nur dort; der offene Chat zählt nicht.
+- Tests zu Welle 83: `mobile/test/w83-handy.test.tsx`.
 
 ## Welle 78 – Neuigkeiten-Fenster
 Rechnen ohne Oberfläche: `core/neuigkeiten.ts` (PC und Handy). PC: `components/NewsButton.tsx`. Ersetzt den Dialog und die Hinweiszeile aus Welle 28.
@@ -2027,7 +2039,7 @@ Rechnen ohne Oberfläche: `core/neuigkeiten.ts` (PC und Handy). PC: `components/
 
 ## Welle 79 – Kleine Mängel im Gespräch
 - **Eingereihte Nachrichten** (`state/store.ts`): Endet ein Auftrag, geht die nächste eingereihte Nachricht seines Chats hinaus, auch wenn gerade ein anderer Chat offen ist (`sendeWartende`, mit Modus und Modell
-  des Chats). Nach „Stoppen“ geht nichts von selbst hinaus (PC und Handy), die Zeile heißt „Nicht gesendet“ und ihr Pfeil sendet; Ausnahme: „Jetzt senden“ an der Zeile hat selbst gestoppt. Nach einem
+  des Chats). Nach „Stoppen“ geht nichts von selbst hinaus (PC und Handy), die Zeile heißt „Nicht gesendet“ und ihr Pfeil sendet („Jetzt senden“ stoppt seit Welle 83 nie mehr). Nach einem
   Neustart bleibt es dabei, dass nichts von selbst hinausgeht.
 - **Serverstart** (`runs.ts` `ensureModelServer`): „Stoppen“ wartet nicht auf den Startversuch, er läuft im Hintergrund weiter. `wait_progress` `prep`/`Server-Start` kommt sofort, danach `model_loading`.
 - **Ereignis `error`:** `hinweis` = nur ein Zwischenstand (kein Warnzeichen), `server` = der Modell-Server kam nicht hoch („Ansehen“ öffnet den Doktor). `SessionRunRecord.endMessage` (höchstens
@@ -2040,3 +2052,22 @@ Rechnen ohne Oberfläche: `core/neuigkeiten.ts` (PC und Handy). PC: `components/
   in `core/llm/kvcache.ts` bleiben.
 - **Rückfrage-Fenster:** mit `vorsicht` steht der Fokus auf „Abbrechen“ (Sicherung zurückholen, „Wirklich ersetzen?“).
 - Tests: `test/w79-chat.test.tsx`, `test/w79-server.test.ts`, `test/w79-freigabe.test.ts`, `test/w79-oberflaeche.test.tsx`, `mobile/test/w79-chat.test.tsx`.
+
+## Welle 83 – Gespräch am PC: „Jetzt senden“, gelöschte Chats, Wartezeile
+- **„Jetzt senden“ an einer eingereihten Nachricht** (`state/store.ts` `sendNow`): gibt sie mit `run:steer` `now: true` in den laufenden Auftrag und bricht ihn nie ab. `ok: false` (gerade zu Ende, wird gestoppt): Sie bleibt an
+  ihrer Stelle und geht wie gewohnt nach dem Auftrag hinaus. Solange die Antwort des Hauptprozesses aussteht, sendet dieser Chat nichts anderes, sonst käme sie doppelt an. Läuft nichts, wird sie gesendet. Hilfetexte wie an „Kommt als Nächstes dran“.
+  Dasselbe gilt für Text aus dem Eingabefeld (`steuereOderReihe`): Kommt die Absage erst, wenn der Auftrag schon weitergegeben hat (`nachEnde`), geht die Nachricht gleich hinaus statt als „Nicht gesendet“ liegen zu bleiben. Es startet immer nur ein Auftrag.
+- **Papierkorb:** `ui.keepDeletedChats` („Gelöschte Chats 30 Tage aufheben“, Standard an). Gelöschte Chats liegen `TRASH_KEEP_MS` lang in `<Daten>/sessions/papierkorb/<id>.json`, daneben ein Zettel `<id>.zettel.json` (`main/papierkorb.ts`: gelöscht am,
+  bis wann, Titel, Ort, Bilder). Gilt für `session:trash`, `session:delete` (ältere App) und `project:delete` mit `chats: 'delete'` (dann `kept: true` in der Antwort). Leere Chats ohne angefangenen Text sind nach der Rückgängig-Frist weg.
+  - `session:trash-list` → `TrashedChat[]` (neueste zuerst), `session:purge` (`string[]` → wirklich gelöschte). Beide nur am PC, nicht in `ALLOWED_CALLS`. Das offene Fenster lädt nach, sobald sich die Chatliste ändert (Handy);
+    zweimal zurückholen ist kein Fehler.
+  - Aufräumen (`raeumePapierkorb`) beim Start, beim Beenden und alle 6 Stunden: nur, was seine Frist hinter sich hat. Ohne lesbaren Zettel beginnt die Frist neu, gelöscht wird dann nie. Einstellung aus: neu Gelöschtes trägt `kurz` und geht wie bisher
+    nach der Rückgängig-Frist, spätestens beim Beenden; früher Aufgehobenes bleibt bis zum Ende seiner Frist, außer man sagt beim Ausschalten „Jetzt löschen“ (`fragVorhandene`).
+  - Zurückholen (`restoreSession`) bringt Verlauf, Titel, Bilder, komprimierten Stand, Zeitleiste der Vorschau, angefangenen Text, Hintergrund-Liste und Projekt zurück. Wurde das Projekt inzwischen gelöscht (`projektWeg`), steht der Chat unter „Ohne Projekt“
+    (wie „verschieben“); hat es einen neuen Hauptordner (`umgezogen`), dort. Verschoben wird ganz oder gar nicht: Scheitert es, liegt der Chat unverändert, wo er war. Gibt es die Kennung schon wieder als lebenden Chat (Sicherung eingespielt), gewinnt er.
+  - Datensicherung und Zusammenführen nehmen den Papierkorb samt Zetteln mit; „N Chats“ zählt nur die lebenden. Fenster: `components/GeloeschteChats.tsx` („Alle Befehle“, auch unter „Papierkorb“ zu finden).
+- **Wartezeile** (`ChatView.tsx` `WaitingLine`, `lib/waitphases.ts` `waitKurz`): nur was Forge gerade macht, Prozent und Zeit; bei einem neuen Versuch auch, woran es lag. Zahlen, Gründe, Tipp und Vorstufen stehen im Hilfetext der Zeile, mit Maus oder Tab
+  (`data-hilfe`). `ui/Tooltip.tsx` zieht einen offenen Hilfetext mit, wenn sich sein Text ändert.
+  - „Liest den Verlauf **noch einmal** ein, 25 %“ in der Signalfarbe steht nur da, wenn das Modell etwas liest, das es in diesem Chat schon gelesen hatte: `CachePrediction.bekannt` (`ganz` = davon schon einmal gelesen, `doppelt` = liest es jetzt noch einmal; fehlt
+    `doppelt`, ist unbekannt, was der Server noch hat). Sobald er seinen Fortschritt meldet, gelten seine Zahlen (`lib/cache.ts` `nochEinmal`). Schwelle wie in der Analyse (`nennenswert`: ab 200 Token und 1,5 %). Neue Etappe, neuer Chat: ruhige Farbe.
+- Tests: `test/w83-jetzt-senden.test.tsx`, `test/w83-papierkorb.test.ts`, `test/w83-geloeschte-chats.test.tsx`, `test/w83-wartezeile.test.tsx`.

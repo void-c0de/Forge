@@ -41,7 +41,8 @@ export interface Schritt {
   etappen?: { title: string; status: RunTask['status'] }[]
 }
 export type Stueck =
-  | { art: 'ich'; key: string; msg: ChatMessage; index: number; text: string; dateien: string[]; bilder: ChatImage[]; zitate?: NachrichtZitate; notiz?: Notiz }
+  /** mitten = Forge hat sie in einem laufenden Auftrag gelesen: Der geht danach weiter, hier beginnt kein neuer. */
+  | { art: 'ich'; key: string; msg: ChatMessage; index: number; text: string; dateien: string[]; bilder: ChatImage[]; zitate?: NachrichtZitate; notiz?: Notiz; mitten?: true }
   | { art: 'text'; key: string; text: string; roh: string; index: number }
   | { art: 'gruppe'; key: string; schritte: Schritt[] }
   /** Ruhige Zeile: Die Antwort darueber hoert mitten im Satz auf. */
@@ -254,9 +255,17 @@ export function stuecke(q: Quelle): Stueck[] {
         return
       }
       if (isHarnessMessage(m)) return
-      if (start >= 0) laufZu(`${start}`, false); else gruppeZu()
-      start = i
-      runId = m.runId
+      // Wie am PC: Eine Nachricht ohne eigene Lauf-Nummer gehoert zum Auftrag davor, er las sie zwischendurch. Gerade abgeschickt hat sie
+      // auch noch keine, traegt aber schon einen Zustellstatus. War der Auftrag da schon zu Ende, gehoert sie nicht dazu („update forge“ speichert
+      // der PC ganz ohne beides).
+      const war = runId && runId !== q.laufId ? q.records?.[runId] : undefined
+      const mitten = !!runId && (m.runId ? m.runId === runId : !m.delivery && !(war && war.endedAt < m.createdAt))
+      if (mitten) gruppeZu()
+      else {
+        if (start >= 0) laufZu(`${start}`, false); else gruppeZu()
+        start = i
+        runId = m.runId
+      }
       if (m.content.startsWith(SUMMARY_TAG)) { dazu(`z${i}`, { key: `z${i}`, art: 'zusammen', symbol: 'pack', satz: 'Verlauf zusammengefasst', text: m.content.slice(SUMMARY_TAG.length).trim() }); return }
       const p = splitUserContent(m.content)
       const zitate = zitateGueltig(p.text, m.zitate) ? m.zitate : undefined // stehen als Block darueber
@@ -265,9 +274,10 @@ export function stuecke(q: Quelle): Stueck[] {
       const notiz = notizVon(dateien, p.attachments)
       raus.push({
         // Der Ausschnitt an einer Notiz ist nur fuer das Modell; ein eigenes Bild gehoert zur Nachricht
-        art: 'ich', ...(zitate ? { zitate } : {}), ...(notiz ? { notiz } : {}), key: `u${i}`, msg: m, index: i, bilder: (m.images ?? []).filter((b) => !notiz || !/^Ausschnitt \d+\./.test(b.name)), dateien: dateien.filter((d) => !notizAusName(basename(d))),
+        art: 'ich', ...(zitate ? { zitate } : {}), ...(notiz ? { notiz } : {}), ...(mitten ? { mitten } : {}), key: `u${i}`, msg: m, index: i, bilder: (m.images ?? []).filter((b) => !notiz || !/^Ausschnitt \d+\./.test(b.name)), dateien: dateien.filter((d) => !notizAusName(basename(d))),
         text: emojifyOutsideCode(m.images?.length ? eigen.replace(/\n*\[Bild: [^\]\n]* – beim Komprimieren entfernt\]/g, '') : eigen)
       })
+      if (mitten) return // „Erinnert“ steht schon am Anfang des Auftrags
       const r = runId ? q.records?.[runId] : undefined
       const e = runId && runId === q.laufId ? q.erinnert : null
       const refs = r?.applied?.length ? r.applied : e?.refs
@@ -300,12 +310,14 @@ export function stuecke(q: Quelle): Stueck[] {
 
 /** roh = der Befehl oder Pfad, den das Modell gerade noch schreibt (es gibt den Aufruf noch nicht). */
 export interface Gerade { text: string; call?: ToolCall; roh?: string }
+/** Hier beginnt ein Auftrag (nicht: eine Nachricht, die er zwischendurch gelesen hat). */
+const beginnt = (s: Stueck): boolean => s.art === 'ich' && !s.mitten
 /** Letztes Stueck des Auftrags runId (dahinter steht der Bericht der unabhaengigen Pruefung); null = Auftrag nicht (mehr) im Verlauf. */
 export function endeVon(l: readonly Stueck[], runId: string | undefined): string | null {
   const i = runId ? l.findIndex((s) => s.art === 'ich' && s.msg.runId === runId) : -1
   if (i < 0) return null
   let e = i
-  while (l[e + 1] && l[e + 1]!.art !== 'ich') e++
+  while (l[e + 1] && !beginnt(l[e + 1]!)) e++
   return l[e]!.key
 }
 
@@ -314,8 +326,8 @@ type Antworttext = Extract<Stueck, { art: 'text' }>
 export function antwortZu(l: readonly Stueck[], gruppe: string): Antworttext | null {
   const i = l.findIndex((s) => s.key === gruppe)
   if (i < 0) return null
-  for (let k = i + 1; k < l.length && l[k]!.art !== 'ich'; k++) if (l[k]!.art === 'text') return l[k] as Antworttext
-  for (let k = i - 1; k >= 0 && l[k]!.art !== 'ich'; k--) if (l[k]!.art === 'text') return l[k] as Antworttext
+  for (let k = i + 1; k < l.length && !beginnt(l[k]!); k++) if (l[k]!.art === 'text') return l[k] as Antworttext
+  for (let k = i - 1; k >= 0 && !beginnt(l[k]!); k--) if (l[k]!.art === 'text') return l[k] as Antworttext
   return null
 }
 /** Die Antwort jedes Auftrags (sein letzter Text), neueste zuerst. */
@@ -324,7 +336,7 @@ export function antworten(l: readonly Stueck[]): Antworttext[] {
   let da = false
   for (let i = l.length - 1; i >= 0; i--) {
     const s = l[i]!
-    if (s.art === 'ich') da = false
+    if (beginnt(s)) da = false
     else if (s.art === 'text' && !da) { raus.push(s); da = true }
   }
   return raus

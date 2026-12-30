@@ -2069,7 +2069,7 @@ export class ForgeAgent implements AgentCore {
         }
         const rollbackSent = checkpointRollback(messages) // Welle 32 Punkt 4: fuer Prognose und Deutung derselbe Wert
         stats.pendingCache = predictCache(
-          { tag: cacheTag, cur: curSegs, prevOwn, prevSlot: lastOnSlot(slotKey(opts.model)), hint: cacheHint, ram, modelCold: modelColdReason(), checkpointRollback: rollbackSent },
+          { tag: cacheTag, cur: curSegs, prevOwn, prevSlot: lastOnSlot(slotKey(opts.model)), hint: cacheHint, ram, modelCold: modelColdReason(), checkpointRollback: rollbackSent, historyCount: round === 0 && !stage ? messages.length - taskMsgs.length : 0 },
           calibration
         )
         stats.parts = kontextTeile(messages, toolsTokens, stats.usedTokens)

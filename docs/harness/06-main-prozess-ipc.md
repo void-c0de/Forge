@@ -46,7 +46,7 @@ Zentrale Schaltstelle für alle Agent-Läufe:
 | Datei(en) | Aufgabe |
 |---|---|
 | `settings.ts`, `datadir.ts`, `datadir-ipc.ts`, `datamerge.ts`, `windata.ts`, `windata-ipc.ts` | Zod-validierte `settings.json`, Dual-Boot Windows↔Linux gemeinsamer Datenordner (Zeiger, Sperrdatei, Pfad-Mapping `core/paths/map.ts`, NTFS-Mount/fstab). |
-| `sessions.ts`, `session-extras.ts`, `chat-search.ts`, `fork.ts`, `rewind.ts` | Sitzungs-CRUD, Papierkorb mit 10s-Undo (`TRASH_UNDO_MS`), Volltextsuche, Fork, Export als Markdown, `@datei`-Fuzzy-Suggest, Zurückspulen (Verlauf + Dateien gemeinsam), `editRunMessage`. |
+| `sessions.ts`, `session-extras.ts`, `chat-search.ts`, `fork.ts`, `rewind.ts` | Sitzungs-CRUD, Papierkorb mit 10s-Undo (`TRASH_UNDO_MS`) und 30 Tagen Aufheben (`papierkorb.ts`), Volltextsuche, Fork, Export als Markdown, `@datei`-Fuzzy-Suggest, Zurückspulen (Verlauf + Dateien gemeinsam), `editRunMessage`. |
 | `backups.ts`, `data-backup.ts`, `zip.ts` | Datei-Backups je Lauf (`backups/<runId>/`, Hunk-Diff/Restore) + komplette ZIP-Datensicherung (`datensicherung/`, Export/Import mit Vorschau, ohne Token). |
 | `server.ts`, `models.ts`, `searxng.ts` | `llama-swap`-Prozessverwaltung (Status, Start/Stop, verwaister `llama-server`-Check `killOrphan`), `/v1/models` + `llama-swap.yaml`-Parsing + Kontext-Probe, lokales SearXNG (Port 8888). |
 | `remote.ts`, `remote-wire.ts` | WebSocket-Server für Android-App (Port 7420, Token, nur private IPs, `ALLOWED_CALLS`-Whitelist, `FORWARD_EVENTS`, 16 MB Limit für Bilder). |

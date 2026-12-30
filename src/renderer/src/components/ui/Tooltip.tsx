@@ -15,7 +15,18 @@ export default function TooltipHost(): React.JSX.Element | null {
   useEffect(() => {
     let held: { el: HTMLElement; text: string; /** mit Tab erreicht, nicht mit der Maus */ taste: boolean } | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
+    // Der Text aendert sich, waehrend er offen ist (Wartezeile: Zahlen laufen mit): mitziehen, und unter der Maus nie das Kaestchen des Systems
+    const mit = new MutationObserver(() => {
+      const el = held?.el
+      const text = el?.getAttribute('title')
+      if (!held || !el || !text?.trim()) return
+      if (!held.taste) el.removeAttribute('title')
+      if (text === held.text) return
+      held.text = text
+      setTip((t) => (t?.el === el ? { el, text } : t))
+    })
     const release = (): void => {
+      mit.disconnect()
       if (timer) { clearTimeout(timer); timer = null }
       // Text zurueckgeben - ausser React hat inzwischen einen neuen gesetzt
       if (held && !held.el.hasAttribute('title')) held.el.setAttribute('title', held.text)
@@ -28,7 +39,8 @@ export default function TooltipHost(): React.JSX.Element | null {
       if (!text.trim()) return
       held = { el, text, taste }
       if (!taste) el.removeAttribute('title') // sonst kaeme zusaetzlich das Kaestchen des Systems (bei der Tastatur kommt keins, und Vorleser brauchen den Text)
-      timer = setTimeout(() => { timer = null; if (held?.el === el && el.isConnected && !(el.hasAttribute('aria-haspopup') && el.getAttribute('aria-expanded') === 'true')) setTip({ text, el }) }, TIP_DELAY_MS)
+      mit.observe(el, { attributes: true, attributeFilter: ['title'] })
+      timer = setTimeout(() => { timer = null; if (held?.el === el && el.isConnected && !(el.hasAttribute('aria-haspopup') && el.getAttribute('aria-expanded') === 'true')) setTip({ text: held.text, el }) }, TIP_DELAY_MS)
     }
     // Die Maus ruht und die Seite schiebt etwas darunter (neue Zeile nach dem Senden, Rollen): kein Hilfetext, bis sie sich wirklich bewegt
     let ort: { x: number; y: number } | null = null
@@ -59,7 +71,7 @@ export default function TooltipHost(): React.JSX.Element | null {
     const down = (): void => { tab = false; release() }
     const focus = (e: FocusEvent): void => {
       const el = e.target as HTMLElement | null
-      if (!tab || !el?.matches?.('button[title], a[title], [role="tab"][title]') || !el.matches(':focus-visible')) return
+      if (!tab || !el?.matches?.('button[title], a[title], [role="tab"][title], [data-hilfe][title]') || !el.matches(':focus-visible')) return
       release()
       take(el, true)
     }

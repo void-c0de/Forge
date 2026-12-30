@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import type { CachePrediction, RequestRecord } from '../types'
 import { estimateTokens } from '../context/tokens'
 import type { RamVerdict } from './engine'
+import { nennenswert } from '../analyse'
 
 export type PromptSegKind = 'model' | 'template' | 'system' | 'tools' | 'msg'
 
@@ -402,7 +403,7 @@ export function onlyAppends(slot: SentPrompt | undefined, cur: PromptSeg[]): boo
 }
 
 /** Prognose vor dem Request (Wartezeile). Welle 27: rechnet mit dem echten Slot-Inhalt (fremd/abgebrochen -> ~0 % mit Grund). */
-export function predictCache(input: Omit<CacheJudgeInput, 'timings' | 'firstTokenMs'>, calibration = 1): CachePrediction {
+export function predictCache(input: Omit<CacheJudgeInput, 'timings' | 'firstTokenMs'> & Pick<DescribeInput, 'historyCount'>, calibration = 1): CachePrediction {
   const curTokens = totalTokens(input.cur)
   const base = input.prevOwn ? comparePrompts(input.prevOwn.segs, input.cur) : null
   const ownReuse = base ? base.commonTokens : 0
@@ -446,7 +447,25 @@ export function predictCache(input: Omit<CacheJudgeInput, 'timings' | 'firstToke
     newTokensEst: Math.round(Math.max(0, curTokens - reuse) * calibration)
   }
   if (reason) pred.reason = reason
+  const ganz = schonGelesen(input, 1, 0)
+  if (ganz > 0) {
+    const unklar = !input.prevOwn && !input.prevSlot && !input.modelCold
+    pred.bekannt = { ganz: Math.round(ganz * calibration), ...(unklar ? {} : { doppelt: nennenswert(Math.round(schonGelesen(input, 1, reuse) * calibration), curTokens * calibration) }) }
+  }
   return pred
+}
+
+/** Text im Request, den das Modell in diesem Chat schon einmal gelesen hatte und der hinter dem liegt, was der Zwischenspeicher deckt (Token). */
+function schonGelesen(i: Pick<DescribeInput, 'cur' | 'prevOwn' | 'historyCount'>, scale: number, cached: number): number {
+  const seen = new Set((i.prevOwn?.segs ?? []).map((s) => `${s.kind}|${s.hash}`))
+  let at = 0
+  let n = 0
+  for (const s of i.cur) {
+    const from = at * scale
+    at += s.tokens
+    if (seen.has(`${s.kind}|${s.hash}`) || (!i.prevOwn && (i.historyCount ?? 0) > 1 && s.index < i.historyCount!)) n += Math.max(0, at * scale - Math.max(from, cached))
+  }
+  return n
 }
 
 /** Liegt auf dem Cache-Platz ein FREMDER Prompt (anderer Absender, der unser Praefix nicht teilt)? Ein Kritiker-Aufruf, der den
@@ -578,8 +597,6 @@ export function judgeCache(input: CacheJudgeInput): CacheVerdict | null {
 // ---- Welle 72: je Anfrage ein Eintrag "was wurde neu gelesen und warum" (Lauf-Roentgen, Session.runRecords) ----
 export const REASON_ONLY_NEW = 'Nur neuer Text gelesen (neue Nachrichten und Werkzeug-Ausgaben).'
 export const REASON_NEW_CHAT = 'Neuer Chat: Systemprompt und Werkzeuge werden zum ersten Mal gelesen.'
-/** Darunter gilt "doppelt gelesen" als Rundungsfehler der Token-Schaetzung. */
-const REREAD_NOISE_TOKENS = 200
 
 export interface DescribeInput {
   /** Absender des Hauptverlaufs ('main:<sessionId>') und dieser Anfrage. */
@@ -610,17 +627,7 @@ export function describeRequest(i: DescribeInput): Omit<RequestRecord, 'round'> 
   const total = measured ? i.timings!.cacheTokens! + i.timings!.promptEvalTokens! : est
   const scale = est > 0 && total > 0 ? total / est : 1
   const cached = measured ? i.timings!.cacheTokens! : i.modelCold ? 0 : Math.min(est, slotReuse(i.prevSlot, i.cur) ?? 0)
-  const seen = new Set((i.prevOwn?.segs ?? []).map((s) => `${s.kind}|${s.hash}`))
-  let at = 0
-  let reread = 0
-  i.cur.forEach((s) => {
-    const from = at * scale
-    at += s.tokens
-    const known = seen.has(`${s.kind}|${s.hash}`) || (!i.prevOwn && (i.historyCount ?? 0) > 1 && s.index < i.historyCount!)
-    if (known) reread += Math.max(0, at * scale - Math.max(from, cached))
-  })
-  reread = Math.min(Math.round(reread), total - cached)
-  if (reread < REREAD_NOISE_TOKENS || reread < total * 0.015) reread = 0
+  const reread = nennenswert(Math.min(Math.round(schonGelesen(i, scale, cached)), total - cached), total)
   const base = i.prevOwn ? comparePrompts(i.prevOwn.segs, i.cur) : null
   const out: Omit<RequestRecord, 'round'> = {
     promptTokens: Math.round(total), cachedTokens: Math.round(cached), newTokens: Math.max(0, Math.round(total - cached - reread)), rereadTokens: reread, reason: `${i.aborted ? 'Anfrage abgebrochen. ' : ''}${requestReason(i, base, reread, cached)}`

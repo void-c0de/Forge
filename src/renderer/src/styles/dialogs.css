@@ -169,6 +169,18 @@
 .doc-fix p { margin-top: 4px; color: var(--ink2); font-size: var(--fs-13); }
 .doc-act { flex: none; }
 
+/* Gelöschte Chats */
+.dialog.weg-dialog { width: min(680px, 92vw); }
+.weg-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-height: 58px; padding: 8px 0; border-top: 1px solid var(--line); }
+.weg-text { flex: 1 1 15em; min-width: 0; } /* waechst mit der Schrift: eher rutschen die Knoepfe darunter, als dass „gelöscht vor …“ abgeschnitten wird */
+.weg-titel, .weg-wann { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weg-titel { font-weight: 500; }
+.weg-wann, .weg-rest { color: var(--ink3); font-size: var(--fs-13); }
+.weg-rest { flex: none; font-variant-numeric: tabular-nums; }
+.weg-tun { display: flex; flex: none; gap: 8px; }
+.weg-weg { color: var(--ink2); }
+.weg-leer { padding: 14px 0; border-top: 1px solid var(--line); color: var(--ink2); }
+
 /* Projekt loeschen, FORGE.md, Windows-Daten */
 .pd-dialog .dialog-body p { margin-bottom: 14px; }
 .pd-path { word-break: break-all; }

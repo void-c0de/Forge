@@ -29,6 +29,14 @@ export function merkeEntwurf(id: string, teil: Entwurf): void {
   if (schliesst) schreibe()
   else uhr ??= setTimeout(schreibe, PAUSE_MS)
 }
+/** Chat aus dem Papierkorb zurueck: sein angefangener Text usw. - null, wenn es keinen gibt oder dieses Fenster ihn noch kennt. */
+export async function holeEntwurf(id: string): Promise<Entwurf | null> {
+  if (stand[id]) return null
+  try {
+    const e = (await getApi().drafts?.load())?.[id]
+    return e ? (stand[id] ??= e) : null
+  } catch { return null }
+}
 /** Beim Start: gespeicherte Entwuerfe holen. */
 export async function holeEntwuerfe(): Promise<Entwuerfe> {
   try {

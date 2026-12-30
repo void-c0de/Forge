@@ -28,13 +28,14 @@ function setStats(stats: ContextStats, extra: Record<string, unknown> = {}): voi
   })
 }
 const visibleText = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+const hilfe = (html: string): string => (/ title="([^"]*)"/.exec(html)?.[1] ?? '').replace(/&quot;/g, '"').replace(/&amp;/g, '&') // Hilfetext der Zeile
 
 describe('Texte', () => {
   it('cacheLine: "Cache 98 % · 412 neu (1,2 s)"; ohne Messwerte null', () => {
     expect(cacheLine({ cacheHitPct: 98, promptEvalTokens: 412, promptEvalMs: 1234 })).toBe('Cache 98 % · 412 neu (1,2 s)')
     expect(cacheLine({ cacheHitPct: 3, promptEvalTokens: 41_250, promptEvalMs: 0 })).toBe('Cache 3 % · 41.250 neu')
     expect(cacheLine(base)).toBeNull()
-    expect(pendingLine({ reuseTokensEst: 9800, newTokensEst: 200 })).toBe('Cache ~98 % · ~200 neu')
+    expect(pendingLine({ reuseTokensEst: 9800, newTokensEst: 200 })).toBe('Neu zu lesen: etwa 200, aus dem Cache: 9,8 Tsd.')
     expect(avgHitPct([round(1, 90, 100), round(2, 0, 1000)])).toBe(45)
     expect(avgHitPct([])).toBeNull()
   })
@@ -66,27 +67,31 @@ describe('Kontext-Dialog', () => {
 })
 
 describe('Wartezeile "Liest den Verlauf ein"', () => {
-  it('Prognose ohne Grund: "Cache ~98 % · ~200 neu", nicht gelb', () => {
-    const html = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={42_000} stats={{ ...base, pendingCache: { reuseTokensEst: 9800, newTokensEst: 200 } }} />)
-    expect(visibleText(html)).toContain('Liest den Verlauf ein (42 Tsd. Token)')
-    expect(visibleText(html)).toContain('Cache ~98 % · ~200 neu')
+  it('nur Neues: kurze Zeile ohne Signalfarbe, die Zahlen stehen im Hilfetext', () => {
+    const html = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={42_000} stats={{ ...base, pendingCache: { reuseTokensEst: 9800, newTokensEst: 200, bekannt: { ganz: 9800, doppelt: 0 } } }} />)
+    expect(visibleText(html)).toBe('Liest den Verlauf ein 0:00')
+    expect(hilfe(html)).toContain('Verlauf: 42 Tsd. Token')
+    expect(hilfe(html)).toContain('Neu zu lesen: etwa 200, aus dem Cache: 9,8 Tsd.')
     expect(html).not.toContain('cache-miss')
   })
 
-  it('Prognose mit Grund: gelb, Grund sichtbar, Tipp im Tooltip', () => {
+  it('noch einmal gelesen: Signalfarbe und „noch einmal“ in der Zeile, Grund und Tipp im Hilfetext', () => {
     const html = renderToStaticMarkup(
-      <WaitingLine since={Date.now()} tokens={42_000} stats={{ ...base, pendingCache: { reuseTokensEst: 0, newTokensEst: 40_000, reason: 'Kompression: Verlauf vorne gekürzt (gewollt, schafft Platz)' }, cacheTip: '--cache-ram 16384 setzen' }} />
+      <WaitingLine since={Date.now()} tokens={42_000} stats={{ ...base, pendingCache: { reuseTokensEst: 0, newTokensEst: 40_000, reason: 'Kompression: Verlauf vorne gekürzt (gewollt, schafft Platz)', bekannt: { ganz: 38_000, doppelt: 38_000 } }, cacheTip: '--cache-ram 16384 setzen' }} />
     )
     expect(html).toContain('msg assistant working cache-miss')
-    expect(visibleText(html)).toContain('Forge hat den Verlauf gekürzt, um Platz zu sparen.')
-    expect(html).toContain('Tipp: --cache-ram 16384 setzen')
+    expect(visibleText(html)).toBe('Liest den Verlauf noch einmal ein 0:00')
+    expect(hilfe(html)).toContain('Forge hat den Verlauf gekürzt, um Platz zu sparen.')
+    expect(hilfe(html)).toContain('Davon schon einmal gelesen: etwa 38 Tsd.')
+    expect(hilfe(html)).toContain('Tipp: --cache-ram 16384 setzen')
   })
 
-  it('ohne Prognose: letzte gemessene Runde; ohne Messwerte nur die Wartezeit', () => {
+  it('ohne Prognose: letzte gemessene Runde im Hilfetext; ohne Messwerte nur die Wartezeit', () => {
     const a = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={0} stats={{ ...base, cacheHitPct: 98, promptEvalTokens: 412, promptEvalMs: 1200 }} />)
-    expect(visibleText(a)).toContain('letzte Runde: Cache 98 % · 412 neu (1,2 s)')
+    expect(visibleText(a)).toBe('Liest den Verlauf ein 0:00')
+    expect(hilfe(a)).toContain('Letzte Runde: Cache 98 % · 412 neu (1,2 s)')
     const b = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={0} stats={base} />)
-    expect(visibleText(b)).not.toContain('Cache')
+    expect(b).not.toContain('Cache')
     expect(visibleText(renderToStaticMarkup(<WaitingLine since={null} tokens={0} stats={base} />))).toBe('Arbeitet …')
   })
 })

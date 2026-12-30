@@ -1,8 +1,8 @@
 /* Seiten in der Mitte: Einstellungen und Gedaechtnis. Masse aus der Vorlage (docs/design/quelle/stil.css: .set .opt .gm .gk .gn .gf .gg .gr). */
 
-.seite { flex: 1; min-height: 0; height: 100%; overflow-y: auto; container-type: inline-size; }
+.seite { flex: 1; min-height: 0; height: 100%; overflow-y: auto; scrollbar-gutter: stable; container-type: inline-size; } /* Platz fuer den Rollbalken ist immer da: Kommt er dazu, rutscht nichts zur Seite */
 .view-anim:has(> .seite) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.set { width: min(680px, 100%); margin: 0 auto; padding: 10px 20px 60px; }
+.set { width: min(680px, 100%); margin: 0 auto; padding: 10px 20px calc(60px + var(--hinweis, 0px)); } /* --hinweis: SeitenHinweis in ui/Toast.tsx */
 .set-kopf { display: flex; align-items: center; gap: 16px; }
 .set h2 { flex: 1; margin: 6px 0 2px; font-size: var(--fs-22); font-weight: 500; }
 .set h3 { margin: 30px 0 2px; font-size: var(--fs-14); font-weight: 600; }
@@ -10,6 +10,9 @@
 .set .dim, .set .hint { color: var(--ink3); }
 .set-kopf .find { width: 190px; flex: none; }
 .set-kopf .find:not(:focus-within) { outline: 1px solid var(--line); }
+/* Kreuz zurueck zum Chat: sein Zeichen steht genau ueber dem rechten Rand der Seite */
+.seite-zu { margin-right: -8px; }
+.set-kopf .seite-zu { margin-left: -8px; }
 .set-seiten { flex-wrap: wrap; margin: 14px 0 -8px -10px; }
 
 /* Eine Einstellung: Name und Satz links, Bedienelement rechts */
@@ -51,7 +54,7 @@ input[aria-invalid="true"] { border-color: var(--bad) !important; }
 .frage-text { color: var(--ink2); white-space: pre-line; line-height: 1.6; }
 [data-feld] { scroll-margin-top: 16px; }
 .gefunden > .opt { margin: 0 -12px; padding: 12px; border-radius: var(--r2); background: var(--hov); }
-@container (max-width: 520px) { .opt.feld .opt-bed { flex: 1 1 100%; margin-top: 8px; } .set-kopf { flex-wrap: wrap; gap: 0 16px; } .set-kopf .find { width: 100%; margin-left: -8px; } }
+@container (max-width: 520px) { .opt.feld .opt-bed { flex: 1 1 100%; margin-top: 8px; } .set-kopf { flex-wrap: wrap; gap: 0 16px; } .set-kopf .find { order: 1; width: 100%; margin-left: -8px; } }
 
 /* Suche ueber alle Einstellungen */
 .funde { display: flex; flex-direction: column; margin: 22px -12px 0; }
@@ -76,6 +79,8 @@ input[aria-invalid="true"] { border-color: var(--bad) !important; }
 /* Gedaechtnis */
 .gm { padding-top: 10px; }
 .gk { display: flex; align-items: center; margin: 0 0 12px -10px; }
+/* schmalster Chat: Reiter enger, damit Punkte und Kreuz daneben passen; bei sehr grosser Schrift brechen sie um, statt uebereinander zu liegen */
+@container (max-width: 360px) { .gk { align-items: flex-start; margin-left: -6px; } .gk .tabs { flex-wrap: wrap; } .gk .tab { padding: 0 6px; } }
 .gn { display: flex; gap: 8px; margin-bottom: 14px; }
 .gn input { flex: 1; height: 40px; padding: 0 14px; border-radius: 10px; font-size: var(--fs-15); }
 .gn .bt { height: 40px; }

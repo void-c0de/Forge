@@ -104,7 +104,7 @@ describe('Nachricht in der Warteschlange', () => {
     expect($('.stg-zeile')!.textContent).toBe(satz)
     await tut(() => applyRunList([lauf('r2', b, 'running'), lauf('r1', a, 'success')]))
     expect(getState().waitSince! - vorhin).toBeGreaterThan(41_000)
-    expect($('.msg.working')!.textContent).toMatch(/^\s*Liest den Verlauf ein · 0:0\d/)
+    expect($('.msg.working')!.textContent).toMatch(/^\s*Liest den Verlauf ein 0:0\d$/)
     expect($('.stg-zeile')!.textContent).toMatch(/^Arbeitet seit [0-2] Sek/)
   })
   it('auch hinter einem Auftrag desselben Chats; ohne Vordermann steht nichts Erfundenes da', () => {

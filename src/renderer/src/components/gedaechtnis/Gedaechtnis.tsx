@@ -3,7 +3,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { LearnedFilesIndex, MemoryPoint } from '../../../../core/types'
 import { getApi } from '../../state/api'
-import { addMemory, errText, learnFiles, learnProgressLine, patchState, refreshMemory, showMemory, toast, useStore } from '../../state/store'
+import { ZURUECK, addMemory, errText, learnFiles, learnProgressLine, leaveViews, patchState, refreshMemory, showMemory, toast, useStore } from '../../state/store'
 import { projectDisplayName } from '../../lib/history'
 import { IconButton } from '../ui/Button'
 import ContextMenu, { type OpenAt } from '../ui/ContextMenu'
@@ -185,6 +185,7 @@ export default function Gedaechtnis(): React.JSX.Element {
           <Tabs label="Gedächtnis" value={reiter} onChange={wechsel} items={REITER} />
           <span className="spacer" />
           <IconButton icon="dots" label="Mehr" btnRef={mehrRef} aria-haspopup="menu" aria-expanded={mehr} onClick={() => setMehr((o) => !o)} />
+          <IconButton icon="x" className="seite-zu" label={ZURUECK} onClick={leaveViews} />
         </div>
         <div role="tabpanel" aria-label={REITER.find((r) => r.id === reiter)!.label}>{reiter === 'gemerkt' ? <Gemerkt /> : reiter === 'regeln' ? <Regeln /> : <Quellen />}</div>
       </div>

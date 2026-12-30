@@ -1,5 +1,7 @@
 // KV-Cache-Anzeige (Kontext-Ring, Kontext-Dialog, Wartezeile "Verarbeitet Kontext"): einheitliche Texte.
 import type { CachePrediction, CacheRound, ContextStats } from '../../../core/types'
+import { grundInWorten, nennenswert } from '../../../core/analyse'
+import { tausend } from './tausend'
 
 const num = (n: number): string => Math.round(n).toLocaleString('de-DE')
 const sec = (ms: number): string => `${(ms / 1000).toFixed(1).replace('.', ',')} s`
@@ -10,12 +12,32 @@ export function cacheLine(st: Pick<ContextStats, 'cacheHitPct' | 'promptEvalToke
   return `Cache ${st.cacheHitPct} % · ${num(st.promptEvalTokens)} neu${st.promptEvalMs ? ` (${sec(st.promptEvalMs)})` : ''}`
 }
 
-/** Prognose vor dem Request: "Cache ~98 % · ~412 neu". */
-export function pendingLine(p: CachePrediction | null | undefined): string | null {
-  if (!p) return null
-  const all = p.reuseTokensEst + p.newTokensEst
-  const pct = all > 0 ? Math.round((p.reuseTokensEst / all) * 100) : 0
-  return `Cache ~${pct} % · ~${num(p.newTokensEst)} neu`
+/** Was der Server beim Einlesen meldet; fehlt es noch, gilt die Prognose. */
+type Einlesen = { phase: string; total?: number; cache?: number } | null | undefined
+const gemeldet = (e: Einlesen): { total: number; cache: number } | null => (e?.phase === 'prompt' && e.total && e.cache !== undefined ? { total: e.total, cache: e.cache } : null)
+
+/** Welle 83: so viele Token liest das Modell gerade noch einmal, obwohl es sie in diesem Chat schon gelesen hatte; 0 = nichts Nennenswertes. */
+export function nochEinmal(p: CachePrediction | null | undefined, e?: Einlesen): number {
+  if (!p?.bekannt) return 0
+  const g = gemeldet(e)
+  if (!g) return p.bekannt.doppelt ?? 0
+  const geschaetzt = p.reuseTokensEst + p.newTokensEst // die Schaetzung an die gezaehlten Token angleichen
+  return nennenswert(Math.round(p.bekannt.ganz * (geschaetzt > 0 ? g.total / geschaetzt : 1) - g.cache), g.total)
+}
+
+/** Prognose bzw. gemeldete Zahlen fuer den Hilfetext der Wartezeile: "Neu zu lesen: etwa 412, aus dem Cache: 9,8 Tsd." */
+export function pendingLine(p: CachePrediction | null | undefined, e?: Einlesen): string | null {
+  const g = gemeldet(e)
+  if (!p && !g) return null
+  const doppelt = nochEinmal(p, e)
+  return `Neu zu lesen: ${g ? tausend(Math.max(0, g.total - g.cache)) : `etwa ${tausend(p!.newTokensEst)}`}, aus dem Cache: ${tausend(g ? g.cache : p!.reuseTokensEst)}${doppelt ? `\nDavon schon einmal gelesen: etwa ${tausend(doppelt)}` : ''}`
+}
+
+/** Warum (noch einmal) gelesen wird, in Worten; null = es ist nur Neues dazugekommen. */
+export function warumGelesen(p: CachePrediction | null | undefined, e?: Einlesen): string | null {
+  if (p?.reason) return grundInWorten(p.reason)
+  if (!nochEinmal(p, e)) return null
+  return grundInWorten(p!.bekannt!.doppelt === undefined ? 'Erster Aufruf dieses Chats seit dem Start' : 'Der Server hat seinen Zwischenspeicher verworfen')
 }
 
 /** Durchschnittliche Cache-Quote der Liste (gewichtet nach Tokens), null = leer. */

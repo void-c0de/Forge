@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChatMessage } from '../../../preload/api'
 import { HARNESS_VERIFY_ID, type ContextStats, type MemoryRef, type StepExtra } from '../../../core/types'
-import { grundInWorten } from '../../../core/analyse'
-import { cacheLine, pendingLine } from '../lib/cache'
+import { cacheLine, nochEinmal, pendingLine, warumGelesen } from '../lib/cache'
 import { tausend } from '../lib/tausend'
-import { marksSummary, ownClock, waitText, type WaitMark } from '../lib/waitphases'
+import { liestEin, marksSummary, ownClock, waitKurz, waitText, type WaitMark } from '../lib/waitphases'
 import { haeltAuf, wartetAuf } from '../lib/warteschlange'
 import { offenerSchritt } from '../lib/offener-schritt'
 import { isHarnessMessage, isLocalNotice, splitUserContent, wieAngezeigt, LOCAL_NOTICE_TAG } from '../../../core/prompts/harness-display'
@@ -221,36 +220,33 @@ export function progressText(p: WaitProgress | null | undefined): string | null 
   return waitText(p)
 }
 
-/** Wartezeile statt "Arbeitet …": sagt, worauf gewartet wird (GPU-Slot, Vorbereitung, Modell, Server, Kontextverarbeitung vor dem
- *  ersten Token) und wie lange schon; darunter, wie lange jede Phase gedauert hat (Welle 30). */
-export function WaitingLine({ since, tokens, stats, progress, marks, runId }: { since: number | null; tokens: number; stats?: ContextStats | null; progress?: WaitProgress | null; marks?: WaitMark[]; runId?: string | null }): React.JSX.Element {
-  const now = useSekunden() * 1000 + 999 // Sekunden laufen im gemeinsamen Takt mit (lib/takt.ts)
+/** Wartezeile statt "Arbeitet …": was Forge gerade macht, Prozent und Zeit. Alle Zahlen, der Grund und die Vorstufen stehen im Hilfetext (Maus
+ *  oder Tab). Liest das Modell etwas noch einmal, das es schon kannte, steht das in der Signalfarbe da (Welle 83). */
+export function WaitingLine({ since, tokens, stats, progress, marks }: { since: number | null; tokens: number; stats?: ContextStats | null; progress?: WaitProgress | null; marks?: WaitMark[]; runId?: string | null }): React.JSX.Element {
+  useSekunden() // laufen im gemeinsamen Takt mit (lib/takt.ts)
+  const now = Date.now() // dieselbe Sekunde wie „Arbeitet seit …“ darunter
   const clockFrom = ownClock(progress) ? progress!.at : since
   const sec = clockFrom ? Math.max(0, Math.floor((now - clockFrom) / 1000)) : 0
-  const mmss = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
-  const ctx = tokens > 0 ? ` (${tausend(tokens)} Token)` : ''
-  const waitingElsewhere = progress?.phase === 'gpu_wait' || progress?.phase === 'model_loading' || progress?.phase === 'server_busy' || progress?.phase === 'slot_check'
-  const slow = sec >= 90 && progress?.phase !== 'prompt' && !waitingElsewhere // mit Fortschritt bzw. bekannter Phase sieht man, worauf gewartet wird
-  const ptext = progressText(progress)
-  const text = ptext
-    ? `${ptext}${clockFrom ? ` · ${mmss}` : ''}`
-    : since
-      ? `Liest den Verlauf ein${ctx} · ${mmss}`
-      : 'Arbeitet …'
-  // KV-Cache: vor dem Request die Prognose (wie viel neu eingelesen werden muss, ggf. warum), sonst die letzte gemessene Runde
+  const p = progress?.phase
+  const woanders = p === 'gpu_wait' || p === 'model_loading' || p === 'server_busy' || p === 'slot_check'
+  const liest = !!since && (!progress || (p === 'prompt' && (progress.processed ?? 0) < (progress.total ?? Infinity)))
   const pending = since ? stats?.pendingCache : undefined
-  const reason = pending?.reason
-  const cache = since && !waitingElsewhere ? (pending ? pendingLine(pending) : stats ? (cacheLine(stats) ? `letzte Runde: ${cacheLine(stats)}` : null) : null) : null
-  const hint = since
-    ? `Bevor das Modell antwortet, liest es alles Neue. Muss es etwas noch einmal lesen, dauert es länger.${stats?.cacheTip ? ' Tipp: ' + stats.cacheTip : ''}`
-    : undefined
-  const summary = marks?.length ? marksSummary(marks) : ''
+  const nochmal = liest && nochEinmal(pending, progress) > 0
+  const text = waitKurz(progress, nochmal) ?? (since ? liestEin(nochmal) : 'Arbeitet …')
+  const genau = p === 'prompt' && progress?.total ? `${tausend(Math.min(progress.processed ?? 0, progress.total))} von ${tausend(progress.total)} Token gelesen` : waitText(progress) ?? (since && tokens > 0 ? `Verlauf: ${tausend(tokens)} Token` : null)
+  // Zwischenspeicher: vor dem Request die Prognose, sobald der Server meldet, seine Zahlen, sonst die letzte gemessene Runde
+  const cache = !since || woanders ? null : pendingLine(pending, progress) ?? (cacheLine(stats) ? `Letzte Runde: ${cacheLine(stats)}` : null)
+  const vorstufen = marks?.length ? marksSummary(marks) : ''
+  const tip = [
+    [genau !== text ? genau : null, cache].filter(Boolean).join('\n'),
+    woanders ? null : warumGelesen(pending, progress),
+    sec >= 90 && p !== 'prompt' && !woanders ? 'Dauert länger: Das Modell lädt oder liest den ganzen Verlauf noch einmal. Ein neuer Chat ist schneller.' : null, // mit Fortschritt bzw. bekannter Phase sieht man, worauf gewartet wird
+    since && stats?.cacheTip ? `Tipp: ${stats.cacheTip}` : null,
+    vorstufen ? `Davor: ${vorstufen}` : null
+  ].filter(Boolean).join('\n\n') || (since ? 'Bevor das Modell antwortet, liest es alles Neue. Muss es etwas noch einmal lesen, dauert es länger.' : '')
   return (
-    <div className={`msg assistant working${reason ? ' cache-miss' : ''}`} title={hint}>
-      <span className="spinner" /> <span className="muted">{text}{cache ? ` · ${cache}` : ''}</span>
-      {reason && !waitingElsewhere && <span className="muted wait-cache">{grundInWorten(reason)}</span>}
-      {slow && <span className="muted small"> – dauert länger: Das Modell lädt oder liest den ganzen Verlauf noch einmal. Ein neuer Chat ist schneller.</span>}
-      {summary && <div className="muted small wait-phases" title="Wie lange jede Wartephase gedauert hat">{summary}</div>}
+    <div className={`msg assistant working${nochmal ? ' cache-miss' : ''}`} {...(tip ? { role: 'group', 'aria-label': text, title: tip, tabIndex: 0, 'data-hilfe': '' } : {})}>
+      <span className="spinner" /> <span className="muted wait-text">{text}</span>{' '}{clockFrom ? <span className="wait-uhr">{`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`}</span> : null}
     </div>
   )
 }

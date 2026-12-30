@@ -6,8 +6,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
 import { basename, join, resolve, isAbsolute } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import type { ProjectFolder, Session, SessionSummary, SessionMeta, Mode, ChatMessage, ContextStats, ProjectChatsAction, ProjectDeleteResult, DiffStat, SessionRunRecord, RunTelemetry, MessageDelivery } from '../core/types'
-import { SESSION_REQUEST_RUNS_MAX, SESSION_RUN_RECORDS_MAX } from '../core/types'
+import type { TrashedChat, ProjectFolder, Session, SessionSummary, SessionMeta, Mode, ChatMessage, ContextStats, ProjectChatsAction, ProjectDeleteResult, DiffStat, SessionRunRecord, RunTelemetry, MessageDelivery } from '../core/types'
+import { SESSION_REQUEST_RUNS_MAX, SESSION_RUN_RECORDS_MAX, TRASH_KEEP_MS, TRASH_PURGE_GRACE_MS, TRASH_UNDO_MS } from '../core/types'
 import { dataDir } from './settings'
 import { ProjektListe } from './projekt-liste'
 import { localPath, localPaths, sameLocalPath } from './datadir'
@@ -23,8 +23,9 @@ import { neuZeit, zuletztGeschrieben } from '../core/chat-ordnung'
 import { basisVon, haengeAn, leseChat, schreibeGanz, schreibeRuhig, standVon, unterschied, zeilenGroesse, zeilenPfad, zeilenWeg } from './chat-ablage'
 import { ChatIndex } from './chat-index'
 import { cleanupImages, referencedImageFiles } from './images'
-import { entwuerfeText, vergissEntwuerfe } from './entwuerfe'
+import { entwuerfeText, hatAngefangenes, vergissEntwuerfe } from './entwuerfe'
 import { removeView, VIEWS_DIR } from './compressed-views'
+import { liesZettel, schreibeZettel, verwaisteZettelWeg, zettelWeg, type Zettel } from './papierkorb'
 
 function sessionsDir(): string {
   const d = join(dataDir(), 'sessions')
@@ -539,6 +540,9 @@ function entwurfWeg(ids: readonly string[]): void {
   try { vergissEntwuerfe(dataDir(), ids) } catch { /* faellt beim naechsten Laden weg */ }
 }
 
+/** Welle 83: Ein leerer Chat ohne angefangenen Text ist nur fuer „Rückgängig“ interessant - er stuende sonst wochenlang als „Neuer Chat“ im Papierkorb. */
+export function nichtsDrin(id: string): boolean { return eintragVon(id)?.e.messageCount === 0 && !hatAngefangenes(dataDir(), id) }
+
 /** Welle 74: gibt es diesen Chat (noch)? */
 export function sessionExists(id: string): boolean {
   try { return existsSync(sessionFile(id)) } catch { return false }
@@ -549,12 +553,14 @@ export function cleanupSessionImages(): string[] {
   try {
     // Welle 74: Die Verweise lebender Chats stehen im Merkzettel; gelesen werden nur kaputte Dateien und der Papierkorb
     const { entries, broken } = scan()
+    // Welle 83: dort liegen sie bis zu 30 Tage - ihre Verweise stehen auf dem Zettel, gelesen wird ein geloeschter Chat nur ohne ihn
     const trash = join(sessionsDir(), 'papierkorb')
-    const files = [...broken, ...(existsSync(trash) ? readdirSync(trash).filter((f) => /\.jsonl?$/i.test(f)).map((f) => join(trash, f)) : [])]
+    const vomZettel = new Map(trashedSessionIds().flatMap((id) => { const b = liesZettel(trash, id)?.images; return b ? [[id, b] as const] : [] }))
+    const files = [...broken, ...(existsSync(trash) ? readdirSync(trash).filter((f) => /^[^.]+\.jsonl?$/i.test(f) && !vomZettel.has(f.replace(/\.jsonl?$/i, ''))).map((f) => join(trash, f)) : [])]
     const texts: string[] = [entwuerfeText(dataDir())] // Welle 74: Bilder angefangener Nachrichten
     for (const f of files) try { texts.push(readFileSync(f, 'utf8')) } catch { return [] } // unlesbar: lieber nichts loeschen
     const used = referencedImageFiles(texts)
-    for (const x of entries) for (const b of x.images) used.add(b)
+    for (const b of [...entries.flatMap((x) => [...x.images]), ...[...vomZettel.values()].flat()]) used.add(b)
     return cleanupImages(dataDir(), used)
   } catch {
     return []
@@ -776,6 +782,7 @@ export function patchSession(id: string, change: (s: Session) => void): void {
 /** Projekt nur aus der Liste nehmen (Sitzungen und Ordner bleiben). Welle 18c: jede Schreibweise desselben Orts (Trenner, Schluss-
  *  Trenner, Pfad-Zuordnung; Windows ohne Gross/Klein, Linux exakt). */
 export function forgetProject(cwd: string): string[] {
+  projektImPapierkorb(cwd, null)
   return projektListe.aendere((l) => localPaths(l).filter((p) => !sameLocalPath(p, cwd)))
 }
 
@@ -802,8 +809,9 @@ export function adoptFolder(dir: string): string {
  * Feste Regel: gelerntes Wissen (memory/, Lernpunkte, Wissensquellen, learned-files.json, FORGE.md) haengt nie an Projekt oder
  * Chat - hier wird nichts davon angefasst. Der Projektordner auf der Festplatte bleibt unberuehrt.
  * isBusy: laeuft oder wartet in einem der Chats ein Auftrag, aendert sich nichts (Fehler mit Hinweis).
+ * aufheben (Welle 83): 'delete' legt die Chats in den Papierkorb statt sie sofort endgueltig zu loeschen.
  */
-export function deleteProject(cwd: string, chats: ProjectChatsAction, opts: { isBusy?: (sessionId: string) => boolean } = {}): ProjectDeleteResult {
+export function deleteProject(cwd: string, chats: ProjectChatsAction, opts: { isBusy?: (sessionId: string) => boolean; aufheben?: boolean } = {}): ProjectDeleteResult {
   if (!cwd.trim()) throw new Error('Kein Projektordner angegeben.')
   // Wunsch QoL: alle Chats, die die Liste unter diesem Projekt zeigt (auch Unterordner und „In Projekt verschieben“)
   const known = listProjects()
@@ -819,25 +827,26 @@ export function deleteProject(cwd: string, chats: ProjectChatsAction, opts: { is
   let moved = 0
   for (const sum of mine) {
     if (chats === 'delete') {
-      deleteSession(sum.id)
+      if (opts.aufheben) trashSession(sum.id, { kurz: nichtsDrin(sum.id) })
+      else deleteSession(sum.id)
       deleted++
       continue
     }
-    const s = getSession(sum.id)
-    if (!s.noFolder && !sameLocalPath(s.cwd, cwd)) {
-      // Wunsch QoL: Chat aus einem Unterordner bzw. hierher verschoben - Arbeitsordner bleibt, der Chat steht lose unter „Chats“
-      s.project = ''
-      writeNow(s)
-      moved++
-      continue
-    }
+    ohneProjekt(getSession(sum.id), cwd)
+    moved++
+  }
+  return { projects: forgetProject(cwd), deleted, moved, ...(opts.aufheben && deleted ? { kept: true } : {}) }
+}
+
+/** Chat des Projekts cwd nach „Ohne Projekt“ stellen und sichern. */
+function ohneProjekt(s: Session, cwd: string): void {
+  if (!s.noFolder && !sameLocalPath(s.cwd, cwd)) s.project = '' // Wunsch QoL: Chat aus einem Unterordner bzw. hierher verschoben - Arbeitsordner bleibt
+  else {
     delete s.project
     s.noFolder = true
     s.cwd = workspaceDir(new Date(Number.isFinite(s.createdAt) && s.createdAt > 0 ? s.createdAt : Date.now()))
-    writeNow(s)
-    moved++
   }
-  return { projects: forgetProject(cwd), deleted, moved }
+  writeNow(s)
 }
 
 // ---- Welle 18 (Paket B): Archiv, Loeschen mit "Rueckgaengig" (Papierkorb), Lauf-Bilanz je Chat ----
@@ -875,45 +884,148 @@ function trashDir(): string {
   return d
 }
 
-/** Datei verschieben; wo umbenennen scheitert (z. B. NTFS unter Linux), kopieren und das Original loeschen. */
+/** Datei verschieben; wo umbenennen scheitert (z. B. NTFS unter Linux), kopieren und das Original loeschen. Ganz oder gar nicht: Geht dabei etwas
+ *  schief (Platte voll, Datei gesperrt), bleibt das Original die einzige Fassung. */
 function moveFile(from: string, to: string): void {
   try {
     renameSync(from, to)
   } catch {
-    copyFileSync(from, to)
-    unlinkSync(from)
+    const tmp = to + '.tmp'
+    try {
+      copyFileSync(from, tmp)
+      renameSync(tmp, to)
+    } catch (e) {
+      try { unlinkSync(tmp) } catch { /* nie angelegt */ }
+      throw e
+    }
+    try { unlinkSync(from) } catch (e) {
+      try { unlinkSync(to) } catch { /* zwei gleiche Fassungen: die lebende gewinnt */ }
+      throw e
+    }
   }
 }
 
 /** Chat samt angehaengter Zeilen verschieben. */
 function moveChat(from: string, to: string): void {
   // Zuerst zusammenfassen: dann wandert EINE Datei, und ein Absturz dazwischen trennt nichts
+  let zeilen = false
   if (existsSync(zeilenPfad(from))) {
-    try { schreibeGanz(from, leseChat(from).s) } catch { moveFile(zeilenPfad(from), zeilenPfad(to)) }
+    try { schreibeGanz(from, leseChat(from).s) } catch { moveFile(zeilenPfad(from), zeilenPfad(to)); zeilen = true }
   }
-  moveFile(from, to)
+  try { moveFile(from, to) } catch (e) {
+    if (zeilen) try { moveFile(zeilenPfad(to), zeilenPfad(from)) } catch { /* bleiben dort liegen (verwaisteZeilen) */ }
+    throw e
+  }
 }
 
-/** Sitzung in den Papierkorb legen (verschwindet aus allen Listen; endgueltig loescht purgeTrash). */
-export function trashSession(id: string): void {
+/** Listeneintrag und Bilder eines Chats, aus dem Speicher oder vom Merkzettel; gelesen wird er nur, wenn beides nichts weiss. */
+function eintragVon(id: string): { e: SessionSummary; images: string[] } | null {
+  const path = sessionFile(id)
+  const c = cached.get(path)
+  if (c) return { e: zusammenfassung(c.s), images: [...c.images] }
+  try {
+    const st = statSync(path)
+    const hit = chatIndex().hole(basename(path), st.size, st.mtimeMs, zeilenGroesse(path))
+    if (hit) return { e: hit.e, images: [...(hit.b ?? [])] }
+    return ausDatei(path)
+  } catch { return null }
+}
+function ausDatei(path: string): { e: SessionSummary; images: string[] } {
+  const r = leseChat(path)
+  return { e: zusammenfassung(r.s), images: [...referencedImageFiles([r.text])] }
+}
+const zettelFuer = (x: { e: SessionSummary; images: string[] } | null, at: number, kurz = false): Zettel => ({
+  at, bis: at + (kurz ? TRASH_UNDO_MS + TRASH_PURGE_GRACE_MS : TRASH_KEEP_MS), ...(kurz ? { kurz } : {}), title: x?.e.title ?? '', cwd: x?.e.cwd ?? '',
+  ...(x?.e.noFolder ? { noFolder: true } : {}), ...(x?.e.project !== undefined ? { project: x.e.project } : {}), ...(x ? { images: x.images } : {})
+})
+
+/** Sitzung in den Papierkorb legen: verschwindet aus allen Listen, bleibt TRASH_KEEP_MS lang zurueckholbar (kurz: nur bis zum Beenden, fuer
+ *  „Rückgängig“). Endgueltig loescht purgeTrash. */
+export function trashSession(id: string, o: { kurz?: boolean; now?: number } = {}): void {
   const src = sessionFile(id)
   flushSession(id)
+  const x = eintragVon(id)
   dropCached(src)
   if (!existsSync(src)) throw new Error('Chat nicht gefunden: ' + id)
-  moveChat(src, join(trashDir(), id + '.json'))
+  const korb = trashDir(), dst = join(korb, id + '.json')
+  // Erst der Zettel, dann der Chat. Laesst er sich nicht schreiben (Platte voll), geht das Loeschen trotzdem; die Frist beginnt dann beim Aufraeumen.
+  try { schreibeZettel(korb, id, zettelFuer(x, o.now ?? Date.now(), o.kurz)) } catch { zettelWeg(korb, id) }
+  zeilenWeg(dst) // Rest einer aelteren Fassung desselben Chats
+  try { moveChat(src, dst) } catch (e) { zettelWeg(korb, id); throw e }
   meldeWeg(id, 'papierkorb')
 }
 
-/** "Rueckgaengig": Sitzung aus dem Papierkorb zurueckholen. Wirft, wenn sie schon endgueltig geloescht ist. */
+/** "Rueckgaengig" und „Zurückholen“: Sitzung aus dem Papierkorb zurueck in die Liste, samt Bildern, Titel, angefangenem Text und Projekt. Gibt es das
+ *  Projekt nicht mehr, steht sie unter „Ohne Projekt“. Wirft, wenn sie schon endgueltig geloescht ist - dann hat sich nichts geaendert. */
 export function restoreSession(id: string): SessionSummary {
-  const src = join(trashDir(), safeId(id) + '.json')
-  if (!existsSync(src)) throw new Error('Der Chat ist schon endgültig gelöscht – Rückgängig geht nicht mehr.')
+  const korb = trashDir(), src = join(korb, safeId(id) + '.json')
+  if (!existsSync(src) && sessionExists(id)) return zusammenfassung(getSession(id)) // ein anderes Geraet war schneller
+  if (!existsSync(src)) throw new Error('Der Chat ist schon endgültig gelöscht. Zurückholen geht nicht mehr.')
+  const zettel = liesZettel(korb, id)
   const dst = join(sessionsDir(), id + '.json')
-  if (existsSync(dst)) removeChatFiles(src) // nie erwartet: die lebende Fassung gewinnt
+  if (existsSync(dst)) { leseChat(dst); removeChatFiles(src) } // nie erwartet: die lebende Fassung gewinnt - aber nur, wenn sie sich lesen laesst
   else moveChat(src, dst)
+  zettelWeg(korb, id)
   const s = getSession(id)
+  if (zettel?.umgezogen || zettel?.projektWeg) {
+    const ort = zettel.umgezogen ? { ...s, project: zettel.umgezogen } : s
+    const at = chatPlace(ort, listProjects())
+    try {
+      if (at.kind === 'project' && !projektDa(at.cwd, id)) ohneProjekt(ort, zettel.projektWeg ?? at.cwd)
+      else if (ort !== s) writeNow(ort)
+    } catch { /* der Chat ist wieder da, nur die Zuordnung liess sich nicht sichern */ }
+  }
   meldeWeg(id, 'zurueck')
-  return zusammenfassung(s)
+  return zusammenfassung(getSession(id))
+}
+/** Steht dieses Projekt (noch) in der Leiste? Dort zaehlen die Projektliste und die Orte der Chats. */
+function projektDa(cwd: string, ausser?: string): boolean {
+  return listProjects().some((p) => sameLocalPath(p, cwd)) || chatsMitProjekt(cwd).some((s) => s.id !== ausser)
+}
+/** Ort eines geloeschten Chats, so wie die Leiste ihn zeigen wuerde ('' = „Ohne Projekt“). */
+function ortImKorb(z: Zettel, known: readonly string[]): string {
+  const project = z.umgezogen ?? z.project
+  const at = chatPlace({ cwd: localCwd(z), ...(z.noFolder ? { noFolder: true } : {}), ...(project !== undefined ? { project } : {}) }, known)
+  return at.kind === 'project' ? at.cwd : ''
+}
+/** Projekt geloescht (neu = null) oder mit neuem Hauptordner: auch die geloeschten Chats dieses Projekts wissen, wohin sie zurueckkommen. Wirft nie. */
+export function projektImPapierkorb(cwd: string, neu: string | null): void {
+  try {
+    const known = listProjects(), korb = join(sessionsDir(), 'papierkorb')
+    for (const id of trashedSessionIds()) {
+      const z = liesZettel(korb, id)
+      if (z && sameLocalPath(ortImKorb(z, known), cwd)) try { schreibeZettel(korb, id, { ...z, ...(neu ? { umgezogen: neu } : { projektWeg: cwd }) }) } catch { /* dann kommt er in das alte Projekt zurueck */ }
+    }
+  } catch { /* noch kein Papierkorb */ }
+}
+/** Zettel eines geloeschten Chats. Ohne Zettel (aeltere Forge-Version, Platte war voll) beginnt die Frist jetzt - nie loeschen, was niemand datiert hat. */
+function zettelVon(korb: string, id: string, now: number): Zettel {
+  const da = liesZettel(korb, id)
+  if (da) return da
+  let x: ReturnType<typeof eintragVon> = null
+  try { x = ausDatei(join(korb, id + '.json')) } catch { /* nicht lesbar: dann ohne Titel */ }
+  const z = zettelFuer(x, now)
+  try { schreibeZettel(korb, id, z) } catch { /* naechstes Mal */ }
+  return z
+}
+/** Welle 83: Was sich noch zurueckholen laesst, zuletzt Geloeschtes zuerst. */
+export function trashedChats(now = Date.now()): TrashedChat[] {
+  const ids = trashedSessionIds().filter((id) => !sessionExists(id))
+  if (!ids.length) return []
+  const korb = trashDir(), known = listProjects()
+  const da = new Map<string, boolean>()
+  const gibtEs = (p: string): boolean => { if (!da.has(p)) da.set(p, projektDa(p)); return da.get(p)! }
+  return ids.map((id) => ({ id, z: zettelVon(korb, id, now) })).filter(({ z }) => !z.kurz && z.bis > now).map(({ id, z }) => {
+    const ort = ortImKorb(z, known)
+    return { id, title: z.title, project: ort && z.projektWeg && !gibtEs(ort) ? '' : ort, deletedAt: z.at, purgeAt: z.bis }
+  }).sort((a, b) => b.deletedAt - a.deletedAt)
+}
+/** Beim Start, beim Beenden und zwischendurch: endgueltig weg, was seine Frist hinter sich hat. kurze = auch die nur fuer „Rückgängig“ aufgehobenen. */
+export function raeumePapierkorb(o: { kurze?: boolean; now?: number } = {}): string[] {
+  const now = o.now ?? Date.now(), korb = join(sessionsDir(), 'papierkorb'), ids = trashedSessionIds()
+  verwaisteZettelWeg(korb, new Set(ids))
+  const faellig = ids.filter((id) => { const z = zettelVon(korb, id, now); return z.bis <= now || (o.kurze && z.kurz) })
+  return faellig.length ? purgeTrash(faellig) : []
 }
 
 /** IDs der Sitzungen im Papierkorb. */
@@ -927,16 +1039,18 @@ export function trashedSessionIds(): string[] {
 export function purgeTrash(ids?: readonly string[]): string[] {
   const out: string[] = []
   for (const id of ids ?? trashedSessionIds()) {
-    const p = join(sessionsDir(), 'papierkorb', safeId(id) + '.json')
+    const korb = join(sessionsDir(), 'papierkorb'), p = join(korb, safeId(id) + '.json')
     try {
-      if (removeChatFiles(p)) { out.push(id); meldeWeg(id, 'weg') }
-      removeView(join(dataDir(), VIEWS_DIR), id) // Welle 39: komprimierter Stand gehoert zum Chat
+      const lebt = sessionExists(id) // aus einer Sicherung zurueckgekommen: nur die geloeschte Fassung faellt weg, nichts vom lebenden Chat
+      if (removeChatFiles(p)) { out.push(id); if (!lebt) meldeWeg(id, 'weg') }
+      zettelWeg(korb, id)
+      if (!lebt) removeView(join(dataDir(), VIEWS_DIR), id) // Welle 39: komprimierter Stand gehoert zum Chat
     } catch {
       /* beim naechsten Start erneut versuchen */
     }
   }
   if (!out.length) return out
-  entwurfWeg(out)
+  entwurfWeg(out.filter((id) => !sessionExists(id)))
   cleanupSessionImages() // Welle 31: Bilder der endgueltig geloeschten Chats
   return out
 }

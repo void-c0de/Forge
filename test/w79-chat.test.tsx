@@ -18,7 +18,7 @@ import { leereNachzueglerFuerTests, nichtZugestellteVon } from '../src/core/nach
 import type { RunEvent, RunSummary } from '../src/core/types'
 import { anhaengeVon, leereAnhaengeFuerTests } from '../src/renderer/src/state/anhaenge'
 import { leereZitateFuerTests } from '../src/renderer/src/state/zitate'
-import { applyRunList, dismissToast, enqueue, getState, openSession, send, sendNow, setStateForTests, steerCancelQueued, toast } from '../src/renderer/src/state/store'
+import { applyRunList, dismissToast, enqueue, getState, openSession, send, setStateForTests, steerCancelQueued, toast } from '../src/renderer/src/state/store'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let root: Root
@@ -116,16 +116,7 @@ describe('„Stoppen“ hält an', () => {
     expect(gestartet[1]).toMatchObject({ sessionId: A, userInput: 'Danach das' })
     expect($('.queue')).toBeNull()
   })
-  it('„Jetzt senden“ an der Zeile stoppt und sendet genau diese, die andere wartet weiter', async () => {
-    await tut(() => send('Erster Auftrag'))
-    await tut(() => { enqueue(A, 'Eins'); enqueue(A, 'Zwei') })
-    vi.spyOn(getApi().runs, 'abort').mockImplementation(async (id) => { await Promise.resolve(); laeufe = laeufe.map((r) => (r.runId === id ? { ...r, status: 'aborted' } : r)); for (const f of h.hoerer) f(fertig(id, 'aborted')) })
-    await tut(() => sendNow(A, getState().queued[A]![1]!.id), 20)
-    expect(gestartet.map((g) => g.userInput)).toEqual(['Erster Auftrag', 'Zwei'])
-    expect(getState().queued[A]!.map((q) => q.text)).toEqual(['Eins'])
-    await ende('r2', 'aborted') // ein weiteres „Stoppen“ hält wieder an
-    expect(gestartet).toHaveLength(2)
-  })
+  // Welle 83: „Jetzt senden“ an der Zeile stoppt nie mehr, siehe test/w83-jetzt-senden.test.tsx
 })
 
 describe('Wartende Nachricht bearbeiten und zurückziehen', () => {

@@ -224,8 +224,10 @@ export const IPC = {
   TEMPLATES_LIST: 'templates:list', // invoke() -> PromptTemplate[] (<Datenordner>/templates.json)
   TEMPLATES_SAVE: 'templates:save', // invoke({ templates: PromptTemplate[] }) -> PromptTemplate[] (ganze Liste, geprueft, atomar)
   // ---- Welle 18 (Paket B): Loeschen mit "Rueckgaengig", Zoom - NICHT ueber Fernzugriff freigegeben ----
-  SESSION_TRASH: 'session:trash', // invoke(id) -> { id, purgeAt } (verschwindet sofort aus allen Listen, endgueltig geloescht nach TRASH_UNDO_MS + Puffer)
-  SESSION_RESTORE: 'session:restore', // invoke(id) -> SessionSummary ("Rueckgaengig", solange noch nicht endgueltig geloescht)
+  SESSION_TRASH: 'session:trash', // invoke(id) -> { id, purgeAt } (verschwindet sofort aus allen Listen; endgueltig geloescht nach TRASH_KEEP_MS, ohne ui.keepDeletedChats nach TRASH_UNDO_MS + Puffer)
+  SESSION_RESTORE: 'session:restore', // invoke(id) -> SessionSummary ("Rueckgaengig" und „Zurückholen“, solange noch nicht endgueltig geloescht)
+  SESSION_TRASH_LIST: 'session:trash-list', // Welle 83: invoke() -> TrashedChat[] (neueste zuerst; nur am PC)
+  SESSION_PURGE: 'session:purge', // Welle 83: invoke(ids: string[]) -> string[] (endgueltig geloescht; nur am PC)
   WINDOW_SET_ZOOM: 'window:setZoom', // invoke(factor) -> number (webContents.setZoomFactor, gespeichert als ui.zoom; Strg +/−/0 macht der Main selbst)
   // ---- Welle 18 C: Forge-Doktor, verwaister Modellserver, Fortsetzen nach Absturz, Datensicherung - NICHT ueber Fernzugriff ----
   DOCTOR_RUN: 'doctor:run', // invoke() -> DoctorReport (Ampel je Punkt mit "Was tun?")

@@ -8,10 +8,12 @@
 .msg.user .bubble { width: fit-content; max-width: 85%; padding: 9px 14px; border-radius: 12px; background: var(--hov); font-size: var(--fs-14); line-height: 1.55; }
 .msg.harness .bubble, .harness-inline { color: var(--ink3); font-size: var(--fs-13); border-left: 1px solid var(--line2); padding: 2px 0 2px 14px; white-space: pre-wrap; }
 .harness-inline { margin-top: 8px; }
-.msg.working { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 30px; font-size: var(--fs-14); }
+.msg.working { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: fit-content; min-height: 30px; font-size: var(--fs-14); }
+.msg.working:focus-visible { outline-offset: 3px; }
 .msg.working .muted { color: var(--ink2); }
-.msg.working.cache-miss .wait-cache { color: var(--live); }
-.wait-cache, .wait-phases { flex-basis: 100%; margin-left: 22px; font-size: var(--fs-13); }
+.wait-uhr { color: var(--ink3); font-size: var(--fs-13); font-variant-numeric: tabular-nums; }
+/* noch einmal gelesen, was das Modell schon kannte */
+.msg.working.cache-miss .wait-text { color: var(--live); }
 .chat-older { align-self: center; overflow-anchor: none; }
 /* Jede Zeile malt fuer sich: aendert sich unten der laufende Text, holt Chromium alle anderen fertig aus dem Speicher (Zeichenzeit rund
    ein Drittel). Die Zeile unter der Maus liegt vorn, damit ihre Knopfleiste in der Luecke klickbar bleibt. */

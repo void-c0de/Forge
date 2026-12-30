@@ -759,6 +759,9 @@ export interface CachePrediction {
   reuseTokensEst: number
   newTokensEst: number
   reason?: string // bekannter Grund fuer einen Neuaufbau (Etappe, Kompression, Systemprompt/Tool-Liste/Verlauf vorne geaendert ...)
+  /** Welle 83: so viel davon hatte das Modell in diesem Chat schon einmal gelesen (ganz) bzw. liest es jetzt noch einmal (doppelt). doppelt fehlt =
+   *  unbekannt, was der Server noch hat (erster Aufruf nach dem Start von Forge) - dann entscheidet erst sein gemeldeter Fortschritt. */
+  bekannt?: { ganz: number; doppelt?: number }
 }
 
 /** Welle 27 Punkte 17/18: Engine-Werte (nur lesend aus GET /running bzw. /props) und Template-Selbsttest - Kontext-Dialog, Doktor. */
@@ -1492,6 +1495,8 @@ export const SettingsSchema = z.object({
       // Wunsch QoL: neue Chats automatisch dem Projekt ihres Ordners zuordnen (auch Unterordner); gehoert der Ordner zu keinem
       // Projekt, entsteht ein neues (Standard an). Aus: Chats in Ordnern ohne Projekt bleiben lose unter „Chats“.
       autoProject: z.boolean().default(true),
+      // Welle 83: geloeschte Chats TRASH_KEEP_MS lang aufheben („Alle Befehle“ → „Gelöschte Chats zurückholen“). Aus: weg nach der Rückgängig-Frist.
+      keepDeletedChats: z.boolean().default(true),
       // Welle 42: Titel vom Modell (Handschlag ohne Extra-Aufruf): feste Regel im Systemprompt, die erste Antwort beginnt mit
       // <titel>…</titel>; der Harness schneidet das Tag heraus und setzt den Chat-Titel. Aus = Systemprompt wie vorher.
       modelTitle: z.boolean().default(true),
@@ -1655,6 +1660,8 @@ export interface Settings {
     pinnedProjects: string[]
     /** Neue Chats automatisch dem Projekt ihres Ordners zuordnen bzw. ein neues Projekt anlegen (Standard an). */
     autoProject?: boolean
+    /** Welle 83: Geloeschte Chats 30 Tage aufheben (Standard an); aus = nach der Rückgängig-Frist endgueltig weg. */
+    keepDeletedChats?: boolean
     /** Welle 42: Chat-Titel vom Modell aus der ersten Antwort (Standard an). */
     modelTitle?: boolean
     /** Eigene Anzeigenamen der Projekte (Projektordner -> Name); fehlt = Ordnername. */
@@ -1873,8 +1880,9 @@ export type ProjectChatsAction = 'delete' | 'move'
 export interface ProjectDeleteResult {
   /** Projektliste danach (wie PROJECTS_LIST) */
   projects: string[]
-  /** geloeschte bzw. nach "Ohne Projekt" verschobene Chats */
+  /** geloeschte bzw. nach "Ohne Projekt" verschobene Chats; kept = die geloeschten liegen noch im Papierkorb (Welle 83) */
   deleted: number
+  kept?: boolean
   moved: number
 }
 
@@ -3019,6 +3027,10 @@ export const RUN_END_MESSAGE_MAX = 600
 export const SESSION_REQUEST_RUNS_MAX = 10
 /** So viele Laeufe merkt sich eine Sitzung einzeln; die Zeilen aelterer wandern in Session.diffCarry. */
 export const SESSION_RUN_RECORDS_MAX = 100
+/** Welle 83: So lange liegen geloeschte Chats im Papierkorb (ui.keepDeletedChats). */
+export const TRASH_KEEP_MS = 30 * 86_400_000
+/** Ein geloeschter Chat, den man noch zurueckholen kann. project = wohin er zurueckkommt ('' = „Ohne Projekt“). */
+export interface TrashedChat { id: string; title: string; project: string; deletedAt: number; purgeAt: number }
 /** Loeschen mit "Rueckgaengig": so lange zeigt die Oberflaeche den Knopf (Toast). Der Hauptprozess loescht erst danach endgueltig. */
 export const TRASH_UNDO_MS = 10_000
 /** Puffer des Hauptprozesses nach TRASH_UNDO_MS, damit ein Klick in der letzten Sekunde noch wirkt. */

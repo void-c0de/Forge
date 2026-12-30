@@ -39,11 +39,14 @@ describe('Wartezeile', () => {
     expect(progressText({ phase: 'retry', attempt: 1, maxAttempts: 2, at: 1 })).toContain('Neuer Versuch 1/2')
     expect(progressText(null)).toBeNull()
     const html = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={50_000} progress={{ phase: 'prompt', processed: 21_000, total: 50_000, at: 1 }} />)
-    expect(visibleText(html)).toContain('Liest den Verlauf ein, 42 %')
+    expect(visibleText(html)).toMatch(/^Liest den Verlauf ein, 42 % \d+:\d\d$/)
+    expect(html).toContain('21 Tsd. von 50 Tsd. Token gelesen') // Hilfetext
     const loading = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={0} progress={{ phase: 'model_loading', at: 1 }} />)
     expect(visibleText(loading)).toContain('Modell wird geladen')
-    // ohne Fortschritt wie bisher
-    expect(visibleText(renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={1200} />))).toContain('Liest den Verlauf ein (1,2 Tsd. Token)')
+    // ohne Fortschritt: dieselbe kurze Zeile, die Groesse steht im Hilfetext
+    const ohne = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={1200} />)
+    expect(visibleText(ohne)).toBe('Liest den Verlauf ein 0:00')
+    expect(ohne).toContain('Verlauf: 1,2 Tsd. Token')
   })
 })
 

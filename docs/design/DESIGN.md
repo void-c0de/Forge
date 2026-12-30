@@ -16,7 +16,7 @@ Rückfrage-Karte bzw. der Reiter-Inhalt rechts). **Bei Zweifel gilt die Vorlage.
    120–160 ms Deckkraft. `prefers-reduced-motion` schaltet alles ab. Während das Modell rechnet, keine Dauer-Animation über 2 Bilder/s
    außer dem Text (GPU gehört dem Modell).
 5. **Nichts verdeckt etwas.** Seitenfenster schieben, statt zu überlagern (ab 1180 px Fensterbreite). Hinweise stehen in der Zeile über dem
-   Eingabefeld, nie über dem Text. Menüs werden am Fensterrand gedreht, nie abgeschnitten.
+   Eingabefeld, nie über dem Text; in Einstellungen und Gedächtnis unten am Rand. Dabei verschiebt sich nichts. Menüs werden am Fensterrand gedreht, nie abgeschnitten.
 6. **Ein Ort je Sache, ein Name je Sache.** Zahlen: Zeile unter dem Eingabefeld → Klick → kleines Fenster → „Ganze Analyse öffnen“.
 7. **Sichtbar ist nur, was gerade zählt; der Rest kommt nach einem Klick.** Knöpfe wie „In den
    Hintergrund“ stehen nie dauerhaft da, sondern im aufgeklappten Schritt bzw. in der aufgeklappten Etappen-Zeile.
@@ -59,6 +59,7 @@ Hell | Dunkel – `--bg` #fcfcfb | #171716 · `--side` #f3f2ef | #1c1c1b · `--u
 `--line` #e0ded8 | #2e2e2b · `--line2` #cbc8c0 | #41403c · `--ink` #1c1b19 | #ebeae6 · `--ink2` #5b5852 | #aeaca5 · `--ink3` #726f68 | #8b8982 ·
 `--ok` #2c7a4b | #76b98f · `--bad` #b93a31 | #e5827a · `--addbg` #e6f3ea | #1d2b22 · `--delbg` #fae9e7 | #331f1d ·
 Grautreppe für Balken `--g1` #d6d3cb | #454440 · `--g2` #a5a29a | #7a7871 · `--g3` #6b6862 | #b6b4ac · `--g4` #1c1b19 | #f0efeb ·
+Knopf im Schalter auf „Aus“ `--knopf-aus`: `--up` | `--ink2` (gesperrt: `--up` und blass).
 Signalfarbe `--live`: **Glut** #c2461c | #f07d50 (Standard), Patina #0f766b | #56bfae, Stahl #2f5fae | #7fa8e6.
 Einstellungen → Aussehen: Hell / Dunkel / wie Windows (Standard: Dunkel, wie bisher) und die Signalfarbe.
 
@@ -77,7 +78,8 @@ Die bestehende Einstellung für die Schriftgröße skaliert alles gemeinsam. Rad
 - **Links (252 px, ziehbar, einklappbar):** Forge · Neuer Chat (Strg N) · Suchen · Projekte mit ihren Chats · unten Gedächtnis und Einstellungen.
   Chatzeile: laufender Chat hat links den Punkt; wartet er auf den Benutzer, steht der Punkt still und hat einen Ring. Nur beim offenen Chat stehen rechts die geänderten Zeilen (+39 −13), sonst nichts, damit der
   Titel Platz hat; bei Maus darüber „⋯“, im Tooltip voller Titel, Zeilen und Zeit.
-  Rechtsklick/⋯: Umbenennen (F2), Verschieben nach …, Oben anheften, Exportieren, Löschen (Entf) mit „Rückgängig“. Ziehen auf ein Projekt verschiebt.
+  Rechtsklick/⋯: Umbenennen (F2), Verschieben nach …, Oben anheften, Exportieren, Löschen (Entf) mit „Rückgängig“ (danach noch 30 Tage unter
+  „Alle Befehle“ → „Gelöschte Chats zurückholen“). Ziehen auf ein Projekt verschiebt.
   Titel im Kopf anklicken = umbenennen. Abzweige („vor dem Zurückspulen“) stehen eingerückt unter ihrem Chat, nicht als eigene Hauptzeile.
 - **Leisten-Knöpfe:** ganz links und ganz rechts im Kopf je ein Knopf, der die linke bzw. rechte Leiste ein- und ausfährt (Strg B / Strg J). Das
   übliche Symbol (Rahmen mit Streifen, rechts gespiegelt), passend zum Zustand animiert: Leiste offen = Streifen breit und gefüllt, Leiste zu =
@@ -86,6 +88,8 @@ Die bestehende Einstellung für die Schriftgröße skaliert alles gemeinsam. Rad
 - **Kopf (46 px):** Leisten-Knopf, Titel, Projekt … rechts: Weltkugel (Vorschau) · +39 −13 (Änderungen) · „● 1“ (Hintergrund, nur wenn etwas läuft) · Fensterknöpfe.
   Nach einem Update ganz vorn rechts „● Neuigkeiten“, bis es gelesen ist; im Chat unter 700 px Kopfbreite nur der Punkt.
 - **Mitte (Spalte 720 px):** Nachrichten des Benutzers rechts als ruhige Fläche, Antworten als Text ohne Kasten.
+- **Warten:** eine kurze Zeile: was Forge gerade macht, Prozent, Zeit („Liest den Verlauf ein, 25 %  0:15“). Zahlen, Gründe und Vorstufen stehen im Hilfetext. Wird
+  etwas noch einmal gelesen, steht „noch einmal“ in der Signalfarbe da.
 - **Ende eines Laufs:** nur wenn etwas geändert oder geprüft wurde, **eine** Zeile: „Fertig in … · 3 Dateien geändert +39 −13 › · 49 Tests grün ·
   Statistik“. Klick auf die Dateien klappt je Datei eine Zeile auf (Name, +/−, Balken; Klick öffnet den Unterschied rechts). Eine reine Antwort
   (Gespräch, Geschichte, Frage) bekommt **keinen** Fertig-Block und keinen Rahmen. Rot, abgebrochen oder unvollständig steht genauso klar da.
@@ -98,7 +102,7 @@ Die bestehende Einstellung für die Schriftgröße skaliert alles gemeinsam. Rad
   kleinen Fenster. Klick auf jede Gruppe öffnet das kleine Fenster aus der Vorlage.
 - **Seitenfenster rechts (ein Fenster, vier Reiter):** Vorschau · Änderungen · Analyse · Hintergrund, Breite ziehbar und gemerkt
   (Vorschau standardmäßig 46 % des Fensters, sonst 420 px). Terminal, Dateien und Web-Ergebnisse sind weitere Reiter, die erst erscheinen,
-  wenn man sie öffnet.
+  wenn man sie öffnet. Der gewählte Reiter ist immer ganz zu sehen; wo Reiter verdeckt sind, läuft die Zeile weich aus.
 - **Vorschau:** zeigt die gebaute Webseite wirklich an (Entwicklungsserver auf localhost oder HTML-Datei im Projekt), mit Neu laden, Adresse,
   Zeigen-und-ändern-Pfeil und „⋯“ (Handy-Breite, „Screenshot in den Chat“, „Im Browser öffnen“).
   **Zeitleiste** darunter: je Schritt, der etwas geändert hat, ein Punkt; ziehen zeigt die Seite in diesem Stand, „Ab hier weiter“ springt dorthin
@@ -116,7 +120,7 @@ Die bestehende Einstellung für die Schriftgröße skaliert alles gemeinsam. Rad
   seine Ausgabe live und darunter „In den Hintergrund“ und „Schritt abbrechen“. „Zurückholen“ bringt ihn wieder nach vorn.
 - **Neuer Chat:** die letzten Chats, darunter das Eingabefeld mit der Projektleiste obendrauf (siehe „Projekt und Ordner wählen“). Sonst nichts.
 - **Einstellungen:** 6 Seiten (Allgemein, Modell, Verhalten, Aussehen, Wissen & Werkzeuge, System) mit den wenigen wichtigen Schaltern,
-  Rest unter „Erweitert“, Suchfeld, sofort gespeichert.
+  Rest unter „Erweitert“, Suchfeld, sofort gespeichert. Rechts oben ein Kreuz „Zurück zum Chat (Esc)“, im Gedächtnis genauso.
 
 ## Schritt-Zeilen: Verben
 Nachgedacht (erster Satz als Vorschau, Dauer) · Gelesen (Zeilen) · Gesucht (Treffer) · Geändert (+/−) · Neu angelegt (+) · Ausgeführt
@@ -264,7 +268,7 @@ Aufbau nach dem Muster guter Chat-Apps fürs Handy: Zwischenschritte stehen zusa
 von Forge; Logos, Namen, Zeichen, Bilder und Muster anderer Programme werden nicht übernommen.
 
 - **Grundaufbau:** dunkler Boden (`--grund`), darauf die große Fläche (`--bg`) mit 30 px runden Ecken oben, die unter dem Kopf beginnt. Runde Knöpfe 50 px. Rechts im Kopf eine
-  verbundene Gruppe: außen rund, innen 6 px, 2 px Fuge. Text im Chat 17,5 px. Neue Farbwerte (`--grund`, `--knopf`, `--card`) kommen in die Token-Datei der App.
+  verbundene Gruppe: außen rund, innen 6 px, 2 px Fuge. Text im Chat 17,5 px. Neue Farbwerte (`--grund`, `--knopf`, `--card`, `--blass`) kommen in die Token-Datei der App.
 - **Zwischenschritte: EINE ruhige Zeile je Block.** Alle Schritte zwischen zwei Antworttexten werden zu einer grauen Zeile: Symbol der wichtigsten Art, Satz („3 Dateien geändert,
   1 Befehl“, „6 Befehle ausgeführt (1 fehlgeschlagen)“), kleines Warndreieck, wenn etwas fehlschlug, Pfeil. Höchstens zwei Arten im Satz, Reihenfolge: geändert, Befehle, Prüfung,
   gelesen, gesucht. Was der Benutzer nicht erlaubt hat, zählt nicht mit, sondern steht dahinter („(1 nicht erlaubt)“); war es alles, steht dort „Nicht erlaubt: …“. Kein Rahmen, kein Aufklappen im Text. Auch „Erinnert“, „Gemerkt“ und Nachdenken stecken darin.
@@ -276,6 +280,7 @@ von Forge; Logos, Namen, Zeichen, Bilder und Muster anderer Programme werden nic
   - **Schritt antippen** schiebt im selben Fenster den Inhalt herein (Zurück links): Datei-Ausschnitt mit Zeilennummern, Treffer, Unterschied, Befehl und Ausgabe, Bilder, Gedanken.
 - **Screenshots** sind Ergebnis, kein Beiwerk: als wischbare Reihe (104 px hoch) direkt im Chat, Antippen zeigt sie groß, wischbar mit „2 von 5“.
 - **Ende eines Laufs:** eine Zeile „✓ 49 Tests grün +39 −13 ›“ (ohne Tests: „3 Dateien geändert“), Zahlen rollen einmal ein. Antippen öffnet die Änderungen. Beim Plaudern gar nichts.
+  Hat Forge zwischendurch eine Nachricht gelesen, läuft der Auftrag weiter: Die Zeile steht einmal, am echten Ende.
 - **Kopf im Chat:** Zurück, Titel (gekürzt), Kontext-Ring mit Zahl (Signalfarbe nur, solange etwas läuft), Blatt-Knopf, „⋮“. **Unter dem Eingabefeld steht nichts:** Kontext, Cache,
   Tempo und Zeiten sind im Fenster „Nutzung“ hinter dem Ring.
 - **Blatt-Knopf:** hohes Fenster mit Vorschau (echte Seite), Änderungen, Dateien. Die Seite ist **bedienbar**: tippen, wischen (folgt dem Finger sofort), schreiben (Zeile über der Tastatur), Auswahl und Datum
@@ -283,6 +288,7 @@ von Forge; Logos, Namen, Zeichen, Bilder und Muster anderer Programme werden nic
 - **Eingabefeld:** Karte (28 px Radius) über dem Text, der Text blendet darunter aus. Oben die angehängten Bilder 106 px mit 20 px Radius und weißem runden ✕, dann der Text, darunter
   „+“, die Modell-Pille (Name + Aufwand, wird gekürzt, überlappt nie) und rechts Senden bzw. Stopp (hell, rund). Wächst bis zu einem Drittel, ab vier Zeilen Pfeil zum Verkleinern.
   Kein eigener Mikrofon-Knopf: die Tastatur hat einen, und die Spracherkennung von Android ginge über eine Cloud.
+  Leer steht darin „Auftrag oder Frage“, während Forge arbeitet „Hinweis an den laufenden Auftrag“ wie am PC. Passt das nicht in eine Zeile (schmales Handy, große Schrift): „Hinweis an den Auftrag“.
 - **Nichts umbenennen (Welle 81, gilt auch am PC):** Werte aus Modell und Server stehen wörtlich da: Denkstufen wie `none`, `low`, `max`, Modellnamen wie vom Server. Keine
   Übersetzung, kein Kürzen im Text (zu lange Namen kürzt nur die Anzeige mit „…“). Eine kurze deutsche Erklärung darunter bzw. im Hinweis ist erlaubt.
 - **Fotos:** „+“ → Fotos öffnet das Fenster direkt **unter** dem Eingabefeld (46 % Höhe, ohne Abdunkeln, das Feld rutscht nach oben und bleibt bedienbar): Griff, ✕ links, „Alle Fotos“ rechts,
@@ -302,16 +308,18 @@ von Forge; Logos, Namen, Zeichen, Bilder und Muster anderer Programme werden nic
   Auch Ordner ohne Chats stehen da (Anzahl 0), wie in der Leiste am PC.
   Chatzeile: Titel, grau „Ordner · letzter Stand“, rechts Punkt (Signalfarbe = läuft oder wartet, voll = neu, Ring = ruhig). Unten schwebt „Neuer Chat“.
 - **Verbindung (Punkt an der PC-Zeile): grün = verbunden, Signalfarbe = nicht.** Sucht: Punkt atmet, „Sucht im Heimnetz und über VPN“. Nicht da: „Nicht erreichbar, zuletzt heute, 14:02“. In
-  beiden Fällen bleibt die Seite wie sie ist: Chatliste vom letzten Mal, abgeblendet; „Neuer Chat“ gesperrt mit „Sobald dein PC da ist“. Kein eigener Bildschirm, kein Zwang zum Scannen.
+  beiden Fällen bleibt die Seite wie sie ist: Chatliste vom letzten Mal, eine Stufe leiser (Titel `--ink2`, zweite Zeile `--blass`, beides mindestens 4,5 zu 1; nur Punkte, Pfeile und Balken durchsichtig), ebenso „Hintergrund“; „Neuer Chat“ gesperrt mit „Sobald dein PC da ist“. Kein eigener Bildschirm, kein Zwang zum Scannen.
   Kommt der PC zurück, wird der Punkt mit einem kleinen Plopp grün. Antippen: Fenster mit Status, Heimnetz, VPN, „Jetzt suchen“, „Anderen PC verbinden“, „QR-Code scannen“.
   Wer gerade einen Chat liest, bleibt darin, wenn die Verbindung abreißt (Ring grau, Senden wartet). Nach drei Sekunden steht über dem Eingabefeld eine ruhige Zeile mit demselben Satz wie unter dem
   PC-Namen. „Anhalten“ sagt dann sofort „Keine Verbindung. Der Auftrag läuft am PC weiter.“ Zustände und Funktionen liefert das Teil „verbinden“ (`mobile/src/lib/verbinden.ts`, Store).
-- **Erstes Mal („Verbinden“):** gefundene PCs im Heimnetz, Antippen zeigt eine sechsstellige Zahl, dieselbe steht am PC neben „Erlauben“. Danach nie wieder nötig. QR-Code und Link sind der Ersatz.
+- **Erstes Mal („Verbinden“):** oben in jedem Zustand als eigener Absatz, was am PC zu tun ist („Zugriff vom Handy“ einschalten, beide einmal im selben WLAN), und nur dort; darunter gefundene PCs im Heimnetz, Antippen zeigt eine sechsstellige Zahl, dieselbe steht am PC neben „Erlauben“. Danach nie wieder nötig. QR-Code und Link sind der Ersatz.
 - **App-Update** als Karte ganz oben auf der Startseite: „Update ist da · Build 72, 10 MB“ mit „Laden“, Balken, „Installieren“; Antippen des Textes zeigt die Neuigkeiten. **Geht in jedem Zustand,
   auch ohne PC und ohne Kopplung.** Weg, sobald nichts da ist.
 - **Neuigkeiten** (Welle 78): Blatt von unten nach einem App-Update, einmal von selbst; danach „● Neuigkeiten“ als Pille neben „Chats“, bis es gelesen ist. Bei mehr als vier Punkten zuerst drei. Nachlesen in den Einstellungen.
 - **Untere Leiste:** Chats, Hintergrund, Gedächtnis, Einstellungen. **Auch im offenen Chat sichtbar**, unter dem Eingabefeld. Ist die Tastatur offen, gleitet sie weg und das
   Feld sitzt direkt über der Tastatur; geht die Tastatur zu, kommt sie wieder.
+  - **Kleiner Punkt in der Signalfarbe:** an „Chats“, solange dort ein Chat auf eine Antwort oder Erlaubnis wartet (nicht der, den man gerade offen hat); an „Hintergrund“, solange dort etwas läuft oder
+    wartet. Ein Auftrag im Hintergrund zählt nur dort. Vorleser sagen dazu „dort wartet Forge auf dich“ bzw. „dort läuft etwas“.
   - **Pille:** das aktive Symbol liegt auf einer Pille (72 × 46). Antippen: sie federt hinüber. **Draufhalten (0,17 s) oder ziehen:** sie hebt ab (größer, heller, feiner Rand, kurzes Wabbeln, leichtes
     Vibrieren), folgt dem Finger, dehnt sich mit dem Tempo, darüber steht der Name; bei jedem Symbol ein kleines Ticken. Loslassen: sie rastet beim nächsten Symbol ein und wabbelt aus, die Seite
     wechselt. Drei Federn (Ort 300/28, Größe 340/13, Dehnung 260/11), Zahlen und Rechnung aus `logik.js` übernehmen. Nur `transform`; die Schleife schläft, sobald alles ruht.

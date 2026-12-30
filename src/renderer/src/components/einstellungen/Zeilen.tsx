@@ -6,6 +6,7 @@ import { erlaubt, gleich, setzeWerte, standardVon, wertVon, zuruecksetzen } from
 import { effortCapsOf, effortMenu } from '../../../../core/effort'
 import { Button, IconButton } from '../ui/Button'
 import { Switch } from '../ui/Switch'
+import { fragVorhandene } from '../GeloeschteChats'
 import { ORTE, type SchalterFeld, type TextFeld, type WahlFeld, type ZahlFeld } from './felder'
 
 /** Langer Hilfetext hinter "Mehr". */
@@ -74,6 +75,9 @@ function useBraucht(k?: string): string | null {
   return an ? null : `Wirkt nur mit „${ORTE.find((o) => o.feld.art !== 'block' && o.feld.key === k)?.feld.name ?? k}“.`
 }
 
+/** Fragen, die sich beim Ausschalten stellen (nachdem es gespeichert ist). */
+const BEIM_AUS: Readonly<Record<string, () => Promise<void>>> = { 'ui.keepDeletedChats': fragVorhandene }
+
 export function SchalterZeile({ f }: { f: SchalterFeld }): React.JSX.Element {
   const an = useWert(f.key, f.sonst) === true
   const zu = useBraucht(f.braucht)
@@ -81,7 +85,7 @@ export function SchalterZeile({ f }: { f: SchalterFeld }): React.JSX.Element {
   return (
     <Opt name={f.name} hilfe={zu ?? f.hilfe} mehr={f.mehr} htmlFor={id}>
       <Zurueck k={f.key} sonst={f.sonst} text={(v) => (v ? 'an' : 'aus')} />
-      <Switch id={id} checked={an && !zu} disabled={!!zu} onChange={(v) => void setzeWerte({ [f.key]: v })} />
+      <Switch id={id} checked={an && !zu} disabled={!!zu} onChange={(v) => { const fertig = setzeWerte({ [f.key]: v }); if (!v) void fertig.then(BEIM_AUS[f.key]) }} />
     </Opt>
   )
 }

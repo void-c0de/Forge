@@ -8,7 +8,7 @@ import type {
   PrueferChoice,
   PrueferTestInfo,
   BgTaskInfo,
-  ChatMessage, ChatImage, CompressMethod, ContextStats, Mode, ModelConfig, RunEvent, RunSummary, Session, SessionSummary,
+  ChatMessage, ChatImage, CompressMethod, ContextStats, Mode, ModelConfig, RunEvent, RunSummary, Session, SessionSummary, TrashedChat,
   Settings, ToolCall, Role, UsageStats, PrewarmResult,
   ModelInfo, ModelsInfo, ForgeError, ServerStatus, ServerStartResult, UsageRange, UsageOverview, UsageEvent, MemoryPoint,
   KnowledgeSourceStatus, KnowledgeHit, SkillInfo, Attachment,
@@ -73,10 +73,13 @@ export interface ForgeApi {
     rewind?(o: { sessionId: string; messageIndex: number; createdAt?: number; text?: string; files: boolean; keepCopy: boolean }): Promise<RewindResult>
     /** Welle 14 Teil 3: Volltextsuche ueber alle Chats (Titel + sichtbarer Text von Nutzer/Assistent). Nur Oberflaeche. Optional. */
     search?(o: { query: string; limit?: number }): Promise<ChatSearchHit[]>
-    /** Welle 18: Loeschen mit "Rueckgaengig" - verschwindet sofort, endgueltig erst nach purgeAt. Optional (Mock/alte Hauptprozesse). */
+    /** Welle 18: Loeschen mit "Rueckgaengig" - verschwindet sofort, endgueltig erst nach purgeAt (Welle 83: 30 Tage). Optional (Mock/alte Hauptprozesse). */
     trash?(id: string): Promise<{ id: string; purgeAt: number }>
     /** Welle 18: "Rueckgaengig" nach trash (solange noch nicht endgueltig geloescht). */
     restore?(id: string): Promise<SessionSummary>
+    /** Welle 83: geloeschte Chats, die sich noch zurueckholen lassen (neueste zuerst), und sofort endgueltig loeschen (liefert, was weg ist). */
+    trashList?(): Promise<TrashedChat[]>
+    purge?(ids: string[]): Promise<string[]>
   }
   projects: {
     list(): Promise<string[]>; pick(): Promise<string | null>; remove(cwd: string): Promise<string[]>

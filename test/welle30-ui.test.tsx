@@ -58,16 +58,18 @@ describe('Wartezeile', () => {
   it('Halter des GPU-Slots: "Wartet auf …" (gefragt wird über dem Eingabefeld, test/w74-eingabe.test.tsx)', () => {
     const html = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={26_800} stats={base} runId="r1" progress={{ phase: 'gpu_wait', holder: 'Prüfer', detail: 'den unabhängigen Prüfer', preemptible: true, ask: true, at: Date.now() - 42_000 }} />)
     const t = visibleText(html)
-    expect(t).toContain('Wartet auf: den unabhängigen Prüfer · 0:42')
-    expect(t).not.toContain('Liest den Verlauf ein')
-    expect(t).not.toContain('dauert länger')
+    expect(t).toBe('Wartet auf: den unabhängigen Prüfer 0:42')
+    expect(html).not.toContain('Liest den Verlauf ein')
+    expect(html).not.toContain('auert länger')
   })
 
-  it('"fremd beschaeftigt" und "Modell lädt" werden angezeigt, darunter die Dauer je Phase', () => {
+  it('"fremd beschaeftigt" und "Modell lädt" werden angezeigt, Zahlen und Dauer je Phase im Hilfetext', () => {
     const marks: WaitMark[] = [{ phase: 'prep', label: 'Vorbereitung (props-Probe)', start: 0, end: 3000 }, { phase: 'model_loading', label: 'Modell geladen', start: 3000, end: 41_000 }]
-    const t = visibleText(renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={0} marks={marks} progress={{ phase: 'server_busy', processed: 9300, total: 10_800, at: Date.now() }} />))
-    expect(t).toContain('Der Modell-Server arbeitet noch an einem anderen Auftrag (9,3 Tsd. von 10,8 Tsd. Token eingelesen)')
-    expect(t).toContain('Vorbereitung (props-Probe) 3 s · Modell geladen 38 s')
+    const html = renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={0} marks={marks} progress={{ phase: 'server_busy', processed: 9300, total: 10_800, at: Date.now() }} />)
+    expect(visibleText(html)).toBe('Der Modell-Server arbeitet noch an einem anderen Auftrag 0:00')
+    const hilfe = / title="([^"]*)"/.exec(html)![1]
+    expect(hilfe).toContain('(9,3 Tsd. von 10,8 Tsd. Token eingelesen)')
+    expect(hilfe).toContain('Davor: Vorbereitung (props-Probe) 3 s · Modell geladen 38 s')
     expect(visibleText(renderToStaticMarkup(<WaitingLine since={Date.now()} tokens={0} progress={{ phase: 'model_loading', at: Date.now() }} />))).toContain('Modell wird geladen')
   })
 

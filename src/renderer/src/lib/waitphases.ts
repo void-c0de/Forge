@@ -114,6 +114,21 @@ export function waitText(p: WaitEventLike | null | undefined): string | null {
   }
 }
 
+/** Welle 83: nur, was Forge gerade macht, und Prozent - so steht es im Chat. Zahlen und Gruende (waitText) gehoeren in den Hilfetext der Zeile;
+ *  nur warum etwas nicht geklappt hat (neuer Versuch), steht gleich da. nochmal = der Text war schon einmal gelesen. null = noch keine Meldung. */
+export function waitKurz(p: WaitEventLike | null | undefined, nochmal = false): string | null {
+  switch (p?.phase) {
+    case undefined: return null
+    case 'prep': return p.detail === SERVER_START ? waitText(p) : 'Vorbereitung'
+    case 'model_loading': return 'Modell wird geladen'
+    case 'server_busy': return 'Der Modell-Server arbeitet noch an einem anderen Auftrag'
+    case 'slot_check': return 'Prüft, ob der Server frei ist'
+    case 'prompt': return !p.total || p.total <= 0 ? null : (p.processed ?? 0) >= p.total ? waitText(p) : `${liestEin(nochmal)}, ${Math.floor((Math.max(0, p.processed ?? 0) / p.total) * 100)} %`
+    default: return waitText(p)
+  }
+}
+export const liestEin = (nochmal: boolean): string => (nochmal ? 'Liest den Verlauf noch einmal ein' : 'Liest den Verlauf ein')
+
 /** Phasen, in denen die Zeile die Dauer der Phase selbst zeigt (statt der Zeit seit der Nachricht). */
 export function ownClock(p: WaitEventLike | null | undefined): boolean {
   return !!p && p.phase !== 'prompt' && p.phase !== 'retry'

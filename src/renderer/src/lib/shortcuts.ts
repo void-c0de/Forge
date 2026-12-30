@@ -59,7 +59,7 @@ export const FIXED_SHORTCUTS: readonly { group: string; keys: string; label: str
   { group: 'Im Eingabefeld (fest)', keys: 'Umschalt + Enter', label: 'Neue Zeile' },
   { group: 'Im Eingabefeld (fest)', keys: 'Strg + Enter', label: 'Im Hintergrund starten' },
   { group: 'Im Eingabefeld (fest)', keys: 'Alt + Enter', label: 'Während eines Auftrags: einreihen für danach' },
-  { group: 'Im Eingabefeld (fest)', keys: 'Umschalt + Strg + Enter', label: 'Während eines Auftrags: jetzt senden (unterbricht die laufende Antwort)' },
+  { group: 'Im Eingabefeld (fest)', keys: 'Umschalt + Strg + Enter', label: 'Während eines Auftrags: jetzt senden (geht sofort in den laufenden Auftrag)' },
   { group: 'Im Eingabefeld (fest)', keys: 'Strg + U', label: 'Dateien oder Fotos hinzufügen' },
   { group: 'Im Eingabefeld (fest)', keys: '↑', label: 'Im leeren Feld: letzte eigene Nachricht zurückholen' },
   { group: 'Im Eingabefeld (fest)', keys: '/', label: 'Am Anfang: Schnellbefehle (Tab vervollständigt)' },

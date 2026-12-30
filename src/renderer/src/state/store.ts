@@ -24,7 +24,7 @@ import { effortCapsOf, effortChoiceOf, mitStufenWahl, resolveEffort, vornGilt } 
 import type { ModelFamily } from '../../../core/llm/model-caps'
 import type { AufwandAngebot, ModellVorn } from '../../../core/llm/modell-profil'
 import { pathStyleKey } from '../../../core/platform'
-import { CHAT_LAEUFT, TRASH_UNDO_MS } from '../../../core/types'
+import { CHAT_LAEUFT, TRASH_KEEP_MS, TRASH_UNDO_MS } from '../../../core/types'
 import { clampZoom, stepZoom, zoomPercent } from '../../../core/ui-zoom'
 import { applyLook } from '../lib/appearance'
 import { tausend } from '../lib/tausend'
@@ -38,7 +38,7 @@ import { entwurfLeeren, entwurfOrdner } from './ordner'
 import { ausEntwurfWirdChat, entwurfUmziehen, neuerChat, merkeNeueChats } from './neuer-chat'
 import { gleicheBehalten, type Entwurf } from '../lib/leiste'
 import { auftragOhneZitat, type NachrichtZitate } from '../../../core/zitat'
-import { holeEntwuerfe, merkeEntwurf } from './entwuerfe'
+import { holeEntwuerfe, holeEntwurf, merkeEntwurf } from './entwuerfe'
 import { setzeGemerkteAnhaenge } from './anhaenge'
 import { setzeEntwuerfe, zitatOrt, zurueckInsFeld } from './zitate'
 import { holeNichtZugestellte, merkeUnterwegs, merkeWartende, mitNichtZugestellten, nichtZugestellt, nachzueglerSpeicher, setzeOffene, unterwegsNach, vergissUnterwegs } from '../../../core/nachzuegler'
@@ -156,7 +156,7 @@ export interface State {
   memoryFocus: string | null // Eintrag, der auf der Seite aufgeklappt ist
   liveTps: number // Live-Tempo waehrend des Streamings (geschaetzt aus Token-Events)
   // Warteschlange wie in Claude Code: waehrend ein Lauf aktiv ist, werden neue Nachrichten je Sitzung gesammelt
-  // und nach dem Ende des Laufs automatisch gesendet. "Jetzt senden" bricht den Lauf ab und schickt sofort.
+  // und nach dem Ende des Laufs automatisch gesendet. "Jetzt senden" gibt sie schon vorher in den laufenden Auftrag.
   queued: Record<string, QueuedMessage[]>
   // Text, der in das Eingabefeld eingefuegt werden soll (Zitat aus einer Antwort); nonce = jedes Mal neu
   composerInsert: { text: string; nonce: number; prepend?: boolean; inline?: boolean; mention?: { rel: string; abs: string }; dateien?: string[] } | null
@@ -387,8 +387,8 @@ export const getState = (): State => state
 export function setStateForTests(patch: Partial<State>): void { set(patch) }
 
 let toastId = 0
-/** Hinweis „Chat gelöscht“ mit „Rückgängig“: haelt nie an, denn der Hauptprozess loescht nach seiner eigenen Frist. */
-const TRASH_KEY = 'trash'
+/** Hinweis „Chat gelöscht“ mit „Rückgängig“: haelt nie an, denn ohne „30 Tage aufheben“ loescht der Hauptprozess nach seiner eigenen Frist. */
+export const TRASH_KEY = 'trash'
 /** Ablauf je Hinweis; rest = angehalten, so viel Zeit bleibt noch */
 const toastUhren = new Map<number, { uhr?: ReturnType<typeof setTimeout>; bis: number; rest?: number }>()
 function toastUhr(id: number, ms: number): void {
@@ -949,7 +949,7 @@ export async function deleteProject(cwd: string, chats: ProjectChatsAction = 'mo
   if (Object.keys(names).some(same)) { const st = state.settings; try { await saveSettings({ ...st, ui: { ...st.ui, projectNames: Object.fromEntries(Object.entries(names).filter(([p]) => !same(p))) } }) } catch { /* nur Anzeigename */ } }
   await refreshSessions()
   const what = chats === 'delete'
-    ? (r.deleted ? `${r.deleted} ${r.deleted === 1 ? 'Chat' : 'Chats'} gelöscht` : 'keine Chats')
+    ? (r.deleted ? `${r.deleted} ${r.deleted === 1 ? 'Chat' : 'Chats'} gelöscht${r.kept ? `, noch ${Math.round(TRASH_KEEP_MS / 86_400_000)} Tage zurückzuholen` : ''}` : 'keine Chats')
     : (r.moved ? `${r.moved} ${r.moved === 1 ? 'Chat' : 'Chats'} nach „Ohne Projekt“ verschoben` : 'keine Chats')
   toast(`Projekt „${basename(cwd)}“ gelöscht (${what}, Ordner bleibt). Gelerntes Wissen bleibt erhalten.`, 'success')
   return true
@@ -988,9 +988,10 @@ export async function send(userInput: string, attachments: string[] = [], once?:
   }
   // Welle 14: waehrend eines Laufs steuern (Nachricht vor der naechsten Modellrunde einspeisen); geht das nicht, einreihen
   if (state.activeRunId) {
-    if (!(await steerActiveRun(userInput, attachments, false, zitate))) enqueue(s.id, userInput, attachments, zitate)
+    await steuereOderReihe(userInput, attachments, false, zitate)
     return
   }
+  zuEnde.delete(s.id)
   cancelPrewarm() // laufendes Vorwaermen bricht der Main-Prozess beim Laufstart selbst ab
   clearContinueOffer(s.id)
   const files = attachments.slice(0, 8)
@@ -1151,6 +1152,16 @@ export async function steerActiveRun(text: string, attachments: string[] = [], n
   } catch {
     return false
   }
+}
+/** Chat -> sein letzter Auftrag, wenn der von selbst zu Ende ging, schon weitergegeben hat (nachEnde) und seither nichts gesendet wurde. */
+const zuEnde = new Map<string, string>()
+/** Nachricht in den laufenden Auftrag geben; nimmt er sie nicht an, fuer danach einreihen. Ging er genau in dem Moment zu Ende, kommt kein „danach“
+ *  mehr: Sie geht gleich hinaus und bliebe sonst als „Nicht gesendet“ liegen (Welle 83). */
+export async function steuereOderReihe(text: string, attachments: string[] = [], now = false, zitate?: NachrichtZitate): Promise<void> {
+  const runId = state.activeRunId, sid = state.session?.id
+  if (await steerActiveRun(text, attachments, now, zitate) || !sid) return
+  enqueue(sid, text, attachments, zitate)
+  if (runId && zuEnde.get(sid) === runId) weiterMitWartenden(sid)
 }
 /** Welle 47 "Jetzt senden": wartende Steuer-Nachricht sofort einspeisen (unterbricht nur die laufende Modellantwort). */
 export async function steerNowQueued(runId: string, id: string): Promise<void> {
@@ -1652,14 +1663,23 @@ export function updateQueued(sessionId: string, id: number, text: string): void 
   set((st) => ({ queued: { ...st.queued, [sessionId]: (st.queued[sessionId] ?? []).map((q) => (q.id === id ? { ...q, text } : q)) } }))
   merkeAlleWartenden(sessionId)
 }
-/** Welle 79: „Jetzt senden“ hat den Auftrag dieses Chats gestoppt - nur dann geht nach dem Abbruch etwas Eingereihtes von selbst hinaus. Wer
- *  „Stoppen“ drueckt, will anhalten: die Zeile bleibt stehen. */
-const sofort = new Set<string>()
-const darfWeiter = (sessionId: string, e: Extract<RunEvent, { type: 'done' | 'error' }>): boolean => sofort.delete(sessionId) || !(e.type === 'done' && e.status === 'aborted')
+/** Welle 79: Wer „Stoppen“ drueckt, will anhalten - Eingereihtes bleibt dann stehen und geht nicht von selbst hinaus. */
+const darfWeiter = (e: Extract<RunEvent, { type: 'done' | 'error' }>): boolean => !(e.type === 'done' && e.status === 'aborted')
+/** Welle 83: „Jetzt senden“ gibt diese eingereihten Nachrichten gerade in den laufenden Auftrag. Bis der Hauptprozess antwortet, sendet dieser Chat
+ *  nichts anderes: Endet der Auftrag genau dann, kaeme die Nachricht sonst doppelt an. verpasst = Chats, die solange gewartet haben. */
+const hinein = new Set<number>()
+const verpasst = new Set<string>()
+const gibtHinein = (sessionId: string): boolean => (state.queued[sessionId] ?? []).some((q) => hinein.has(q.id))
 /** Auftrag zu Ende: die naechste eingereihte Nachricht seines Chats senden, auch wenn gerade ein anderer offen ist. */
 function weiterMitWartenden(sessionId: string): void {
+  if (gibtHinein(sessionId)) { verpasst.add(sessionId); return } // sendNow holt es nach
   if (state.session?.id === sessionId) flushQueue(sessionId)
   else void sendeWartende(sessionId)
+}
+/** Ein Auftrag ging von selbst zu Ende: weitergeben. Was erst danach eingereiht wird, sendet steuereOderReihe selbst. */
+function nachEnde(sessionId: string, runId: string): void {
+  zuEnde.set(sessionId, runId)
+  weiterMitWartenden(sessionId)
 }
 /** Welle 79: wie flushQueue fuer einen Chat, der gerade nicht offen ist - mit Modus und Modell dieses Chats. */
 async function sendeWartende(sessionId: string): Promise<void> {
@@ -1670,6 +1690,7 @@ async function sendeWartende(sessionId: string): Promise<void> {
   const next = (state.queued[sessionId] ?? [])[0]
   if (!next) return
   dequeue(sessionId, next.id)
+  zuEnde.delete(sessionId)
   clearContinueOffer(sessionId)
   const offen: OffeneNachricht = { text: next.text, at: Date.now(), ...(next.zitate ? { zitate: next.zitate } : {}), ...(next.attachments.length ? { dateien: next.attachments } : {}) }
   try {
@@ -1696,15 +1717,27 @@ function flushQueue(sessionId: string): void {
   dequeue(sessionId, next.id)
   void send(next.text, next.attachments, undefined, next.zitate ? { zitate: next.zitate } : undefined)
 }
-/** "Jetzt senden": laufenden Auftrag abbrechen, diese Nachricht an den Anfang der Warteschlange - sie geht nach dem Abbruch sofort raus. */
+/** Hinweis, wenn der laufende Auftrag die Nachricht gerade nicht annimmt (er wird gestoppt, Anhang nicht lesbar). */
+export const BLEIBT_EINGEREIHT = 'Der Auftrag nimmt gerade nichts an. Die Nachricht bleibt eingereiht.'
+/**
+ * "Jetzt senden" an einer eingereihten Nachricht (Welle 83): Sie geht in den laufenden Auftrag, er wird nie abgebrochen. Nimmt er sie nicht mehr
+ * an (gerade zu Ende), bleibt sie an ihrer Stelle und geht wie gewohnt danach hinaus. Laeuft nichts, wird sie einfach gesendet.
+ */
 export async function sendNow(sessionId: string, id: number): Promise<void> {
-  const item = dequeue(sessionId, id)
-  if (!item) return
-  set((st) => ({ queued: { ...st.queued, [sessionId]: [item, ...(st.queued[sessionId] ?? [])] } }))
-  merkeAlleWartenden(sessionId)
-  if (!state.activeRunId) return flushQueue(sessionId)
-  sofort.add(sessionId)
-  try { await abortRun() } catch (e) { sofort.delete(sessionId); throw e }
+  const item = (state.queued[sessionId] ?? []).find((q) => q.id === id)
+  if (!item || hinein.has(id)) return
+  if (!state.activeRunId || state.session?.id !== sessionId) {
+    dequeue(sessionId, id)
+    set((st) => ({ queued: { ...st.queued, [sessionId]: [item, ...(st.queued[sessionId] ?? [])] } }))
+    merkeAlleWartenden(sessionId)
+    return flushQueue(sessionId)
+  }
+  hinein.add(id)
+  const ok = await steerActiveRun(item.text, item.attachments, true, item.zitate) // wirft nie
+  hinein.delete(id)
+  if (ok) dequeue(sessionId, id)
+  else if (!verpasst.has(sessionId) && state.activeRunId && chatLaeuft(sessionId)) toast(BLEIBT_EINGEREIHT)
+  if (!gibtHinein(sessionId) && verpasst.delete(sessionId)) weiterMitWartenden(sessionId)
 }
 
 export async function abortRun(runId?: string): Promise<void> {
@@ -1880,7 +1913,7 @@ function handleEvent(e: RunEvent): void {
       liveTextWeg(e.runId)
       stromWeg(e.runId)
       void refreshSessions()
-      if (run && darfWeiter(run.sessionId, e)) weiterMitWartenden(run.sessionId)
+      if (run && darfWeiter(e)) nachEnde(run.sessionId, e.runId)
       return
     }
     if (e.type === 'message' && e.message.role !== 'tool') liveTextWeg(e.runId)
@@ -1955,7 +1988,7 @@ function handleEvent(e: RunEvent): void {
         // Welle 13b: Antwort brach ab (Verbindung/Server) -> sichtbare Karte mit "Weiter" unter dem Verlauf
         const sid = run?.sessionId ?? state.session?.id
         if (e.canContinue && sid) set((st) => ({ continueOffer: { ...st.continueOffer, [sid]: { runId: e.runId, message: e.message, ...(e.detail ? { detail: e.detail } : {}) } } }))
-        if (sid && darfWeiter(sid, e)) setTimeout(() => weiterMitWartenden(sid), 0)
+        if (sid && darfWeiter(e)) setTimeout(() => nachEnde(sid, e.runId), 0)
       }
       break
     // ---- Welle 13b: Modell laedt / Einlese-Fortschritt / Neuversuch (Wartezeile) ----
@@ -1985,8 +2018,8 @@ function handleEvent(e: RunEvent): void {
       // Welle 14 Teil 3: forge.json koennte im Lauf neue/geaenderte Hooks bekommen haben -> Karte "Hooks freigeben"
       if (s) void refreshHooksPrompt(s.id)
       // Verlauf vom Main-Prozess nachladen, damit Anzeige und Persistenz uebereinstimmen.
-      const weiter = !!s && darfWeiter(s.id, e)
-      if (s) void getApi().sessions.get(s.id).then((fresh) => { if (state.session?.id === fresh.id) set({ session: mitNichtZugestellten(fresh) }) }).catch(() => undefined).finally(() => { if (weiter) weiterMitWartenden(s.id) })
+      const weiter = !!s && darfWeiter(e)
+      if (s) void getApi().sessions.get(s.id).then((fresh) => { if (state.session?.id === fresh.id) set({ session: mitNichtZugestellten(fresh) }) }).catch(() => undefined).finally(() => { if (weiter) nachEnde(s.id, e.runId) })
       void refreshSessions()
       break
     }
@@ -2597,8 +2630,8 @@ export const kurzTitel = (id: string): string => {
   return t.length > 48 ? `${t.slice(0, 47)}…` : t
 }
 /**
- * Loeschen mit "Rückgängig": die Unterhaltung verschwindet sofort, der Hinweis bietet 10 s lang "Rückgängig" an; erst danach
- * loescht der Hauptprozess endgueltig. Gelerntes Wissen bleibt immer erhalten. Alte Hauptprozesse ohne Papierkorb: sofort wie bisher.
+ * Loeschen mit "Rückgängig": die Unterhaltung verschwindet sofort, der Hinweis bietet 10 s lang "Rückgängig" an. Danach liegt sie noch 30 Tage
+ * unter „Gelöschte Chats zurückholen“ (components/GeloeschteChats.tsx), ohne diese Einstellung ist sie dann weg. Gelerntes Wissen bleibt immer erhalten. Alte Hauptprozesse ohne Papierkorb: sofort wie bisher.
  */
 export async function trashSessionWithUndo(id: string, o: { quiet?: boolean; /** gerade gestoppt: warten, bis der Auftrag wirklich zu Ende ist */ gestoppt?: boolean } = {}): Promise<boolean> {
   const api = getApi().sessions
@@ -2675,6 +2708,13 @@ export async function restoreTrashedSession(id: string, reopen = false, o: { qui
   if (!api.restore) return false
   try { await api.restore(id) } catch (e) { toast(errText(e), 'error'); return false }
   await refreshSessions().catch(() => undefined)
+  const e = await holeEntwurf(id) // Welle 83: nach einem Neustart kennt das Fenster den angefangenen Text dieses Chats noch nicht
+  if (e) {
+    if (e.text) set((st) => ({ drafts: { [id]: e.text!, ...st.drafts } }))
+    setzeEntwuerfe({ [id]: e })
+    setzeGemerkteAnhaenge({ [id]: e })
+    setzeOffene({ [id]: e }, new Set())
+  }
   if (reopen && !state.session) await openSession(id).catch(() => undefined)
   if (!o.quiet) toast('Chat wiederhergestellt.', 'success', { key: TRASH_KEY })
   return true

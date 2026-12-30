@@ -145,6 +145,8 @@ export const isDrawer = (): boolean => breite() <= DRAWER_AB
 export const isOverlay = (): boolean => breite() < UEBER_AB
 
 // ---- Seiten ----
+/** Hilfetext ueberall, wo es zum Chat zurueckgeht. */
+export const ZURUECK = 'Zurück zum Chat (Esc)'
 /** Zurueck zum Chat: jede andere Seite verlassen. Ein Klick auf einen Chat fuehrt immer zu ihm. */
 export function leaveViews(): void {
   const s = getState()

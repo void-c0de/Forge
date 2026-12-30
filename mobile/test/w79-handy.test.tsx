@@ -106,7 +106,7 @@ describe('Verbinden sagt, was gerade passiert', () => {
     await steht({ art: 'sucht', zuletzt: null, gefunden: [{ ...IM_NETZ[0]!, pcId: 'b'.repeat(32), name: 'LAPTOP' }] })
     expect(seite()).toMatch(/LAPTOP.*Verbindet mit WERKSTATT-PC/)
     await steht({ art: 'nicht_erreichbar', zuletzt: null, fehler: 'PC nicht erreichbar.' })
-    expect(seite()).toContain('WERKSTATT-PC ist gerade nicht erreichbar. Ist der PC an und Forge geöffnet? Beide müssen im selben WLAN sein.')
+    expect(seite()).toContain('WERKSTATT-PC ist gerade nicht erreichbar. Ist der PC an und Forge geöffnet?') // das WLAN steht oben auf der Seite (Welle 83)
   })
   it('nennt der Fehler einen genaueren Grund, bleibt der stehen (gesperrt, zu alt, am PC abgelehnt)', async () => {
     await start()

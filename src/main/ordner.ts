@@ -15,7 +15,7 @@ import { chatPlace } from '../core/project-root'
 import { echtesFs } from '../core/tools/paths'
 import { writeFileAtomicSync } from '../core/fs-atomic'
 import { localPath, sameLocalPath } from './datadir'
-import { chatsMitProjekt, forgetProject, getSession, listProjects, listSessions, patchSession, rememberProject, workspaceRoot } from './sessions'
+import { chatsMitProjekt, forgetProject, getSession, listProjects, listSessions, patchSession, projektImPapierkorb, rememberProject, workspaceRoot } from './sessions'
 import { pathStartsWith } from '../core/platform'
 import { dataDir, loadSettings, saveSettings } from './settings'
 import { legBeiseite, liesText } from './sichere-datei'
@@ -261,6 +261,7 @@ export function projektSpeichern(o: { path?: string; name: string; folders: read
     for (const s of chatsMitProjekt(o.path)) patchSession(s.id, (x) => { x.project = main; if (!x.messages.length && !x.noFolder && sameLocalPath(x.cwd, o.path!)) x.cwd = main })
     const old = eintrag(a, o.path)
     if (old) delete a.projects[old[0]]
+    projektImPapierkorb(o.path, main) // Welle 83: auch geloeschte Chats kommen dorthin zurueck
     forgetProject(o.path)
   }
   ablegen(a, main, folders)

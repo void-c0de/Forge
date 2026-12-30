@@ -9,10 +9,16 @@ import { IconButton } from '../ui/Button'
 
 const NO_QUEUE: never[] = [] // stabile Referenz (useSyncExternalStore braucht gleiche Referenz bei gleichem Zustand)
 
-export const STEER_NOW_TIP = 'Unterbricht nur die laufende Antwort und schickt die Nachricht sofort. Der Auftrag läuft weiter.'
+export const STEER_NOW_TIP = 'Gibt die Nachricht jetzt in den laufenden Auftrag. Er läuft weiter, nichts wird abgebrochen.'
 /** Gerade laeuft ein Schritt (ein Befehl kann Minuten dauern): Unterbrechen laesst sich nur das Schreiben. */
 export const STEER_NACH_SCHRITT_TIP = 'Gerade läuft ein Schritt. Die Nachricht geht sofort danach an das Modell. Der Auftrag läuft weiter.'
 export const STEER_NACH_WARTEN_TIP = 'Der Auftrag wartet noch. Die Nachricht geht mit, sobald er dran ist.'
+/** Hilfetext am Pfeil: „an den laufenden Auftrag“ und „eingereiht“ tun dasselbe. */
+function useJetztTip(da: boolean): string {
+  const wartet = useStore((s) => s.runs.some((r) => r.runId === s.activeRunId && r.status === 'queued'))
+  const schritt = useStore((s) => da && offenerSchritt(s.session?.messages))
+  return wartet ? STEER_NACH_WARTEN_TIP : schritt ? STEER_NACH_SCHRITT_TIP : STEER_NOW_TIP
+}
 export const STEER_EDIT_TIP = 'Text ändern, solange die Nachricht noch wartet. Enter speichert, Umschalt Enter macht eine neue Zeile, Esc bricht ab.'
 export const STEER_CANCEL_TIP = 'Zurückziehen: Die Nachricht geht nicht an das Modell.'
 
@@ -44,7 +50,7 @@ function Zeile({ text: ganz, zitate, stand, tip, anhaenge = 0, jetztTip, jetzt, 
         : <button type="button" className="wart-text" onClick={bearbeiten}>{zitate && <span className="wart-zitat"><Icon name="zit" size={14} label={zitate.liste.length === 1 ? 'Mit Zitat' : `Mit ${zitate.liste.length} Zitaten`} />{!text && zitatZeile(zitate.liste[0]!, 160)}</span>}{text}</button>}
       {!an && anhaenge > 0 && <span className="wart-stand">{anhaenge} {anhaenge === 1 ? 'Datei' : 'Dateien'}</span>}
       {!an && <span className="wart-stand">{stand}</span>}
-      {/* nur der erste Klick eines Doppelklicks: danach liegt dort schon der Pfeil der naechsten Zeile, und der braeche den eben gestarteten Auftrag ab */}
+      {/* nur der erste Klick eines Doppelklicks: danach liegt dort schon der Pfeil der naechsten Zeile */}
       <IconButton icon="up" size={14} label="Jetzt senden" tip={jetztTip} disabled={bestellt} onClick={(e) => { if (e.detail < 2) jetzt() }} />
       <IconButton icon="pen" size={14} label="Bearbeiten" tip={STEER_EDIT_TIP} disabled={an} onClick={bearbeiten} />
       {an ? <IconButton icon="x" size={14} label="Bearbeiten abbrechen" tip="Bearbeiten abbrechen: Der alte Text bleibt." onClick={() => { fertig.current = true; setAn(false) }} />
@@ -104,9 +110,8 @@ export function SteerList(): React.JSX.Element | null {
   const runId = useStore((s) => s.activeRunId)
   const steering = useStore((s) => (s.activeRunId ? s.steering[s.activeRunId] ?? NO_QUEUE : NO_QUEUE))
   const wartet = useStore((s) => s.runs.some((r) => r.runId === s.activeRunId && r.status === 'queued'))
-  const schritt = useStore((s) => steering.length > 0 && offenerSchritt(s.session?.messages))
+  const tip = useJetztTip(steering.length > 0)
   if (steering.length === 0 || !runId) return null
-  const tip = wartet ? STEER_NACH_WARTEN_TIP : schritt ? STEER_NACH_SCHRITT_TIP : STEER_NOW_TIP
   return (
     <div className="wartend steer-list" aria-label="Nachrichten an den laufenden Auftrag">
       {steering.map((n) => (
@@ -124,12 +129,13 @@ export function QueueList(): React.JSX.Element | null {
   const laeuft = useStore((s) => s.activeRunId !== null)
   const sid = useStore((s) => s.session?.id ?? null)
   const queued = useStore((s) => (s.session ? s.queued[s.session.id] ?? NO_QUEUE : NO_QUEUE))
+  const tip = useJetztTip(queued.length > 0)
   if (!sid || queued.length === 0) return null
   return (
     <div className="wartend queue" aria-label="Eingereihte Nachrichten">
       {queued.map((q) => (
         <Zeile key={q.id} art="queue" text={q.text} zitate={q.zitate} anhaenge={q.attachments.length} stand={laeuft ? 'Eingereiht' : 'Nicht gesendet'} tip={laeuft ? 'Wird gesendet, sobald der laufende Auftrag fertig ist.' : 'Es läuft kein Auftrag mehr. Der Pfeil sendet diese Nachricht jetzt.'}
-          jetztTip={laeuft ? 'Bricht den laufenden Auftrag ab und sendet diese Nachricht sofort.' : 'Sendet diese Nachricht jetzt.'} jetzt={() => void sendNow(sid, q.id)} weg={() => withdrawQueued(sid, q.id)}
+          jetztTip={laeuft ? tip : 'Sendet diese Nachricht jetzt.'} jetzt={() => void sendNow(sid, q.id)} weg={() => withdrawQueued(sid, q.id)}
           aendern={(t) => { updateQueued(sid, q.id, t); return Promise.resolve(true) }} />
       ))}
     </div>

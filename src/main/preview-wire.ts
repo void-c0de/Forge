@@ -25,7 +25,7 @@ import { angehalten, haengerVon, haltAn, ruhe, sollRuhen, wachFuer } from './pre
 import { brauchtServer, findeSeiten, istSeite, kurzeAdresse, liesAdresse, serverAdressen } from './preview-seiten'
 import { punktName, VorschauVerlauf, VORHER } from './preview-verlauf'
 import { listRuns, liveRunOf, startRun, steerRun, visionState } from './runs'
-import { appendMessages, getSession, listSessions, patchSession } from './sessions'
+import { appendMessages, getSession, listSessions, patchSession, trashedSessionIds } from './sessions'
 import { loadSettings } from './settings'
 import { forgeFenster } from './forge-fenster'
 import { SCREENSHOT_TAG } from '../core/prompts/harness-display'
@@ -343,7 +343,7 @@ export function registerVorschauIpc(dir: () => string): void {
   befehlsHaken.nachher = async (runId, command) => { const id = chatVon(runId); if (id) await nachBefehl(id, command, runId) }
   sitzungsProzesse.beiEnde((id, command) => { try { void nachBefehl(id, command) } catch { /* Chat geloescht */ } })
   sitzungsProzesse.beiAdresse((sessionId, url) => { for (const u of serverAdressen(url)) void pruefeServer(sessionId, u) })
-  setTimeout(() => { try { const da = new Set(listSessions().map((s) => s.id)); if (da.size) verlauf.aufraeumen((id) => da.has(id)) } catch { /* beim naechsten Start */ } }, 20_000).unref?.()
+  setTimeout(() => { try { const da = new Set([...listSessions().map((s) => s.id), ...trashedSessionIds()]); if (da.size) verlauf.aufraeumen((id) => da.has(id)) } catch { /* beim naechsten Start */ } }, 20_000).unref?.()
 
   ipcMain.handle(IPC.VORSCHAU_STAND, (_e, id: unknown): VorschauStand => {
     const sessionId = Sid.parse(id)

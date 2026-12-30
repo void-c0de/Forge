@@ -16,6 +16,8 @@ export interface ProjectDeleteBoxProps {
   /** Chats dieses Projekts (auch angeheftete) */
   chatCount: number
   chats: ProjectChatsAction
+  /** Welle 83: geloeschte Chats bleiben 30 Tage zurueckholbar (Einstellung) */
+  aufheben: boolean
   busy: boolean
   onChats: (c: ProjectChatsAction) => void
   onConfirm: () => void
@@ -23,7 +25,7 @@ export interface ProjectDeleteBoxProps {
 }
 
 /** Der Dialog ohne Zustand (so auch statisch testbar). */
-export function ProjectDeleteBox({ cwd, chatCount, chats, busy, onChats, onConfirm, onCancel }: ProjectDeleteBoxProps): React.JSX.Element {
+export function ProjectDeleteBox({ cwd, chatCount, chats, aufheben, busy, onChats, onConfirm, onCancel }: ProjectDeleteBoxProps): React.JSX.Element {
   const name = basename(cwd) || cwd
   const some = chatCount === 1 ? 'dem Chat' : `den ${chatCount} Chats`
   return (
@@ -32,7 +34,7 @@ export function ProjectDeleteBox({ cwd, chatCount, chats, busy, onChats, onConfi
         <>
           <button type="button" className="btn" disabled={busy} onClick={onCancel} title="Nichts löschen">Abbrechen</button>
           <button type="button" className="btn danger pd-confirm" disabled={busy} onClick={onConfirm}
-            title={chatCount === 0 ? 'Projekt aus der Seitenleiste löschen' : chats === 'delete' ? 'Projekt und seine Chats endgültig löschen' : 'Projekt löschen, die Chats nach „Ohne Projekt“ verschieben'}>
+            title={chatCount === 0 ? 'Projekt aus der Seitenleiste löschen' : chats === 'delete' ? (aufheben ? 'Projekt löschen, seine Chats in den Papierkorb legen' : 'Projekt und seine Chats endgültig löschen') : 'Projekt löschen, die Chats nach „Ohne Projekt“ verschieben'}>
             {busy ? 'Löscht …' : chats === 'delete' && chatCount > 0 ? `Projekt und ${chatCount === 1 ? '1 Chat' : `${chatCount} Chats`} löschen` : 'Projekt löschen'}
           </button>
         </>
@@ -54,11 +56,11 @@ export function ProjectDeleteBox({ cwd, chatCount, chats, busy, onChats, onConfi
               </span>
             </label>
             <label className={`pd-opt danger ${chats === 'delete' ? 'sel' : ''}`}
-              title="Die Chats dieses Projekts werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.">
+              title={aufheben ? 'Forge hebt die Chats noch 30 Tage auf. Zurückgeholt stehen sie unter „Ohne Projekt“.' : 'Die Chats dieses Projekts werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.'}>
               <input type="radio" name="pd-chats" value="delete" checked={chats === 'delete'} onChange={() => onChats('delete')} />
               <span>
                 <b>Mitlöschen</b>
-                <span className="pd-desc">Die Chats werden endgültig gelöscht, das lässt sich nicht zurücknehmen.</span>
+                <span className="pd-desc">{aufheben ? 'Noch 30 Tage lang holst du sie unter „Alle Befehle“ mit „Gelöschte Chats zurückholen“ zurück.' : 'Die Chats werden endgültig gelöscht, das lässt sich nicht zurücknehmen.'}</span>
               </span>
             </label>
           </fieldset>
@@ -77,6 +79,7 @@ export function ProjectDeleteBox({ cwd, chatCount, chats, busy, onChats, onConfi
 export default function ProjectDeleteDialog({ cwd, onClose }: { cwd: string; onClose: () => void }): React.JSX.Element {
   const sessions = useStore((s) => s.sessions)
   const count = projectChats(sessions, cwd).length
+  const aufheben = useStore((s) => s.settings.ui.keepDeletedChats !== false)
   const [chats, setChats] = useState<ProjectChatsAction>('move') // Standard: nichts geht verloren
   const [busy, setBusy] = useState(false)
   const confirm = async (): Promise<void> => {
@@ -85,5 +88,5 @@ export default function ProjectDeleteDialog({ cwd, onClose }: { cwd: string; onC
     setBusy(false)
     if (ok) onClose()
   }
-  return <ProjectDeleteBox cwd={cwd} chatCount={count} chats={chats} busy={busy} onChats={setChats} onConfirm={() => void confirm()} onCancel={onClose} />
+  return <ProjectDeleteBox cwd={cwd} chatCount={count} chats={chats} aufheben={aufheben} busy={busy} onChats={setChats} onConfirm={() => void confirm()} onCancel={onClose} />
 }

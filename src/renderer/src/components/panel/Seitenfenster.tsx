@@ -12,6 +12,7 @@ import { vorschauStand } from '../../state/vorschau'
 import { IconButton } from '../ui/Button'
 import { Griff } from '../ui/Griff'
 import { OrdnerSymbol } from '../ui/Ordner'
+import { useReiterzeile } from './reiterzeile'
 
 const INHALT: Record<PanelTab, React.LazyExoticComponent<() => React.JSX.Element | null>> = {
   vorschau: lazy(() => import('./Vorschau')), aenderungen: lazy(() => import('./Aenderungen')), analyse: lazy(() => import('./Analyse')), hintergrund: lazy(() => import('./Hintergrund')),
@@ -57,6 +58,7 @@ export default function Seitenfenster(): React.JSX.Element {
   const sizes = useStore((s) => s.settings.ui.panelSizes)
   const fenster = useFensterBreite()
   const ref = useRef<HTMLElement>(null)
+  const zeile = useRef<HTMLDivElement>(null)
 
   // Beim Einfahren bleibt der Inhalt stehen, bis das Fenster draussen ist
   const [gezeigt, setGezeigt] = useState<PanelTab | null>(panel)
@@ -74,8 +76,7 @@ export default function Seitenfenster(): React.JSX.Element {
   const leiste = fenster <= DRAWER_AB || zu ? 0 : sizes?.sidebar ?? loadPanelSize(PANEL_LIMITS.sidebar)
   const { w, baumUeber } = panelMass({ fenster, leiste, breit, baum: tree, gemerkt: gemerkt === PANEL_LIMITS[art].def ? undefined : gemerkt })
   const schiebt = fenster >= UEBER_AB
-  // Reiter bei schmalem Fenster ins Bild holen
-  useEffect(() => { ref.current?.querySelector('.ts [aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [tab])
+  useReiterzeile(zeile, tab, extra.join())
 
   const Inhalt = tab && tab !== 'vorschau' ? INHALT[tab] : null
   const vorschau = useMemo(() => { const V = INHALT.vorschau; return halten ? <Suspense fallback={null}><V /></Suspense> : null }, [halten])
@@ -129,7 +130,7 @@ export default function Seitenfenster(): React.JSX.Element {
             zuUnter={PANEL_ZU} setze={setze} norm={norm} zieht={zieht} flaeche={() => ref.current} schliess={() => { clearTimeout(merkUhr.current); closePanel() }} />}
           <div className="pi">
             {tab && <div className="pan-kopf">
-              <div className="ts" role="tablist" aria-label="Seitenfenster" onKeyDown={wechseln}
+              <div ref={zeile} className="ts" role="tablist" aria-label="Seitenfenster" onKeyDown={wechseln}
                 onWheel={(e) => { if (e.deltaY && !e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
                 {alleReiter.map((r) => {
                   const an = r.id === tab
