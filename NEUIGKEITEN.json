@@ -2,9 +2,29 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w89",
+      "welle": "89",
+      "datum": "2026-12-31",
+      "titel": "Arbeitskopien, Skills und MCP laufen rund",
+      "punkte": [
+        "Aufträge in einer Arbeitskopie können dort jetzt Dateien lesen und ändern. Vorher waren die Datei-Werkzeuge in der Kopie gesperrt.",
+        "Schreibst du in so einem Chat weiter, arbeitet Forge in derselben Kopie weiter. Im Chat steht, in welchem Ordner.",
+        "„Übernehmen“ nimmt den Stand, den die Kopie beim Klick hat. Nichts geht mehr verloren, was danach noch geändert wurde.",
+        "Nach einer Änderung sieht das Modell zuerst die neuen Fehler. Ältere werden nur gezählt und lenken nicht mehr ab.",
+        "Haben sich Zeilen verschoben, überschreibt Forge nicht mehr die falschen. Ist die Stelle unklar, fragt Forge beim Modell einmal nach. Das kann eine Runde mehr kosten.",
+        "In Java, C# und Kotlin findet Forge jetzt die meisten Klassen und Funktionen.",
+        "Skills bleiben auch in langen Aufträgen erhalten, und das Modell kann ihre Zusatzdateien laden.",
+        "Ein MCP-Server, der nicht antwortet, hält einen Auftrag am Anfang höchstens 3 Sekunden auf statt jedes Mal bis zu 30."
+      ]
+    },
+    {
       "id": "w88",
       "welle": "88",
       "datum": "2026-12-31",
+      "build": 120,
+      "hotfix": 3,
+      "app": 82,
+      "appHotfix": 2,
       "titel": "Weniger Fragen, mehr Schutz",
       "punkte": [
         "Befehle, die im Projekt nur etwas anzeigen, wie „git status“, fragen nicht mehr nach. Im Plan-Modus darf das Modell sie jetzt auch nutzen.",

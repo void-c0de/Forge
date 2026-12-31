@@ -17,8 +17,8 @@ export interface ZahlenSenke {
   neuGeschrieben(bytes: number): void
 }
 
-/** Ablehnungen, erkannt am festen eigenen Anfang des Ergebnisses. */
-export type AblehnungsArt = 'abgelehnt' | 'hashKonflikt' | 'unbekanntesTool' | 'hashPassteNicht' | 'nichtGeschrieben'
+/** Ablehnungen, erkannt am festen eigenen Anfang des Ergebnisses. Welle 89: 'verlegt' = angenommen, aber anhand expected_hash an die gemeinte Stelle verlegt. */
+export type AblehnungsArt = 'abgelehnt' | 'hashKonflikt' | 'unbekanntesTool' | 'hashPassteNicht' | 'nichtGeschrieben' | 'verlegt'
 
 export interface WerkzeugZeile { aufrufe: number; fehler: number; ms: number; zeichen: number }
 
@@ -38,13 +38,16 @@ export interface WerkzeugZahlen {
 
 export const UNBEKANNT = '(unbekannt)'
 const KUERZ: KuerzArt[] = ['zeile', 'zeilen', 'zeichen', 'datei']
-const ARTEN: AblehnungsArt[] = ['abgelehnt', 'hashKonflikt', 'unbekanntesTool', 'hashPassteNicht', 'nichtGeschrieben']
+const ARTEN: AblehnungsArt[] = ['abgelehnt', 'hashKonflikt', 'unbekanntesTool', 'hashPassteNicht', 'nichtGeschrieben', 'verlegt']
 
 export function leereZahlen(): WerkzeugZahlen {
   return { werkzeuge: {}, ablehnungen: {}, token: { denken: 0, antwort: 0, argumente: 0 }, neuGeschrieben: { anzahl: 0, bytes: 0 }, leseZeilenGekappt: 0, kuerzungen: { zeile: 0, zeilen: 0, zeichen: 0, datei: 0 } }
 }
 
 const HASH_HINWEIS = /Hinweis: expected_hash \S+ passte nicht \(Bereich hat \S+\); da die Datei seit read_file unveraendert war, wurde trotzdem bearbeitet\.$/
+
+/** Welle 89: fester Hinweis von edit_file/multi_edit nach einer verlegten Aenderung (edit_file.ts: verlegtHinweis). */
+const VERLEGT_HINWEIS = /Bereich anhand expected_hash automatisch um [+-]?\d+ auf (Zeilen \d+-\d+|vor Zeile \d+) korrigiert/
 
 /** Ablehnung am festen Anfang des Ergebnisses (bzw. am festen Ende der ersten Zeile: „passte nicht“). null = keine. Speichert nichts. */
 export function ablehnungsArt(output: string): AblehnungsArt | null {
@@ -54,14 +57,16 @@ export function ablehnungsArt(output: string): AblehnungsArt | null {
   if (output.startsWith('Nicht geschrieben')) return 'nichtGeschrieben'
   if (output.startsWith('bearbeitet: ')) {
     const ende = output.indexOf('\n')
-    if (HASH_HINWEIS.test(ende < 0 ? output : output.slice(0, ende))) return 'hashPassteNicht'
+    const kopf = ende < 0 ? output : output.slice(0, ende)
+    if (HASH_HINWEIS.test(kopf)) return 'hashPassteNicht'
+    if (VERLEGT_HINWEIS.test(kopf)) return 'verlegt'
   }
   return null
 }
 
 /** Welche Werkzeuge welchen Anfang selbst schreiben (edit_file.ts, multi_edit.ts, write_file.ts). „Unbekanntes Tool“ gilt nur für fremde Namen. */
 const ABLEHNER: Record<Exclude<AblehnungsArt, 'unbekanntesTool'>, readonly string[]> = {
-  abgelehnt: ['edit_file', 'multi_edit'], hashKonflikt: ['edit_file', 'multi_edit'], hashPassteNicht: ['edit_file', 'multi_edit'], nichtGeschrieben: ['write_file']
+  abgelehnt: ['edit_file', 'multi_edit'], hashKonflikt: ['edit_file', 'multi_edit'], hashPassteNicht: ['edit_file', 'multi_edit'], nichtGeschrieben: ['write_file'], verlegt: ['edit_file', 'multi_edit']
 }
 
 /** Geschriebene Tokens einer Modellrunde aufteilen. Summe = out. Denken höchstens out; der Rest nach Zeichenanteil. */

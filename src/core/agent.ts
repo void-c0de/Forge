@@ -4,7 +4,7 @@ import { existsSync, statSync } from 'node:fs'
 import { dirname, resolve as resolvePath } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import type { AgentCore, PromptStart, RunTelemetry, PrewarmResult, Attachment, CacheRound, ChatImage, PromptState, WaitPhase, ChatMessage, CompressMethod, ContextStats, ContextWindowSource, Difficulty, EditPreview, ModelConfig, PermissionDecision, RunEndReason, RunEvent, RunOptions, RunTask, SteerMessage, StepExtra, TestCount, ToolCall, ToolContext, ToolResult } from './types'
-import { CACHE_HISTORY_MAX, WAIT_PHASE_END, DEFAULT_CONTEXT_WINDOW, contextLimits, FIND_SYMBOL_TOOL, MCP_TOOL, BROWSER_TOOL, REPOMAP_MIN_FILES, EFFORT_ESCALATE_RED_STREAK, HARNESS_NOTES_PREFIX, NOTES_TOOL, CRITIC_MAX_ROUNDS, HARNESS_TEST_GUARD_PREFIX, HARNESS_VERIFY_ID, HARNESS_CONTEXT_PREFIX, HARNESS_LOOP_PREFIX, HARNESS_REREAD_NOTE, HARNESS_STAGE_PREFIX, HARNESS_SYNTAX_PREFIX, HARNESS_LSP_PREFIX, HARNESS_NO_TOOLS, READ_TOOLS, TASKS_TOOL, VERIFY_NEUTRAL, HARNESS_NUDGE, NUDGE_MAX, HARNESS_TODO_PREFIX, HARNESS_TOOLCALL_PREFIX, RUN_END_HEADING, isVerifyTimeoutOutput, HARNESS_STEER_NOTE, HARNESS_STEER_PREFIX, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_WEITER, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_OFFEN, HARNESS_PARTIAL_PREFIX, HARNESS_COMPILE_PREFIX, SYNTAX_MAX_REJECTIONS } from './types'
+import { CACHE_HISTORY_MAX, WAIT_PHASE_END, DEFAULT_CONTEXT_WINDOW, contextLimits, FIND_SYMBOL_TOOL, MCP_TOOL, BROWSER_TOOL, REPOMAP_MIN_FILES, EFFORT_ESCALATE_RED_STREAK, HARNESS_NOTES_PREFIX, NOTES_TOOL, CRITIC_MAX_ROUNDS, HARNESS_TEST_GUARD_PREFIX, HARNESS_VERIFY_ID, HARNESS_CONTEXT_PREFIX, HARNESS_LOOP_PREFIX, HARNESS_REREAD_NOTE, HARNESS_STAGE_PREFIX, HARNESS_SYNTAX_PREFIX, HARNESS_LSP_PREFIX, HARNESS_HOOK_PREFIX, HARNESS_NO_TOOLS, READ_TOOLS, TASKS_TOOL, VERIFY_NEUTRAL, HARNESS_NUDGE, NUDGE_MAX, HARNESS_TODO_PREFIX, HARNESS_TOOLCALL_PREFIX, RUN_END_HEADING, isVerifyTimeoutOutput, HARNESS_STEER_NOTE, HARNESS_STEER_PREFIX, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_WEITER, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_OFFEN, HARNESS_PARTIAL_PREFIX, HARNESS_COMPILE_PREFIX, SYNTAX_MAX_REJECTIONS } from './types'
 import { chatCompletion, chatCompletionWithRetry, requestScope, type SentRequest, isContinuableLlmError, isRetryableLlmError, pendingPathFromArgs, familyOf, listModels as llmListModels, probeContextWindow as llmProbe, probeContextWindowPatient as llmProbePatient, probeContextWindowStrict as llmProbeStrict, LlmHttpError, LlmStreamError, promptWasIngested, requestSegments, slotKey, contextOverflowInfo, type CompletionResult, type PromptProgress } from './llm/openai-client'
 import { phaseLabel, watchWait } from './llm/wait-watch'
 import { CACHE_MISS_MIN_TOKENS, comparePrompts, describeRequest, judgeCache, lastForTag, lastOnSlot, predictCache, slotReuse, onlyAppends, totalTokens, type CacheHint, type RamCheck } from './llm/kvcache'
@@ -21,7 +21,7 @@ import { isFileEditTool } from './tools/edit-tools'
 import { mergeExtra, stepDiff } from './step-extra' // Welle 74: Unterschied je Schritt (nur Anzeige)
 import { ASK_USER_TOOL } from './ask'
 import { beginStep, liveOutput, STEP_ABORTED, STEP_STOPPED } from './step-control'
-import { formatLspDiagnostics } from './lsp/manager'
+import { formatLspDiagnostics, geaenderteZeilen, lspSchluessel } from './lsp/manager'
 import { askUserBridge } from './tools/ask_user'
 import { keywordPermissionPreview } from './tools/keyword_rules'
 import { echterOrt, resolveInCwd, toRel } from './tools/paths'
@@ -73,6 +73,7 @@ import { verifyTarget } from './tools/verify'
 import { escalateNote } from './prompts/effort'
 import { parseReflection, REFLECT_HELD_FINISH, REFLECT_MISSING, REFLECT_REQUEST, repeatedHypothesisNote, sameHypothesis } from './review/reflection'
 import { notesBlock } from './tools/notes'
+import { HARNESS_SKILL_PREFIX, SKILL_GELADEN_PREFIX, skillNameAus, skillsWieder } from './skills/wieder'
 import { TOOL_OFF } from './tools/tool-off'
 // Welle 12c: gestufte Pruefung, Repo-Karte + find_symbol, Fehler-Fingerabdruck -> bekannte Loesung
 import { detectTiers, runTiers } from './verify/tiers'
@@ -106,6 +107,9 @@ export const HARNESS_AUTO_VERIFY_RED = 'Der Harness hat verify beim Abschlussver
 /** ID-Praefix fuer den verify-Aufruf, den der Harness selbst ausfuehrt (Auto-Verify). */
 export { HARNESS_VERIFY_ID }
 const MAX_REJECTIONS = 3
+/** Welle 89: Nachlauf (Hook, Syntaxpruefung) nach einer Aenderung ueber mehrere Dateien - hoechstens so viele Dateien, davon so viele mit Fehlertext. */
+export const NACHLAUF_MAX_DATEIEN = 20
+const NACHLAUF_MAX_ROT = 3
 /** Welle 12a: Dateien bis zu dieser Groesse werden vor der ersten Aenderung fuer Diff/Test-Waechter gemerkt. */
 const SNAPSHOT_MAX_BYTES = 1_000_000
 /** Welle 12a/85: Hinweis des Test-Wächters - als Tatsache, einmal je Auftrag; danach gilt die Entscheidung des Modells. */
@@ -285,7 +289,7 @@ export function readKey(name: string, args: Record<string, unknown>): string {
 }
 /** Tool-Ausgabe durch Kompression verkuerzt (dropToolOutputs: "[Ausgabe entfernt", Umriss: "[Ausgabe gekürzt")? */
 export function isShortenedToolOutput(content: string): boolean {
-  return content.startsWith('[Ausgabe entfernt') || content.startsWith(OUTLINE_PREFIX)
+  return content.startsWith('[Ausgabe entfernt') || content.startsWith(OUTLINE_PREFIX) || content.startsWith(SKILL_GELADEN_PREFIX)
 }
 const READ_TOOL_SET = new Set<string>(READ_TOOLS)
 
@@ -1200,6 +1204,9 @@ export class ForgeAgent implements AgentCore {
     // Welle 12b: Notizblock des Laufs (nur im Speicher; ueberlebt Etappen und Kompression)
     let notesText = ''
     if (notesOn) ctx.notes = { get: () => notesText, set: (t) => { notesText = t; emit({ type: 'notes', runId, text: t }) } }
+    // Welle 90: im laufenden Auftrag geladene Skills (Name -> Ausgabe von use_skill, zuletzt geladen hinten) - nach einem Kuerzen des
+    // Verlaufs haengt Forge sie einmal wieder an (nur im Speicher, wie der Notizblock)
+    const skillsGeladen = new Map<string, string>()
     const reflectOn = opts.reflection === true && opts.mode !== 'plan'
     // Welle 12c: gestufte Pruefung (nur das verify des Modells; Auto-Verify beim Abschluss ist immer das volle verify),
     // bekannte Loesungen aus dem Lernspeicher (je Punkt hoechstens einmal pro Lauf)
@@ -1306,6 +1313,10 @@ export class ForgeAgent implements AgentCore {
     // Welle 17: Kompilier-Riegel. Letzte Syntaxpruefung je geaenderter Datei (nur rote; gruen/uebersprungen loescht den Eintrag),
     // gilt fuer den ganzen Lauf (auch ueber Etappen). Abschluss-Build: Stand (Aenderungszaehler) des letzten Builds.
     const syntaxRed = new Map<string, { abs: string; brief: string; flags?: string }>()
+    // Welle 89: Ergebnis der letzten Sprachserver-Diagnose je Datei (nur Schluessel der Fehler) - damit alte Fehler nicht wieder verlangt werden
+    const lspVorher = new Map<string, string[]>()
+    // Welle 89: fortlaufende Nummer der Modell-Antwort im ganzen Lauf - die Rundennummer beginnt je Etappe neu, der Verlauf bleibt aber stehen
+    let antwortNr = 0
     let mutations = 0
     let movedVerify: { id: string; at: number; t0: number } | null = null // Welle 74: vom Benutzer in den Hintergrund verschobene volle Pruefung
     let lastFinalBuild: { at: number; red: CompileRedItem | null } | null = null
@@ -1883,6 +1894,7 @@ export class ForgeAgent implements AgentCore {
         return { status: 'success', finalMessage: content, verifyGreen: green, changed: everChanged }
       }
       for (round = 0; round < opts.maxToolRounds; round++) {
+        antwortNr++
         if (state.aborted) throw new Error('abgebrochen')
         // Lauf ohne Tools: besteht das Modell zweimal auf Werkzeugen, endet der Lauf (statt bis maxToolRounds zu kreisen)
         if (noTools && noToolRounds >= 2) {
@@ -1957,6 +1969,12 @@ export class ForgeAgent implements AgentCore {
           // Welle 12b: Notizblock nach der Kompression erneut einfuegen (ersetzt einen frueheren Notizblock-Hinweis)
           const reinsertNotes = notesOn && notesText.trim()
           if (reinsertNotes) messages = messages.filter((m) => !(m.role === 'user' && m.content.startsWith(HARNESS_NOTES_PREFIX)))
+          // Welle 90: dasselbe fuer geladene Skills, deren Ausgabe nicht mehr ganz im Verlauf steht
+          const ohneSkills = skillsGeladen.size ? messages.filter((m) => !(m.role === 'user' && m.content.startsWith(HARNESS_SKILL_PREFIX))) : messages
+          // Gegenprobe: hoechstens die Haelfte des Platzes bis zur Kuerz-Schwelle - sonst kuerzt die Anleitung selbst gleich wieder
+          const skillPlatz = Math.floor(((limits.compressAt - stats.usedTokens) / Math.max(1, calibration) - (reinsertNotes ? estimateTokens(notesText) : 0)) * 0.5 * 3.5)
+          const skillText = skillsGeladen.size ? skillsWieder(skillsGeladen, ohneSkills, skillPlatz) : ''
+          if (skillText) messages = ohneSkills
           covered = coveredNow
           headLen = messages.length - 1
           // Welle 30 Punkt 6: auch in Etappen (sie setzen den Verlauf fort) - der naechste Lauf nimmt denselben komprimierten Stand
@@ -1964,6 +1982,10 @@ export class ForgeAgent implements AgentCore {
           cacheHint = piggyback ? 'piggyback' : 'compressed'
           if (reinsertNotes) {
             pushHarness(msg('user', notesBlock(notesText, 'nach Kontext-Kompression erneut eingefügt')))
+            updateStats()
+          }
+          if (skillText) {
+            pushHarness(msg('user', skillText))
             updateStats()
           }
           // Welle 72: die Zusammenfassung ersetzt auch die Hinweise zu Modus und geaenderten Angaben - einmal gesammelt neu nennen
@@ -2737,10 +2759,14 @@ export class ForgeAgent implements AgentCore {
               // Welle 7: Diff-Vorschau fuer write_file/edit_file (Fehler -> ohne Vorschau)
               let preview: EditPreview | undefined
               if (isFileEditTool(def.name)) {
+                // Welle 89: die Vorschau rechnet wie das Werkzeug - dazu muss das Lese-Buch wissen, zu welcher Antwort dieser Aufruf gehoert
+                if (ctx.readLedger) ctx.readLedger.current = { callId: call.id, step: round + 1, antwort: antwortNr }
                 try {
-                  preview = await buildEditPreview(call, orte)
+                  preview = await buildEditPreview(call, orte, ctx.readLedger)
                 } catch {
                   preview = undefined
+                } finally {
+                  if (ctx.readLedger) ctx.readLedger.current = null
                 }
               } else if (def.name === 'keyword_rules') {
                 preview = keywordPermissionPreview(call.arguments, opts.keywords)
@@ -2755,7 +2781,8 @@ export class ForgeAgent implements AgentCore {
                 const valid = preview.hunks.filter((h) => picked.includes(h.id)).map((h) => h.id)
                 if (valid.length === 0) allowed = false
                 else if (valid.length < preview.hunks.length) {
-                  partial = await partialEditArgs(call, orte, valid, preview.hunks)
+                  if (ctx.readLedger) ctx.readLedger.current = { callId: call.id, step: round + 1, antwort: antwortNr } // Welle 89: wie bei der Vorschau
+                  partial = await partialEditArgs(call, orte, valid, preview.hunks, ctx.readLedger).finally(() => { if (ctx.readLedger) ctx.readLedger.current = null })
                   // Datei inzwischen anders o. Ae.: nichts Unerwuenschtes schreiben - lieber ablehnen und Bescheid geben
                   if (!partial) {
                     allowed = false
@@ -2810,7 +2837,7 @@ export class ForgeAgent implements AgentCore {
                 : def.name === 'verify' ? verifyCommand ?? null : def.name === 'run_command' || def.name === 'run_background' ? String(call.arguments.command ?? '') : null
               const befehlAendert = befehl !== null && !isReadOnlyCommand(befehl)
               if (befehlAendert) await opts.befehle!.vorher(runId).catch(() => undefined)
-              if (ctx.readLedger) ctx.readLedger.current = { callId: call.id, step: round + 1 }
+              if (ctx.readLedger) ctx.readLedger.current = { callId: call.id, step: round + 1, antwort: antwortNr }
               const prefetched = !tierRun && !partial ? parallelReads.get(call.id) : undefined
               // Welle 74: Stand vor dem Schritt (Unterschied in der Schritt-Zeile), eigener Abbruch und Live-Ausgabe je Schritt
               const textBefore = target ? await leseText(target).catch(() => null) : null
@@ -2828,6 +2855,8 @@ export class ForgeAgent implements AgentCore {
               if (tiered) changedSinceTier = false
               ok = r.ok
               output = r.output
+              const skill = ok && def.name === 'use_skill' ? skillNameAus(output) : ''
+              if (skill) { skillsGeladen.delete(skill); skillsGeladen.set(skill, output) } // Welle 90
               // Welle 74: regulaer durchgelaufen (im Hauptordner) - nur solche Befehle darf das Modell als Pruefbefehl nennen
               if (ok && !moved && (def.name === 'run_command' || def.name === 'verify') && !(typeof call.arguments.cwd === 'string' && call.arguments.cwd.trim() && call.arguments.cwd.trim() !== '.')) {
                 const lief = commandOfCall(call)
@@ -2920,12 +2949,65 @@ export class ForgeAgent implements AgentCore {
                     : `\n\n${HARNESS_SYNTAX_PREFIX} ROT (${sc.tool}):\n${(sc.brief ?? sc.output).slice(0, 2000)}\nBehebe das sofort mit edit_file, bevor du weitermachst.`
                 }
               }
+              // Welle 89: Umbenennen ueber mehrere Dateien (find_symbol mit new_name) - Hook und Syntaxpruefung je Datei wie bei jeder anderen
+              // Aenderung, hoechstens NACHLAUF_MAX_DATEIEN Dateien im Hauptordner, Ergebnis als EIN Anhang. Vorher wurden die Dateien nur gemeldet.
+              if (multiTargets && (hookRunner?.has('afterEdit') || opts.syntaxCheck !== false)) {
+                const imProjekt = multiTargets.filter((p) => imHauptordner(orte, p))
+                const zeilen: string[] = []
+                const hookOk = new Map<string, number>()
+                const vomHook: string[] = []
+                const synOk: string[] = []
+                const rot: string[] = []
+                let synTool = ''
+                for (const p of imProjekt.slice(0, NACHLAUF_MAX_DATEIEN)) {
+                  const rel = toRel(orte, p)
+                  if (hookRunner?.has('afterEdit')) {
+                    const fileHash = async (): Promise<string | null> => { try { return hashText(await readFile(p, 'utf8')) } catch { return null } }
+                    const before = await fileHash()
+                    const results = await hookRunner.afterEdit(rel, p, signal)
+                    for (const h of results) {
+                      emitHook(h)
+                      if (h.skipped) zeilen.push(`${HARNESS_HOOK_PREFIX} „${h.command}“ (${rel}): ${h.output}`)
+                      else if (h.ok) hookOk.set(h.command, (hookOk.get(h.command) ?? 0) + 1)
+                      else zeilen.push(`${HARNESS_HOOK_PREFIX} „${h.command}“ meldet bei ${rel} einen Fehler (${h.timedOut ? 'Zeitlimit' : `exit ${h.code ?? '?'}`}):\n${h.output}\nBehebe das, wenn es deine Änderung betrifft.`)
+                    }
+                    if (results.length && before !== (await fileHash())) {
+                      ctx.readCache?.delete(p) // Inhalt dem Modell nicht mehr genau bekannt -> edit_file verlangt read_file
+                      vomHook.push(rel)
+                    }
+                    if (state.aborted) throw new Error('abgebrochen')
+                  }
+                  if (opts.syntaxCheck !== false) {
+                    const s0 = Date.now()
+                    const sc = await syntaxCheck(p, heimatVon(orte, p), undefined, signal)
+                    if (sc.skipped || sc.ok) syntaxRed.delete(rel)
+                    else syntaxRed.set(rel, { abs: p, brief: sc.brief ?? sc.output.slice(0, 2000), flags: sc.flags })
+                    if (!sc.skipped) {
+                      emit({ type: 'syntax_check', runId, path: rel, ok: sc.ok, output: sc.output, durationMs: Date.now() - s0 })
+                      if (sc.ok) { synOk.push(rel); synTool = sc.tool }
+                      else rot.push(rot.length < NACHLAUF_MAX_ROT ? `${HARNESS_SYNTAX_PREFIX} ROT (${sc.tool}) in ${rel}:\n${(sc.brief ?? sc.output).slice(0, 1200)}` : `${HARNESS_SYNTAX_PREFIX} ROT (${sc.tool}) in ${rel}`)
+                    }
+                    if (state.aborted) throw new Error('abgebrochen')
+                  }
+                }
+                const dateien = (n: number): string => `${n} Datei${n === 1 ? '' : 'en'}`
+                const kopf = [...hookOk].map(([c, n]) => `${HARNESS_HOOK_PREFIX} „${c}“: ok (${dateien(n)})`)
+                if (vomHook.length) zeilen.push(`${HARNESS_HOOK_PREFIX}: vom Hook verändert (z. B. formatiert): ${vomHook.join(', ')} – lies sie mit read_file neu, bevor du sie weiter änderst.`)
+                if (synOk.length) zeilen.push(`${HARNESS_SYNTAX_PREFIX} ok (${dateien(synOk.length)}, ${synTool})`)
+                if (rot.length) zeilen.push(...rot, 'Behebe das sofort mit edit_file, bevor du weitermachst.')
+                const mehr = imProjekt.length - NACHLAUF_MAX_DATEIEN
+                if (mehr > 0) zeilen.push(`… ${dateien(mehr)} darüber hinaus nicht nachgeprüft (höchstens ${NACHLAUF_MAX_DATEIEN} je Aufruf).`)
+                if (kopf.length || zeilen.length) output += `\n\n[Harness] Nachlauf für ${dateien(imProjekt.length).replace(' ', ' geänderte ')}:\n${[...kopf, ...zeilen].join('\n')}`
+              }
               // Welle 33 B3: Sprachserver-Diagnosen (Typfehler, unbekannte Namen ...) - nur wenn die Syntax nicht schon rot ist, hoechstens
               // 3 Fehler, nur bei Fehlern ein Anhang. Kein Server/keine Antwort in der Zeit -> nichts (stiller Rueckfall).
               if (target && ok && opts.lsp && imHauptordner(orte, target) && !syntaxRed.has(toRel(orte, target))) {
                 try {
                   const d = await opts.lsp.diagnostics(opts.cwd, target)
-                  output += formatLspDiagnostics(toRel(orte, target), d, HARNESS_LSP_PREFIX)
+                  // Welle 89: verlangt werden nur Fehler in den geaenderten Zeilen (und ab der zweiten Aenderung der Datei solche, die es bei
+                  // der vorigen Diagnose noch nicht gab); alte Fehler der Datei werden nur gezaehlt. Dieselbe eine Anfrage wie bisher.
+                  if (d?.errors.length) output += formatLspDiagnostics(toRel(orte, target), d, HARNESS_LSP_PREFIX, { bereich: geaenderteZeilen(textBefore, await leseText(target).catch(() => '')), vorher: lspVorher.get(target) })
+                  if (d) lspVorher.set(target, d.errors.map(lspSchluessel))
                 } catch { /* ohne LSP weiter */ }
                 if (state.aborted) throw new Error('abgebrochen')
               }

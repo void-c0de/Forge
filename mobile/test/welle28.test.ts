@@ -23,7 +23,7 @@ describe('Neuigkeiten', () => {
     expect((html.match(/<section class="davor">/g) ?? []).length).toBe(3)
     expect((html.match(/aria-expanded="false"/g) ?? []).length).toBe(1)
     expect(html).toContain(`<span>Ältere Updates</span><span>${NEWS.length - 4}</span>`)
-    expect(html).toContain(`<time>Build ${NEWS[1]!.app}, `)
+    expect(html).toContain(`<time>Build ${NEWS[1]!.app}${NEWS[1]!.appHotfix ? ` - Hotfix ${NEWS[1]!.appHotfix}` : ''}, `)
     expect(html).not.toContain(NEWS[5]!.titel) // eingeklappt steht nichts unsichtbar da
   })
 })

@@ -126,12 +126,13 @@ function nachsehen(p: string): Promise<void> {
 }
 
 /** Ordner fuer Lauf, Vorschau und Menues: live (hoechstens 1 s alt), Forges Datenordner bleibt zu. nurLesen = Sandkasten: weitere Ordner nicht aendern. */
-export function satzFuer(sessionId: string | null, cwd: string, o: { nurLesen?: boolean; chat?: ChatLike } = {}): OrdnerSatz {
+export function satzFuer(sessionId: string | null, cwd: string, o: { nurLesen?: boolean; chat?: ChatLike; offen?: string[] } = {}): OrdnerSatz {
   let alt: { at: number; stand: number; l: FolderInfo[] } | null = null
   const satz: OrdnerSatz = {
     cwd,
     blocked: [dataDir()],
-    offen: [workspaceRoot()],
+    // Welle 89: die Kopie eines Auftrags liegt im Datenordner (worktrees) - sie ist sein Arbeitsordner und darum offen
+    offen: [workspaceRoot(), ...(o.offen ?? [])],
     weg: (p) => lagen.get(p)?.stumm === true,
     bereit: async () => { await Promise.all(satz.list().map((f) => nachsehen(f.path))) },
     fs: {

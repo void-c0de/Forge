@@ -6,6 +6,7 @@ import { HARNESS_TAG } from '../prompts/harness-display'
 import { ohneTitelTag } from '../title-tag'
 import { langOf, outlineOfLines } from './outline'
 import { aufgabeMitZitat } from '../zitat'
+import { SKILL_GELADEN_PREFIX, skillGeladen, skillNameAus } from '../skills/wieder'
 
 export const SUMMARY_PREFIX = '[Zusammenfassung des bisherigen Verlaufs]'
 // Welle 13c: erledigte und offene Schritte plus naechster Schritt - nach der Kompression soll das Modell weiterarbeiten statt aufzuhoeren
@@ -57,10 +58,14 @@ export function dropToolOutputs(messages: ChatMessage[], keepRounds = KEEP_TOOL_
   const asst: number[] = []
   messages.forEach((m, i) => { if (m.role === 'assistant') asst.push(i) })
   const imageCutoff = asst.length >= KEEP ? asst[asst.length - KEEP] : 0
+  const skillCalls = new Set(messages.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []).filter((c) => c.name === 'use_skill').map((c) => c.id) : [])))
   return messages.map((m, i) => {
     if (i < imageCutoff && m.role === 'user' && m.images?.length && !m.imagesDropped) return withoutImages(m)
     if (i >= cutoff) return m
-    if (m.role === 'tool' && !m.content.startsWith('[Ausgabe entfernt') && !m.content.startsWith(OUTLINE_PREFIX)) {
+    if (m.role === 'tool' && !m.content.startsWith('[Ausgabe entfernt') && !m.content.startsWith(OUTLINE_PREFIX) && !m.content.startsWith(SKILL_GELADEN_PREFIX)) {
+      // Welle 90: eine geladene Anleitung wird zu einer Zeile mit dem Namen (der Lauf haengt die Anleitung danach einmal wieder an)
+      const skill = m.toolCallId && skillCalls.has(m.toolCallId) && m.ok !== false ? skillNameAus(m.content) : ''
+      if (skill) return { ...m, content: skillGeladen(skill), tokens: undefined }
       const kept = readFileOutline(m.content)
       if (kept) return { ...m, content: kept, tokens: undefined }
       const lines = m.content.split('\n').length

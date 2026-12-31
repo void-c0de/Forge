@@ -8,7 +8,8 @@ import { orte, resolveForWrite, toRel } from './paths'
 import { hashLines, hashText, splitLines } from './hash'
 import { dekodiere, kodiere, KEIN_TEXT, type Kodierung } from './datei-text'
 import { eolsNachEdits, setzeZeilen, zerlegeZeilen } from '../zeilenenden'
-import { ankerAusschnitt, EDIT_CONTEXT, EDIT_SNIPPET_MAX, findFuzzyHashRange, resolveOldTextEdit, selfHealExcerpt } from './edit_file'
+import { ankerAusschnitt, EDIT_CONTEXT, EDIT_SNIPPET_MAX, frischeNummern, hashPassteNicht, resolveOldTextEdit, selfHealExcerpt, verlegtHinweis, verorte, wiederholtHinweis } from './edit_file'
+import { fingerabdruck, type AnzeigeOrt } from '../context/read-ledger'
 
 export const MULTI_EDIT_TOOL = 'multi_edit'
 /** Hoechstens so viele Aenderungen je Aufruf (mehr = lieber write_file). */
@@ -22,6 +23,11 @@ export interface LineEdit {
   oldText?: string
   newLinesOverride?: string[]
   fuzzyNote?: string
+  /** Welle 89: Nummer im Aufruf (1-basiert), Stelle durch die Pruefsumme belegt, bzw. Pruefsumme passt auf mehrere andere Stellen (Text der Ablehnung) */
+  nr?: number
+  belegt?: boolean
+  mehrdeutig?: string
+  veraltet?: boolean
 }
 
 /** edits-Argument (Array oder JSON-Text aus dem Text-Fallback) -> Liste; Fehlertext bei falscher Form. */
@@ -53,19 +59,21 @@ const bereichUngueltig = (e: LineEdit, lineCount: number): boolean =>
 const bereichFehler = (i: number, e: LineEdit, lineCount: number): string => `Änderung ${i + 1}: ungültiger Bereich ${e.start}-${e.end}; Datei hat ${lineCount} Zeilen.`
 
 /**
- * Welle 38: Loest old_text und verschobene expected_hash (+-5 Zeilen) gegen die echten Dateizeilen auf. Welle 87: prueft ALLE Eintraege und
+ * Welle 38: Loest old_text und verschobene expected_hash gegen die echten Dateizeilen auf. Welle 87: prueft ALLE Eintraege und
  * nennt alle Fehler in einer Antwort (je Zeile einer, die ersten mit Ausschnitt der gemeinten Stelle) - vorher nur den ersten.
+ * Welle 89: verschobene Zeilen wie edit_file (verorte): sicher verlegt, oder bei zwei moeglichen Stellen abgelehnt. anzeigeZu = Tabelle im Lese-Buch.
  */
-export function bindEditsToFile(edits: LineEdit[], lines: string[]): LineEdit[] | string {
+export function bindEditsToFile(edits: LineEdit[], lines: string[], anzeigeZu?: (hash: string, start: number, end: number) => AnzeigeOrt | null, nachfragen?: LineEdit[]): LineEdit[] | string {
   const bound: LineEdit[] = []
   const fehler: string[] = []
   let ausschnitte = 0
-  let oldTextFehler = false
-  for (const [i, e] of edits.entries()) {
+  let ablehnen = false
+  for (const [i, roh] of edits.entries()) {
+    const e = { ...roh, nr: i + 1 }
     if (e.oldText !== undefined) {
       const m = resolveOldTextEdit(lines, e.oldText, e.newContent)
       if (!m.ok) {
-        oldTextFehler = true
+        ablehnen = true
         const ex = m.anchorLine && ausschnitte++ < FEHLER_MIT_AUSSCHNITT ? `\nAktueller Ausschnitt um Zeile ${m.anchorLine}:\n${ankerAusschnitt(lines, m.anchorLine, m.anchorEnd ?? m.anchorLine).text}` : ''
         fehler.push(`Änderung ${i + 1}: ${m.error}${ex}`)
         continue
@@ -73,20 +81,27 @@ export function bindEditsToFile(edits: LineEdit[], lines: string[]): LineEdit[] 
       bound.push({ ...e, start: m.start, end: m.end, newLinesOverride: m.newLines })
       continue
     }
-    if (Number.isInteger(e.start) && Number.isInteger(e.end) && e.start >= 1 && e.end >= e.start && e.end <= lines.length && e.expectedHash !== '') {
-      if (hashLines(lines.slice(e.start - 1, e.end)) !== e.expectedHash) {
-        const fuzzy = findFuzzyHashRange(lines, e.start, e.end, e.expectedHash)
-        if (fuzzy) {
-          bound.push({ ...e, start: fuzzy.start, end: fuzzy.end, fuzzyNote: `${e.start}-${e.end}→${fuzzy.start}-${fuzzy.end}` })
-          continue
-        }
+    if (Number.isInteger(e.start) && Number.isInteger(e.end) && e.start >= 1 && e.end >= e.start - 1 && e.expectedHash !== '') {
+      const o = verorte(lines, e.start, e.end, e.expectedHash, anzeigeZu?.(e.expectedHash, e.start, e.end) ?? null, newLinesOf(e))
+      if (o.art === 'zweifel') {
+        ablehnen = true
+        fehler.push(`Änderung ${i + 1}: ${o.text}`)
+        if (o.nochmal) nachfragen?.push(e) // nachfragen: diese Eintraege haben gesagt bekommen, was ein unveraenderter zweiter Aufruf aendert
+        continue
       }
+      if (o.art === 'verlegt') {
+        bound.push({ ...e, start: o.start, end: o.end, belegt: true, fuzzyNote: `Änderung ${i + 1}: ${verlegtHinweis(e.start, o)}${o.wiederholt ? `; ${wiederholtHinweis(o)}` : ''}` })
+        continue
+      }
+      if (bereichUngueltig(e, lines.length)) fehler.push(bereichFehler(i, e, lines.length))
+      bound.push({ ...e, ...(o.art === 'belegt' ? { belegt: true, ...(o.wiederholt ? { fuzzyNote: `Änderung ${i + 1}: ${wiederholtHinweis(e)}` } : {}) } : {}), ...(o.art === 'mehrdeutig' || o.art === 'veraltet' ? { mehrdeutig: o.text, ...(o.art === 'veraltet' ? { veraltet: true } : {}) } : {}) })
+      continue
     }
     // ungueltige Bereiche nur mitnennen, wenn es ohnehin eine Ablehnung gibt (sonst meldet sie checkLineEdits wie bisher)
     if (bereichUngueltig(e, lines.length)) fehler.push(bereichFehler(i, e, lines.length))
     bound.push(e)
   }
-  return oldTextFehler ? fehler.join('\n') : bound
+  return ablehnen ? fehler.join('\n') : bound
 }
 
 /** Prueft Bereiche gegen die Zeilenzahl und auf Ueberlappung; sortiert nach Position. Fehlertext (Welle 87: alle Fehler, je Zeile einer) oder sortierte Liste. */
@@ -206,29 +221,46 @@ export const multiEditTool: ToolDefinition = {
     }
     const hadTrailingNl = text.endsWith('\n')
     const { lines, eols } = zerlegeZeilen(text)
-    const bound = bindEditsToFile(parsed, lines)
+    const nachfragen: LineEdit[] = []
+    const bound = bindEditsToFile(parsed, lines, ctx.readLedger ? (h, s, e) => ctx.readLedger!.anzeigeZu(abs, hashText(text), h, s, e) : undefined, nachfragen)
     if (typeof bound === 'string') {
       ctx.readCache?.set(abs, hashText(text))
-      return { ok: false, output: `multi_edit abgelehnt (nichts geschrieben): ${bound}` }
+      const out = `multi_edit abgelehnt (nichts geschrieben): ${bound}`
+      ctx.readLedger?.merkeAnzeigen(abs, hashText(text), out.split('\n'), lines) // Welle 89: die gezeigten Stellen tragen Pruefsummen
+      for (const e of nachfragen) ctx.readLedger?.merkeNachfrage(abs, hashText(text), e.expectedHash, e.start, e.end, fingerabdruck(newLinesOf(e).join('\n')))
+      return { ok: false, output: out }
     }
+    // Welle 89: einmal gezeigt, dann gilt das Wort des Modells - Anzeigen, die es nach einem fremden Eingriff nicht mehr gibt, fallen aus der Tabelle
+    for (const e of bound) if (e.veraltet) ctx.readLedger?.vergissAnzeige(abs, e.expectedHash)
     const sorted = checkLineEdits(bound, lines.length)
     if (typeof sorted === 'string') return { ok: false, output: `multi_edit abgelehnt (nichts geschrieben): ${sorted}` }
     // Lese-Pflicht wie edit_file: Datei seit read_file unveraendert ODER jede Aenderung per old_text / expected_hash belegt
     const cached = ctx.readCache?.get(abs)
     const unchangedSinceRead = cached !== undefined && cached === hashText(text)
-    const verifiedEdit = (e: LineEdit): boolean => e.oldText !== undefined || (e.expectedHash !== '' && hashLines(lines.slice(e.start - 1, e.end)) === e.expectedHash)
+    const verifiedEdit = (e: LineEdit): boolean => e.oldText !== undefined || e.belegt === true || (e.expectedHash !== '' && hashLines(lines.slice(e.start - 1, e.end)) === e.expectedHash)
     if (!unchangedSinceRead && !sorted.every(verifiedEdit)) {
       if (ctx.readCache) {
         const reason = cached === undefined ? 'noch nicht gelesen' : 'seit dem letzten Lesen veraendert'
         const first = sorted[0]!
         const ex = selfHealExcerpt(lines, first.start, first.end)
         ctx.readCache.set(abs, hashText(text))
+        ctx.readLedger?.merkeAnzeigen(abs, hashText(text), ex.text.split('\n'), lines)
         return { ok: false, output: `multi_edit abgelehnt: ${rel} ist ${reason} (normalerweise zuerst read_file, nichts geschrieben). Aktueller Ausschnitt Zeilen ${ex.from}-${ex.to} von ${lines.length} (Datei gilt jetzt als gelesen):\n${ex.text}` }
       }
       const bad = sorted.find((e) => !verifiedEdit(e))!
       const actual = hashLines(lines.slice(bad.start - 1, bad.end))
       return { ok: false, output: `Hash-Konflikt in ${rel} Zeilen ${bad.start}-${bad.end}: erwartet ${bad.expectedHash || '(leer)'}, aktuell ${actual}. Nichts geschrieben – lies den Bereich erneut.` }
     }
+    // Welle 89: Pruefsumme gehoert nachweislich zu anderen Zeilen -> nicht mehr still aendern
+    const mehr = sorted.filter((e) => e.mehrdeutig)
+    if (mehr.length) {
+      const ex = selfHealExcerpt(lines, mehr[0]!.start, mehr[0]!.end)
+      ctx.readLedger?.merkeAnzeigen(abs, hashText(text), ex.text.split('\n'), lines)
+      return { ok: false, output: `multi_edit abgelehnt (nichts geschrieben): ${mehr.map((e) => `Änderung ${e.nr}: ${e.mehrdeutig}`).join('\n')}\nAktueller Ausschnitt Zeilen ${ex.from}-${ex.to} von ${lines.length}:\n${ex.text}` }
+    }
+    // Welle 89: was edit_file meldet, meldet multi_edit auch - verlegte Bereiche und Pruefsummen, die nicht passten (bisher still)
+    const unpassend = sorted.filter((e) => !verifiedEdit(e) && e.expectedHash !== '')
+    const hinweise = [...sorted.filter((e) => e.fuzzyNote).map((e) => `${e.fuzzyNote}.`), ...unpassend.map((e) => `Änderung ${e.nr}: ${hashPassteNicht(e.expectedHash, hashLines(lines.slice(e.start - 1, e.end)))}`)]
     const { result, placed, steps } = applyLineEdits(lines, sorted)
     const out = setzeZeilen(result, eolsNachEdits(eols, sorted.map((e) => ({ start: e.start, end: e.end, neu: newLinesOf(e).length }))), hadTrailingNl)
     const bytes = kodiere(out, kodierung)
@@ -248,8 +280,12 @@ export const multiEditTool: ToolDefinition = {
     }
     const removed = placed.reduce((a, p) => a + p.removed, 0)
     const inserted = placed.reduce((a, p) => a + p.newCount, 0)
-    const head = `bearbeitet: ${rel} (${sorted.length} Änderung${sorted.length === 1 ? '' : 'en'}: ${removed} Zeilen entfernt, ${inserted} eingefügt; jetzt ${result.length} Zeilen)`
+    ctx.readLedger?.merkeAnzeigen(abs, hashText(out), snip.lines, result) // Welle 89
+    const head = `bearbeitet: ${rel} (${sorted.length} Änderung${sorted.length === 1 ? '' : 'en'}: ${removed} Zeilen entfernt, ${inserted} eingefügt; jetzt ${result.length} Zeilen)${hinweise.length ? ` ${hinweise.join(' ')}` : ''}`
     const map = sorted.map((e, i) => `  ${e.start}-${e.end} → jetzt ${placed[i].newCount ? `${placed[i].start}-${placed[i].start + placed[i].newCount - 1}` : `gelöscht (vor ${placed[i].start})`}`)
-    return { ok: true, output: [head, 'Neue Positionen:', ...map, ...snip.lines].join('\n') }
+    // Welle 89: hinter der letzten Aenderung haben sich die Zeilen verschoben -> frische Pruefsumme fuer die Nummern von jetzt (wie edit_file)
+    const letzte = placed[placed.length - 1]!
+    const frisch = result.length !== lines.length ? frischeNummern(ctx.readLedger, abs, hashText(out), result, letzte.start + letzte.newCount, snip.lines) : []
+    return { ok: true, output: [head, 'Neue Positionen:', ...map, ...frisch, ...snip.lines].join('\n') }
   }
 }

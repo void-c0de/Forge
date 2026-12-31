@@ -1,6 +1,6 @@
 // Welle 6 (Agent CORE-B): Skills-Ordner. Ein Skill ist ein Ordner mit einer SKILL.md:
 //   Kopf (erste Zeilen "name: <name>" / "description: <eine Zeile>" ODER YAML-Front-Matter zwischen "---"-Zeilen),
-//   danach die Anleitung als Markdown. Fehlt "name", gilt der Ordnername.
+//   danach die Anleitung als Markdown. Fehlt "name", gilt der Ordnername. Welle 90: ein Wert darf ueber mehrere eingerueckte Zeilen gehen.
 // Fundorte: global <globalDir>/<name>/SKILL.md (%APPDATA%\Forge\skills) und je Projekt <cwd>/.forge/skills/<name>/SKILL.md.
 // Bei gleichem Namen gewinnt der Projekt-Skill. Reine Node-Funktionen, kein Electron-Import, nichts hier darf werfen.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -30,6 +30,14 @@ export function normalizeSkillName(raw: string): string {
 
 const stripQuotes = (s: string): string => s.trim().replace(/^(["'])(.*)\1$/, '$2').trim()
 const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim()
+/**
+ * Welle 90: eingerueckte Folgezeile eines Kopf-Werts (YAML). "description: >-" bzw. "|" (Blockzeichen, der Text steht darunter) und ein
+ * schlichter Wert ueber mehrere Zeilen werden zu einem Text - vorher blieb vom Blockzeichen nur ">-" als Beschreibung uebrig.
+ */
+function folgeZeile(bisher: string, zeile: string): string {
+  const t = zeile.trim()
+  return !bisher || /^[>|][+-]?\d*$/.test(bisher) ? t : `${bisher} ${t}`
+}
 
 /**
  * Liest den Kopf einer SKILL.md. Beide Formate:
@@ -46,19 +54,23 @@ export function parseSkillHead(md: string, fallbackName = ''): SkillHead {
   if (/^---\s*$/.test(lines[0] ?? '')) {
     // YAML-Front-Matter
     let end = -1
+    let last = ''
     for (let i = 1; i < lines.length; i++) {
       if (/^(---|\.\.\.)\s*$/.test(lines[i])) {
         end = i
         break
       }
       const m = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(lines[i])
-      if (m) fields[m[1].toLowerCase()] = stripQuotes(m[2])
+      if (m) fields[(last = m[1].toLowerCase())] = stripQuotes(m[2])
+      else if (last && /^\s+\S/.test(lines[i])) fields[last] = folgeZeile(fields[last], lines[i])
+      else if (lines[i].trim()) last = ''
     }
     bodyStart = end >= 0 ? end + 1 : 0
     if (end < 0) Object.keys(fields).forEach((k) => delete fields[k]) // kein Abschluss -> kein Kopf
   } else {
     // Lose Kopfzeilen: "name:"/"description:" am Anfang, Leerzeilen davor erlaubt, Ende beim ersten anderen Inhalt
     let i = 0
+    let last = ''
     while (i < lines.length) {
       const line = lines[i]
       if (line.trim() === '') {
@@ -69,8 +81,9 @@ export function parseSkillHead(md: string, fallbackName = ''): SkillHead {
         break
       }
       const m = /^(name|description)\s*:\s*(.*)$/i.exec(line)
-      if (!m) break
-      fields[m[1].toLowerCase()] = stripQuotes(m[2])
+      if (m) fields[(last = m[1].toLowerCase())] = stripQuotes(m[2])
+      else if (last && /^\s+\S/.test(line)) fields[last] = folgeZeile(fields[last], line)
+      else break
       i++
     }
     bodyStart = Object.keys(fields).length ? i : 0
@@ -78,7 +91,9 @@ export function parseSkillHead(md: string, fallbackName = ''): SkillHead {
 
   // Kein weiterer Rueckfall: ein Name, den readSkill()/use_skill ablehnen wuerden, darf nicht in der Liste landen.
   const name = normalizeSkillName(fields.name ?? '') || normalizeSkillName(fallbackName)
-  const description = oneLine(fields.description ?? '').slice(0, DESCRIPTION_MAX)
+  // Welle 90: ein Blockzeichen ohne Text darunter ist keine Beschreibung
+  const roh = /^[>|][+-]?\d*$/.test(fields.description ?? '') ? '' : fields.description ?? ''
+  const description = oneLine(stripQuotes(oneLine(roh))).slice(0, DESCRIPTION_MAX)
   const body = lines.slice(bodyStart).join('\n').trim()
   return { name, description, body }
 }

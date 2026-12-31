@@ -4,6 +4,7 @@
 // werden erkannt, Neuversuche nur solange der Prompt noch nicht eingelesen war, Server-Vorgaben (Temperatur, Denk-Budget).
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Agent } from 'undici'
+import { HARNESS_SKILL_PREFIX } from '../skills/wieder'
 import { DEFAULT_CONTEXT_WINDOW, HARNESS_NOTES_PREFIX, HARNESS_STEER_PREFIX, IMAGE_NOT_SENT, REASONING_BUDGET_MESSAGE, imagePlaceholder, type ChatImage, type ChatMessage, type ModelConfig, type ToolCall, type UsageStats } from '../types'
 import { estimateTokens } from '../context/tokens'
 import { lastOnSlot, markSentAborted, mergeTimings, parseTimings, promptSegments, recordSentPrompt, type PromptSeg, type PromptTimings, type SentPrompt } from './kvcache'
@@ -400,7 +401,7 @@ function base(cfg: ModelConfig): string {
 /** Harness-Nachrichten, die eigene Benutzer-Nachrichten bleiben: Lernspeicher am Laufende und der Notizblock nach einer Kompression
  *  (dort wird der Verlauf ohnehin neu eingelesen). Welle 35: Kritiker-Auftrag faltet nach einem Tool-Ergebnis (z. B. Auto-Verify)
  *  ebenfalls an dieses Ergebnis, damit die Chat-Vorlage die bisherigen Schritte nicht neu rendert. */
-const NO_FOLD_PREFIXES = [HARNESS_NOTES_PREFIX, '[Harness] Lernspeicher']
+const NO_FOLD_PREFIXES = [HARNESS_NOTES_PREFIX, '[Harness] Lernspeicher', HARNESS_SKILL_PREFIX] // Welle 90: wieder angehaengte Skill-Anleitungen
 
 /** Wird diese Nachricht im Request an das vorige Tool-Ergebnis angehaengt (Welle 20)? */
 export function foldsIntoToolResult(m: Pick<ChatMessage, 'role' | 'content'>): boolean {

@@ -1,5 +1,6 @@
 // Welle 33 B3: erfundener Mini-Sprachserver fuer Tests (JSON-RPC ueber stdio). Kennt nur erfundene Regeln:
 // Zeilen mit FEHLER_X -> Fehler, Zeilen mit WARNUNG_X -> Warnung, Zeilen mit IMPORT_X -> Umgebungsfehler (reportMissingImports).
+// Welle 89: Zeilen mit NUTZT_Y -> Fehler, solange keine Zeile DEFINIERT_Y enthaelt.
 // definition: "function <wort>" in einer offenen Datei; references: alle anderen Vorkommen des Wortes.
 const docs = new Map()
 // Welle 34: Zeile KONFIG_X -> Fehler mit Startargumenten, initializationOptions und Einstellungen (JSON), um die Uebergabe zu pruefen
@@ -27,6 +28,8 @@ const publish = (uri) => {
     if (l.includes('WARNUNG_X')) diagnostics.push({ range: at('WARNUNG_X'), severity: 2, message: 'erfundene Warnung' })
     if (l.includes('KONFIG_X')) diagnostics.push({ range: at('KONFIG_X'), severity: 1, message: 'KONFIG ' + JSON.stringify(seen) })
     if (l.includes('IMPORT_X')) diagnostics.push({ range: at('IMPORT_X'), severity: 1, code: 'reportMissingImports', message: 'Import fehlt (Umgebung)' })
+    // Welle 89: Fehler, der von einer ANDEREN Zeile abhaengt - NUTZT_Y ist nur ohne eine Zeile mit DEFINIERT_Y ein Fehler
+    if (l.includes('NUTZT_Y') && !lines.some((x) => x.includes('DEFINIERT_Y'))) diagnostics.push({ range: at('NUTZT_Y'), severity: 1, message: 'erfundener Fehler: NUTZT_Y ist nicht definiert', source: 'fake' })
   })
   setTimeout(() => send({ method: 'textDocument/publishDiagnostics', params: { uri, diagnostics } }), 20)
 }

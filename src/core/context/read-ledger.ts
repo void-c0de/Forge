@@ -36,6 +36,57 @@ interface FileState {
   reads: number // Lese-Zaehler (grep anteilig)
   changed: Set<number> // per edit_file geaenderte Zeilen seit dem letzten Lesen (aktuelle Nummern)
   outline?: { callId: string; step: number }
+  // Welle 89: lueckenlose Reihe der eigenen Aenderungen (edit_file/multi_edit) seit dem letzten unbemerkten Eingriff, und die gezeigten Pruefsummen
+  schritte: Schritt[]
+  epoche: number
+  anzeigen: Anzeige[]
+  nachfragen: Nachfrage[]
+}
+
+/** Welle 89: eine eigene Aenderung - Zeilen start..end (Stand davor) wurden durch newCount Zeilen ersetzt. runde = Modellrunde (fehlt = unbekannt). */
+export interface Schritt { start: number; end: number; newCount: number; runde?: number }
+/** Welle 89: eine gezeigte Pruefsumme „hash(from-to)=…“. seit/epoche: Stelle in der Reihe der eigenen Aenderungen; zeilen: Fingerabdruck je gezeigter Zeile. */
+interface Anzeige { hash: string; from: number; to: number; seit: number; epoche: number; zeilen: Int32Array | null; totSeit?: number }
+/** Welle 89: eine Ablehnung „zwei Stellen“ fuer genau diesen Aufruf (Pruefsumme, Nummern, Fingerabdruck von new_content) im Dateistand fileHash. */
+interface Nachfrage { hash: string; start: number; end: number; neu: number; fileHash: string; antwort: number | undefined; callId: string }
+/** Welle 89: so viele Nachfragen je Datei bleiben gemerkt. */
+const NACHFRAGEN_MAX = 20
+/**
+ * Welle 89: Antwort der Tabelle. schritte = alle eigenen Aenderungen seit der Anzeige; null = dazwischen hat etwas anderes die Datei veraendert -
+ * dann helfen nur die Fingerabdruecke der gezeigten Zeilen (zeilen[i] gehoert zu Zeile from + i; null = Anzeige zu gross, nicht gemerkt).
+ * neuAb: ab diesem Schritt stammen die Aenderungen aus der LAUFENDEN Antwort des Modells - deren Verschiebungen kann es noch nicht kennen.
+ * gefragt: fuer genau diese Nummern und diese Pruefsumme wurde in einer FRUEHEREN Antwort schon einmal nachgefragt (zwei Stellen gezeigt), die
+ * Datei ist seither unveraendert und die Nachfrage steht noch im Verlauf - je Eintrag der Fingerabdruck des new_content von damals.
+ */
+export interface AnzeigeOrt { from: number; to: number; schritte: Schritt[] | null; neuAb: number; zeilen: Int32Array | null; gefragt?: number[] }
+/** Welle 89: Anzeigen bis zu dieser Laenge merken sich ihre Zeilen (4 Byte je Zeile). */
+export const ANZEIGE_ZEILEN_MAX = 4000
+/** Welle 89: Fingerabdruck einer Zeile (FNV-1a, 32 Bit; ohne CR) - nur zum Wiederfinden, nichts wird daraus zurueckgewonnen. */
+export function fingerabdruck(zeile: string): number {
+  let h = 0x811c9dc5
+  const n = zeile.endsWith('\r') ? zeile.length - 1 : zeile.length
+  for (let i = 0; i < n; i++) h = Math.imul(h ^ zeile.charCodeAt(i), 0x01000193)
+  return h | 0
+}
+/** Welle 89: so viele gezeigte Pruefsummen je Datei bleiben in der Tabelle (die aeltesten fallen heraus). */
+export const ANZEIGEN_MAX = 100
+const HASH_ZEILE = /^hash\((\d+)-(\d+)\)=([0-9a-f]{8})$/
+
+/**
+ * Welle 89: Wohin ist Zeile n (Nummer zur Zeit der Anzeige) durch die eigenen Aenderungen gewandert? ganz = die Zeile selbst steht noch da.
+ * Wurde sie ersetzt, zeigt n auf den Anfang bzw. das Ende dessen, was jetzt an ihrer Stelle steht (ganz = false).
+ */
+export function wandere(schritte: readonly Schritt[], n: number, seite: 'anfang' | 'ende'): { n: number; ganz: boolean } {
+  let ganz = true
+  for (const s of schritte) {
+    if (n < s.start) continue
+    if (n > s.end) n += s.newCount - (s.end - s.start + 1)
+    else {
+      ganz = false
+      n = seite === 'anfang' ? s.start : s.start + s.newCount - 1
+    }
+  }
+  return { n, ganz }
 }
 
 export interface ReadInput {
@@ -64,7 +115,12 @@ const pad = (n: number, w: number): string => String(n).padStart(w, '0')
 
 export class ReadLedger {
   /** Aktueller Tool-Aufruf (setzt agent.ts vor dispatchTool). Fehlt = nichts merken (Ausgabe dann wie ohne Buch). */
-  current: { callId: string; step: number } | null = null
+  /** Welle 89: antwort = fortlaufende Nummer der Modell-Antwort im ganzen Lauf (step beginnt je Etappe wieder bei 1); fehlt = step. */
+  current: { callId: string; step: number; antwort?: number } | null = null
+  /** Welle 89: Woran Aufrufe derselben Modell-Antwort erkannt werden. */
+  private antwort(): number | undefined {
+    return this.current?.antwort ?? this.current?.step
+  }
   private files = new Map<string, FileState>()
   private inContext: (callId: string) => boolean = () => false
 
@@ -76,7 +132,7 @@ export class ReadLedger {
   private state(abs: string): FileState {
     let st = this.files.get(abs)
     if (!st) {
-      st = { fileHash: null, lines: new Map(), reads: 0, changed: new Set() }
+      st = { fileHash: null, lines: new Map(), reads: 0, changed: new Set(), schritte: [], epoche: 0, anzeigen: [], nachfragen: [] }
       this.files.set(abs, st)
     }
     return st
@@ -88,8 +144,97 @@ export class ReadLedger {
       st.lines.clear()
       st.changed.clear()
       st.outline = undefined
+      // Welle 89: die Reihe der eigenen Aenderungen ist unterbrochen - aeltere Anzeigen lassen sich nur noch am Inhalt wiederfinden
+      st.schritte = []
+      st.epoche++
     }
     st.fileHash = hash
+  }
+
+  /**
+   * Welle 89: Tabelle „gezeigte Pruefsumme -> Datei, von, bis“. Liest die Zeilen „hash(a-b)=…“ aus einer Werkzeug-Ausgabe (Dateizeilen beginnen
+   * dort immer mit „NNN|“, koennen also keine vortaeuschen). lines = die ganze Datei in dem Stand, zu dem die Ausgabe gehoert.
+   */
+  merkeAnzeigen(abs: string, fileHash: string, ausgabe: readonly string[], lines: readonly string[]): void {
+    const st = this.state(abs)
+    this.sync(st, fileHash)
+    for (const z of ausgabe) {
+      const m = HASH_ZEILE.exec(z)
+      if (!m) continue
+      const from = Number(m[1])
+      const to = Number(m[2])
+      if (from < 1 || to < from || to > lines.length) continue
+      const zeilen = to - from + 1 <= ANZEIGE_ZEILEN_MAX ? Int32Array.from({ length: to - from + 1 }, (_, i) => fingerabdruck(lines[from - 1 + i]!)) : null
+      st.anzeigen.push({ hash: m[3]!, from, to, seit: st.schritte.length, epoche: st.epoche, zeilen })
+    }
+    if (st.anzeigen.length > ANZEIGEN_MAX) st.anzeigen.splice(0, st.anzeigen.length - ANZEIGEN_MAX)
+  }
+
+  /**
+   * Welle 89: Anzeigen mit dieser Pruefsumme, die sich nach einem fremden Eingriff nicht mehr wiederfinden lassen, gelten ab der NAECHSTEN Antwort
+   * des Modells nicht mehr (es hat dann den Stand von heute gezeigt bekommen). In der laufenden Antwort bleiben sie: weitere Aufrufe derselben
+   * Antwort hat das Modell geschrieben, bevor es die Ablehnung sehen konnte.
+   */
+  vergissAnzeige(abs: string, hash: string): void {
+    const st = this.files.get(abs)
+    if (!st) return
+    const runde = this.antwort()
+    if (runde === undefined) st.anzeigen = st.anzeigen.filter((a) => a.hash !== hash || a.epoche === st.epoche)
+    else for (const a of st.anzeigen) if (a.hash === hash && a.epoche !== st.epoche && a.totSeit === undefined) a.totSeit = runde
+  }
+
+  /** Welle 89: juengste Anzeige mit dieser Pruefsumme, in der start..end liegt (Einfuegen: end = start - 1). fileHash = Datei jetzt. */
+  anzeigeZu(abs: string, fileHash: string, hash: string, start: number, end: number): AnzeigeOrt | null {
+    const st = this.files.get(abs)
+    if (!st) return null
+    for (let i = st.anzeigen.length - 1; i >= 0; i--) {
+      const a = st.anzeigen[i]!
+      if (a.hash !== hash || start < a.from || end > a.to || start > a.to + 1) continue
+      if (a.totSeit !== undefined && a.totSeit !== this.antwort()) continue
+      const lueckenlos = a.epoche === st.epoche && st.fileHash === fileHash
+      const schritte = lueckenlos ? st.schritte.slice(a.seit) : null
+      const runde = this.antwort()
+      const neu = schritte && runde !== undefined ? schritte.findIndex((s) => s.runde === runde) : -1
+      const gefragt = runde === undefined ? [] : st.nachfragen.filter((n) => n.hash === hash && n.start === start && n.end === end && n.fileHash === fileHash && n.antwort !== undefined && n.antwort !== runde && this.inContext(n.callId)).map((n) => n.neu)
+      return { from: a.from, to: a.to, zeilen: a.zeilen, schritte, neuAb: neu < 0 ? (schritte?.length ?? 0) : neu, ...(gefragt.length ? { gefragt } : {}) }
+    }
+    return null
+  }
+
+  /**
+   * Welle 89: Dieser Aufruf wurde mit „zwei Stellen“ abgelehnt, und die Ablehnung hat gesagt, was ein unveraenderter zweiter Aufruf aendert.
+   * neu = Fingerabdruck von new_content. Gilt nur, solange die Datei so bleibt (fileHash) und die Ablehnung im Verlauf steht.
+   */
+  merkeNachfrage(abs: string, fileHash: string, hash: string, start: number, end: number, neu: number): void {
+    if (!this.current) return
+    const st = this.state(abs)
+    st.nachfragen.push({ hash, start, end, neu, fileHash, antwort: this.antwort(), callId: this.current.callId })
+    if (st.nachfragen.length > NACHFRAGEN_MAX) st.nachfragen.splice(0, st.nachfragen.length - NACHFRAGEN_MAX)
+  }
+
+  /**
+   * Welle 89: Nach einer eigenen Aenderung, die Zeilen verschoben hat - die groesste noch gueltige Anzeige, in der verschobene Zeilen (ab Zeile ab)
+   * liegen, in den Nummern von jetzt. edit_file nennt dazu eine frische Pruefsumme: wer mit neuen Nummern weiterarbeitet, hat dann auch eine
+   * Pruefsumme, die nur zu ihnen gehoert. null = keine solche Anzeige.
+   */
+  frischNach(abs: string, ab: number): { from: number; to: number } | null {
+    const st = this.files.get(abs)
+    if (!st) return null
+    let best: { from: number; to: number } | null = null
+    for (const a of st.anzeigen) {
+      if (a.epoche !== st.epoche || a.totSeit !== undefined || a.seit >= st.schritte.length) continue
+      const s = st.schritte.slice(a.seit)
+      const from = wandere(s, a.from, 'anfang').n
+      const to = wandere(s, a.to, 'ende').n
+      if (from >= ab || to < ab) continue // die Aenderung liegt nicht in dieser Anzeige, oder dahinter kommt nichts mehr
+      if (!best || to - from >= best.to - best.from) best = { from, to }
+    }
+    return best
+  }
+
+  /** Welle 89: Steht diese Pruefsumme schon in der Tabelle (dann sagt sie nichts Neues ueber die Nummern)? */
+  kenntHash(abs: string, hash: string): boolean {
+    return !!this.files.get(abs)?.anzeigen.some((a) => a.hash === hash)
   }
 
   readCount(abs: string): number {
@@ -187,6 +332,7 @@ export class ReadLedger {
       else parts.push(seg)
     }
     out.push(`${r.rel} (Zeilen ${r.start}-${r.end} von ${r.total})`, `hash(${r.start}-${r.end})=${r.hashOf(r.lines.slice(r.start - 1, r.end))}`)
+    this.merkeAnzeigen(r.abs, r.fileHash, out.slice(-1), r.lines) // Welle 89
     const ref = (s: Seg): string => {
       const k = s.seen!
       const moved = k.offset !== 0 ? ` – dort als Zeilen ${s.from + k.offset}-${s.to + k.offset}, seitdem um ${k.offset < 0 ? '+' : '-'}${Math.abs(k.offset)} verschoben` : ''
@@ -230,6 +376,7 @@ export class ReadLedger {
     for (let i = 0; i < e.newCount; i++) changed.add(e.start + i)
     st.changed = changed
     st.fileHash = e.hashAfter
+    st.schritte.push({ start: e.start, end: e.end, newCount: e.newCount, runde: this.antwort() }) // Welle 89
     for (const s of e.shown) for (let n = s.from; n <= s.to; n++) this.record(st, n, e.result[n - 1])
   }
 }
