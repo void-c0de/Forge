@@ -17,7 +17,7 @@ let app = ''
 let andere = ''
 let srv: MockServer
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'forge-w88-aussen-')))
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'forge-w88-aussen-')))
   app = join(root, 'projekt')
   andere = join(root, 'andere')
   for (const d of [join(app, 'dist'), andere]) mkdirSync(d, { recursive: true })

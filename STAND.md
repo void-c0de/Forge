@@ -5,6 +5,7 @@
 - **Schritt 12:** Löschen, Verschieben oder Überschreiben außerhalb des Projekts fragt in jedem Modus (`src/core/tools/befehl-aussen.ts`). Eine Frage je Befehl, sie zeigt Befehl und Ziel. Temp-Ordner und Forges Bereich bleiben frei. Skripte und Programme
   sind von außen nicht zu sehen. Gegenprobe mit über 700 üblichen Befehlen: keine Frage.
 - **Schritt 1, Messlatte:** Prompt-Anfang als Datei im Test, Zähler je Werkzeug in `werkzeug-zahlen.json` (nur Zahlen, einmal je Laufende), mehr Felder in der Ergebniszeile von `bench-forge`, neues `scripts/einlese-tempo.mjs`.
+- **Unter echtem Windows geprüft** (GitHub, `rd /s /q`, `del`, Junction): fragt, und ohne Ja bleibt alles stehen. Kurznamen (`RUNNER~1`) löst Forge richtig auf.
 - **Damit ist Teil 1 des Fahrplans fertig** (Schritte 1 bis 13).
 - **Geprüft:** @@GEPRUEFT@@
 - **Offen:** `npm run smoke` und `node scripts/einlese-tempo.mjs` am PC des Benutzers. Pfade mit anderen Variablen (`%APPDATA%`) und einige seltene Schreibweisen erkennt die Prüfung nicht (Liste in SPEC.md). Als Nächstes: Teil 2 (Schritte 14 bis 20).
