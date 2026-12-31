@@ -91,6 +91,8 @@ import { globalRulesBlock, repoRuleFiles, repoRulesBlock, subfolderRules, subRul
 import { afterEditNote, createHookRunner, hookBlockedOutput, hookCommandOf, type HookResult } from './hooks'
 // Welle 18b: Schleifen-Bremse (fast derselbe fehlgeschlagene Schritt bzw. derselbe Gedankensatz ohne Fortschritt)
 import { listProjectFiles, newStrayBinaries, strayNote } from './tools/stray-binaries'
+import { messageKey, viewFor, type CompressedView, type CompressedViewStore, type CoveringMessage } from './verlaufs-stand'
+export { messageKey, viewFor, type CompressedView, type CompressedViewStore } from './verlaufs-stand'
 import { offeneAufrufeNachtragen } from './offene-aufrufe'
 import { LoopBrake, LOOP_END_TAIL, LOOP_RETRY_NOTE, LOOP_SKIPPED, LOOP_STOP_AT, commandWrites, loopBrakeNote, loopCommandOf, loopRepeatNote, loopRepeatStopNote, loopStopNote, loopThoughts, normLoopPath, type LoopObservation } from './review/loop-brake'
 import { gitWorkingTreeNote } from './git/working-tree'
@@ -320,13 +322,6 @@ export const STAGE_COMPRESS_NEAR = 0.85
 /** Welle 27 Punkt 15: Huckepack-Kompression ab so vielen Tokens (darunter lohnt das Kuerzen nicht) und ihr Ziel. */
 export const PIGGYBACK_MIN_TOKENS = 25000
 export const PIGGYBACK_TARGET_TOKENS = 15000
-/** Schluessel einer Verlaufs-Nachricht (wie gespeichert): erkennt die Nachrichten einer Sitzung im naechsten Lauf wieder. */
-export function messageKey(m: ChatMessage): string {
-  const body = `${m.content}\u0000${m.toolCallId ?? ''}\u0000${m.toolCalls ? JSON.stringify(m.toolCalls) : ''}`
-  return `${m.role}|${m.createdAt}|${createHash('sha1').update(body).digest('hex').slice(0, 16)}`
-}
-/** Welle 27 Punkt 1: im Request zusammengefasste Nachricht - Schluessel der gespeicherten Nachrichten, die sie darstellt. */
-type CoveringMessage = ChatMessage & { covers?: string[] }
 /** Schluessel der gespeicherten Nachrichten, die eine Request-Nachricht darstellt (zusammengefasster Fix-Lauf: mehrere). */
 export function coverKeys(m: ChatMessage): string[] {
   return (m as CoveringMessage).covers ?? [messageKey(m)]
@@ -360,36 +355,6 @@ export function collapseFixRuns(messages: readonly ChatMessage[]): ChatMessage[]
     i = j
   }
   return out
-}
-/** Komprimierter Stand einer Sitzung: welche gespeicherten Nachrichten (covered) im letzten Request durch replacement ersetzt waren. */
-export interface CompressedView {
-  covered: string[]
-  replacement: ChatMessage[]
-}
-/**
- * Welle 87: der Stand, soweit er zu diesem Verlauf passt. Passt jeder Schluessel, ist es der Stand selbst. Fehlt nur das Ende des
- * abgedeckten Teils („Neu generieren“, „Bearbeiten“, Abzweig, Zurueckspulen) und stehen genau diese Nachrichten woertlich am Ende von
- * replacement, gilt der Stand ohne sie weiter: gesendet wird dann ein Anfang dessen, was schon gesendet war. Reicht die Stelle in den
- * zusammengefassten Teil oder hat sich vorn etwas geaendert: undefined (voller Verlauf, wie bisher).
- */
-export function viewFor(view: CompressedView | undefined, messages: readonly ChatMessage[]): CompressedView | undefined {
-  if (!view) return undefined
-  let n = 0
-  while (n < view.covered.length && n < messages.length && view.covered[n] === messageKey(messages[n])) n++
-  if (n === view.covered.length) return view
-  const weg = view.covered.length - n
-  const bleibt = view.replacement.length - weg
-  if (bleibt < 1) return undefined
-  for (let i = 0; i < weg; i++) {
-    const m = view.replacement[bleibt + i] as CoveringMessage
-    if (m.covers || messageKey(m) !== view.covered[n + i]) return undefined
-  }
-  return { covered: view.covered.slice(0, n), replacement: view.replacement.slice(0, bleibt) }
-}
-/** Welle 39 Punkt 3: dauerhafter Speicher der komprimierten Staende (Main: Datei je Chat). Fehlt = nur im Speicher (wie frueher). */
-export interface CompressedViewStore {
-  load(sessionId: string): CompressedView | undefined
-  save(sessionId: string, view: CompressedView): void
 }
 const VIEW_LIMIT = 20
 /** Map mit hoechstens VIEW_LIMIT Eintraegen (aelteste fliegen raus). */

@@ -49,7 +49,7 @@ describe('w87 Gegenprobe Schritt 10c: stockt Forge kurz, fehlt trotzdem kein End
     // erfundenes Skript: startet einen Helfer, der die Leitungen erbt, kurz danach die letzte Zeile schreibt und endet
     await writeFile(join(cwd, 'eltern.js'), `
 const { spawn } = require('node:child_process')
-const k = spawn(process.execPath, ['-e', 'setTimeout(() => { console.log("LETZTE-ZEILE") }, 120)'], { stdio: 'inherit' })
+const k = spawn(process.execPath, ['-e', 'setTimeout(() => { console.log("LETZTE-ZEILE") }, 120)'], { stdio: 'inherit', detached: process.platform === 'win32' }) // Windows beendet Kinder sonst mit dem Elternprozess
 k.unref()
 console.log('frueh')
 `)
@@ -57,8 +57,8 @@ console.log('frueh')
     const r = await runShell('node eltern.js', cwd, 20, undefined, undefined, undefined, (b) => {
       if (geblockt || !b.toString().includes('frueh')) return
       geblockt = true
-      // kurz nach dem Ende der Shell stockt der Prozess von Forge für 400 ms (z. B. große Datei speichern)
-      setTimeout(() => setImmediate(() => { for (const bis = Date.now() + 400; Date.now() < bis;) { /* besetzt */ } }), 60)
+      // kurz nach dem Ende der Shell stockt der Prozess von Forge für 1000 ms (z. B. große Datei speichern)
+      setTimeout(() => setImmediate(() => { for (const bis = Date.now() + 1000; Date.now() < bis;) { /* besetzt */ } }), 60)
     })
     expect(r.output).toContain('LETZTE-ZEILE')
     expect(r.rest).toBeUndefined()

@@ -13,7 +13,8 @@
         "Der PC schläft nicht mehr ein, solange Forge arbeitet, der Bildschirm darf ausgehen. Ausschalten kannst du es unter Verhalten: „Wach bleiben, solange Forge arbeitet“.",
         "Anleitungen von Skills und Antworten von MCP-Werkzeugen kommen ganz beim Modell an, auch mit langen Zeilen.",
         "Passt eine Änderung nicht, zeigt Forge dem Modell die richtige Stelle und alle Fehler auf einmal. Das spart Versuche.",
-        "Neu, auch am Handy: Hinter „/komprimieren“ kannst du schreiben, worauf die Zusammenfassung achten soll."
+        "Neu, auch am Handy: Hinter „/komprimieren“ kannst du schreiben, worauf die Zusammenfassung achten soll.",
+        "Arbeitskopien stimmen jetzt auch, wenn dein Projekt über eine Verknüpfung geöffnet ist."
       ]
     },
     {
@@ -22,6 +23,8 @@
       "datum": "2026-12-31",
       "build": 120,
       "hotfix": 1,
+      "app": 82,
+      "appHotfix": 1,
       "titel": "Deine Dateien sind besser geschützt",
       "punkte": [
         "Ändert Forge eine alte Windows-Datei, bleiben Umlaute und Zeilenenden heil. Kann Forge eine Datei nicht sicher ändern, rührt es sie nicht an und sagt es.",

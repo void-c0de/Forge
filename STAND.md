@@ -7,6 +7,7 @@
 - **Schritt 9:** Wach, solange ein Auftrag rechnet (`src/main/wach.ts`, Schalter unter Verhalten, an). Entwicklungsserver und verschobene Befehle zählen nicht.
 - **Schritt 10:** Am Zeitlimit zieht `run_command` in den Hintergrund um (höchstens 4 Prozesse, 30 Minuten), Stopp beendet ihn. Von sehr langer Ausgabe bleiben Anfang und Ende. Wartet eine Nachricht, kehrt `read_output` sofort zurück.
 - **Schritt 13:** Ablehnungen zeigen die passendste Stelle, alle Fehler auf einmal und die erlaubten Werkzeugnamen.
+- **Arbeitskopien, Fund aus dem Windows-Lauf:** Lag der Projektordner hinter einer Verknüpfung oder einem Windows-Kurznamen (`RUNNER~1`), arbeitete der Lauf außerhalb der Kopie. Den Unterordner nennt jetzt git selbst (`src/core/git/sandbox.ts`).
 - **Prüfung:** neuer Job `windows` in `pruefung.yml` (Befehle, Prozesse, Dateien echt unter Windows), vor dem Herausgeben auf dem Arbeitszweig gestartet.
 - **Geprüft:** @@GEPRUEFT@@
 - **Offen:** `npm run smoke`. Ein losgelöster Rest-Prozess (`start /b`) lässt sich unter Windows nicht immer beenden. Nach einem Abzweig zeigt die Kontext-Anzeige bis zum nächsten Auftrag zu viel. Als Nächstes: Schritte 11 und 12.

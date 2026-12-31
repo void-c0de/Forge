@@ -6,7 +6,7 @@
 // zurueckgespult, von Hand komprimiert), wird der Stand nicht genutzt. Bewusst ohne Electron (mit Temp-Ordnern testbar).
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { viewFor, type CompressedView, type CompressedViewStore } from '../core/agent'
+import { viewFor, type CompressedView, type CompressedViewStore } from '../core/verlaufs-stand'
 import type { ChatMessage } from '../core/types'
 import { writeFileAtomicSync } from '../core/fs-atomic'
 
