@@ -5,10 +5,15 @@ import { stat } from 'node:fs/promises'
 import type { DiffHunk, EditPreview, ToolCall } from '../types'
 import { resolveInCwd, toRel } from './paths'
 import type { Wurzel } from '../ordner'
-import { hashLines, splitLines } from './hash'
+import { hashText, splitLines } from './hash'
 import { applyHunks, computeHunks, hunkLabel, HUNKS_MAX_SELECTABLE, HUNKS_MAX_TEXT_CHARS } from '../diff/hunks'
 import { applyLineEdits, bindEditsToFile, checkLineEdits, parseLineEdits } from './multi_edit'
-import { findFuzzyHashRange, resolveOldTextEdit } from './edit_file'
+import { resolveOldTextEdit, verorte } from './edit_file'
+import type { AnzeigeOrt, ReadLedger } from '../context/read-ledger'
+
+/** Welle 89: Nachschlagen in der Tabelle der gezeigten Pruefsummen (wie edit_file/multi_edit) - die Vorschau zeigt dieselbe Stelle, die geaendert wird. */
+type Nachschlag = ((hash: string, start: number, end: number) => AnzeigeOrt | null) | undefined
+const nachschlag = (buch: ReadLedger | undefined, abs: string, old: string): Nachschlag => (buch ? (h, s, e) => buch.anzeigeZu(abs, hashText(old), h, s, e) : undefined)
 import { leseTextDatei } from './datei-text'
 
 /** Hoechstens so viele Zeichen je Seite (alt/neu) - laengere Texte werden an einer Zeilengrenze gekuerzt. */
@@ -85,7 +90,7 @@ export async function previewWriteFile(args: Record<string, unknown>, cwd: Wurze
 }
 
 /** edit_file-Bereich aufloesen (old_text oder start_line..end_line inkl. +-5 Fuzzy-Hash). */
-function resolveSingleEdit(lines: string[], args: Record<string, unknown>): { start: number; end: number; oldLines: string[]; newLines: string[] } | null {
+function resolveSingleEdit(lines: string[], args: Record<string, unknown>, zu?: Nachschlag): { start: number; end: number; oldLines: string[]; newLines: string[] } | null {
   if (typeof args.old_text === 'string' && args.old_text !== '') {
     const m = resolveOldTextEdit(lines, args.old_text, String(args.new_content ?? ''))
     if (!m.ok) return null
@@ -93,26 +98,26 @@ function resolveSingleEdit(lines: string[], args: Record<string, unknown>): { st
   }
   let start = Number(args.start_line)
   let end = Number(args.end_line)
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start - 1 || end > lines.length || start > lines.length + 1) return null
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start - 1) return null
   const expected = String(args.expected_hash ?? '').trim().toLowerCase()
-  if (expected && end >= start && hashLinesForPreview(lines, start, end) !== expected) {
-    const fuzzy = findFuzzyHashRange(lines, start, end, expected)
-    if (fuzzy) { start = fuzzy.start; end = fuzzy.end }
+  if (expected) {
+    // Welle 89: wie edit_file - mit den neuen Zeilen (gleiches Ergebnis an beiden Stellen = kein Zweifel) und vor der Bereichspruefung
+    // (Nummern einer Anzeige, die es heute nicht mehr gibt, werden verlegt)
+    const o = verorte(lines, start, end, expected, zu?.(expected, start, end) ?? null, editLines(lines, start, end, args.new_content).newLines)
+    if (o.art === 'zweifel') return null // edit_file lehnt ab
+    if (o.art === 'verlegt') { start = o.start; end = o.end }
   }
+  if (end > lines.length || start > lines.length + 1) return null
   const el = editLines(lines, start, end, args.new_content)
   return { start, end, oldLines: el.oldLines, newLines: el.newLines }
 }
 
-function hashLinesForPreview(lines: string[], start: number, end: number): string {
-  return end >= start ? hashLines(lines.slice(start - 1, end)) : ''
-}
-
 /** Vorschau fuer edit_file: ersetzte Zeilen start_line..end_line bzw. old_text gegen new_content (gleiche Regeln wie edit_file). */
-export async function previewEditFile(args: Record<string, unknown>, cwd: Wurzel): Promise<EditPreview | undefined> {
+export async function previewEditFile(args: Record<string, unknown>, cwd: Wurzel, buch?: ReadLedger): Promise<EditPreview | undefined> {
   const abs = resolveInCwd(cwd, String(args.path ?? ''))
   const old = await readCurrent(abs)
   if (old === null) return undefined // edit_file schlaegt ohnehin fehl
-  const r = resolveSingleEdit(splitLines(old), args)
+  const r = resolveSingleEdit(splitLines(old), args, nachschlag(buch, abs, old))
   if (!r) return undefined
   return result(toRel(cwd, abs), true, r.start, r.end, r.oldLines.join('\n'), r.newLines.join('\n'), { oldRaw: linesAsDiffText(r.oldLines), newRaw: linesAsDiffText(r.newLines) })
 }
@@ -121,10 +126,10 @@ export async function previewEditFile(args: Record<string, unknown>, cwd: Wurzel
  * Welle 33: multi_edit als EIN Bereich (erste bis letzte geaenderte Zeile des alten Stands) gegen denselben Bereich im neuen Stand.
  * null = Aenderungen ungueltig (das Tool lehnt dann ohnehin ab).
  */
-function multiEditRange(lines: string[], args: Record<string, unknown>): { start: number; end: number; oldLines: string[]; newLines: string[] } | null {
+function multiEditRange(lines: string[], args: Record<string, unknown>, zu?: Nachschlag): { start: number; end: number; oldLines: string[]; newLines: string[] } | null {
   const parsed = parseLineEdits(args.edits)
   if (typeof parsed === 'string') return null
-  const bound = bindEditsToFile(parsed, lines)
+  const bound = bindEditsToFile(parsed, lines, zu)
   if (typeof bound === 'string') return null
   const sorted = checkLineEdits(bound, lines.length)
   if (typeof sorted === 'string') return null
@@ -136,29 +141,29 @@ function multiEditRange(lines: string[], args: Record<string, unknown>): { start
 }
 
 /** Vorschau fuer multi_edit: alle Aenderungen als ein Bereich, Bloecke einzeln waehlbar (wie edit_file). */
-export async function previewMultiEdit(args: Record<string, unknown>, cwd: Wurzel): Promise<EditPreview | undefined> {
+export async function previewMultiEdit(args: Record<string, unknown>, cwd: Wurzel, buch?: ReadLedger): Promise<EditPreview | undefined> {
   const abs = resolveInCwd(cwd, String(args.path ?? ''))
   const old = await readCurrent(abs)
   if (old === null) return undefined
-  const r = multiEditRange(splitLines(old), args)
+  const r = multiEditRange(splitLines(old), args, nachschlag(buch, abs, old))
   if (!r) return undefined
   return result(toRel(cwd, abs), true, r.start, r.end, r.oldLines.join('\n'), r.newLines.join('\n'), { oldRaw: linesAsDiffText(r.oldLines), newRaw: linesAsDiffText(r.newLines) })
 }
 
 /** Alter/neuer Text einer Aenderung (ungekuerzt) wie in der Vorschau; null = nicht berechenbar. */
-async function editTexts(call: ToolCall, cwd: Wurzel): Promise<{ abs: string; oldRaw: string; newRaw: string; startLine: number; lines?: string[]; start?: number; end?: number } | null> {
+async function editTexts(call: ToolCall, cwd: Wurzel, buch?: ReadLedger): Promise<{ abs: string; oldRaw: string; newRaw: string; startLine: number; lines?: string[]; start?: number; end?: number } | null> {
   const args = call.arguments ?? {}
   const abs = resolveInCwd(cwd, String(args.path ?? ''))
   const old = await readCurrent(abs)
   if (old === null) return null // neue Datei: ein einziger Block, keine Auswahl
   if (call.name === 'write_file') return { abs, oldRaw: old, newRaw: String(args.content ?? '').replace(/\r\n/g, '\n'), startLine: 1 }
   if (call.name === 'multi_edit') {
-    const r = multiEditRange(splitLines(old), args)
+    const r = multiEditRange(splitLines(old), args, nachschlag(buch, abs, old))
     return r ? { abs, oldRaw: linesAsDiffText(r.oldLines), newRaw: linesAsDiffText(r.newLines), startLine: r.start, start: r.start, end: r.end } : null
   }
   if (call.name !== 'edit_file') return null
   const lines = splitLines(old)
-  const r = resolveSingleEdit(lines, args)
+  const r = resolveSingleEdit(lines, args, nachschlag(buch, abs, old))
   if (!r) return null
   return { abs, oldRaw: linesAsDiffText(r.oldLines), newRaw: linesAsDiffText(r.newLines), startLine: r.start, lines, start: r.start, end: r.end }
 }
@@ -169,10 +174,10 @@ async function editTexts(call: ToolCall, cwd: Wurzel): Promise<{ abs: string; ol
  * (keine Bloecke, alle/keiner angenommen, Datei inzwischen anders, ungueltiger Bereich).
  * note = Hinweis fuer das Modell (welche Bloecke abgelehnt wurden - es kennt den neuen Inhalt nicht genau).
  */
-export async function partialEditArgs(call: ToolCall, cwd: Wurzel, accepted: number[], expected?: DiffHunk[]): Promise<{ args: Record<string, unknown>; abs: string; note: string; acceptedCount: number; total: number } | null> {
+export async function partialEditArgs(call: ToolCall, cwd: Wurzel, accepted: number[], expected?: DiffHunk[], buch?: ReadLedger): Promise<{ args: Record<string, unknown>; abs: string; note: string; acceptedCount: number; total: number } | null> {
   let t
   try {
-    t = await editTexts(call, cwd)
+    t = await editTexts(call, cwd, buch)
   } catch {
     return null
   }
@@ -197,11 +202,11 @@ export async function partialEditArgs(call: ToolCall, cwd: Wurzel, accepted: num
 }
 
 /** Vorschau fuer einen Tool-Aufruf; nur write_file/edit_file/multi_edit, sonst undefined. Wirft nie. */
-export async function buildEditPreview(call: ToolCall, cwd: Wurzel): Promise<EditPreview | undefined> {
+export async function buildEditPreview(call: ToolCall, cwd: Wurzel, buch?: ReadLedger): Promise<EditPreview | undefined> {
   try {
     if (call.name === 'write_file') return await previewWriteFile(call.arguments ?? {}, cwd)
-    if (call.name === 'edit_file') return await previewEditFile(call.arguments ?? {}, cwd)
-    if (call.name === 'multi_edit') return await previewMultiEdit(call.arguments ?? {}, cwd)
+    if (call.name === 'edit_file') return await previewEditFile(call.arguments ?? {}, cwd, buch)
+    if (call.name === 'multi_edit') return await previewMultiEdit(call.arguments ?? {}, cwd, buch)
   } catch {
     /* ohne Vorschau weiter */
   }

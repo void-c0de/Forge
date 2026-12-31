@@ -1,6 +1,6 @@
 // Welle 43: Exakten Zeilenbereich (Start..Ende) einer Funktion, Methode, Klasse, Struktur oder eines Typs finden.
 // Spart dem Modell das Raten von end_line in großen Dateien: read_file(path, symbol="name") liefert den gesamten Block.
-import type { OutlineLang } from './outline'
+import { C_TYP_VORSATZ, type OutlineLang } from './outline'
 
 export interface SymbolSpan {
   start: number // 1-basiert
@@ -34,9 +34,11 @@ function isDeclarationOf(line: string, name: string, lang: OutlineLang): { match
   }
   if (lang === 'c') {
     if (/^(if|for|while|switch|return|else|catch)\b/.test(trimmed)) return { matched: false, topLevel: false }
-    const classLike = new RegExp(`^\\s*(?:template\\s*<[^>]*>\\s*)?(?:class|struct|namespace|enum(?:\\s+class)?)\\s+${esc}\\b`).test(line)
+    const classLike = new RegExp(`^\\s*(?:template\\s*<[^>]*>\\s*)?${C_TYP_VORSATZ}(?:class|struct|namespace|interface|union|enum(?:\\s+class)?)\\s+${esc}\\b`).test(line)
     const fnLike = new RegExp(`(?:^|[\\s*&~:])${esc}\\s*\\([^;]*$`).test(line) && !/=\s*[^=]/.test(line.split('(')[0] ?? '')
-    return { matched: classLike || fnLike, topLevel }
+    // Welle 89: Kotlin-Funktion mit Empfänger („fun String.laut()“, „fun <T> List<T>.erstes()“) - der Umriss nennt sie, also muss sie hier zu finden sein
+    const kotlinFun = new RegExp(`^\\s*(?:@[\\w.:]+(?:\\([^)]*\\))?\\s+)*(?:[a-z]+\\s+)*fun\\s+(?:<[^>]+>\\s*)?[\\w.<>,?\\s]*\\.${esc}\\s*\\(`).test(line)
+    return { matched: classLike || fnLike || kotlinFun, topLevel }
   }
   // ts / js / unknown
   if (/^\s*(if|for|while|switch|catch|return|else)\b/.test(line)) return { matched: false, topLevel: false }
@@ -101,6 +103,7 @@ function findBraceEnd(lines: string[], startIdx: number): number {
 
   for (let i = startIdx; i < lines.length; i++) {
     const line = lines[i] ?? ''
+    let zu = false
     for (let k = 0; k < line.length; k++) {
       const ch = line[k]!
       const next = line[k + 1]
@@ -122,13 +125,17 @@ function findBraceEnd(lines: string[], startIdx: number): number {
       else if (ch === '{') {
         braceDepth++
         sawOpenBrace = true
+        zu = false
       } else if (ch === '}') {
         braceDepth--
-        if (sawOpenBrace && braceDepth <= 0) return i + 1
+        // Welle 89: erst am Zeilenende entscheiden. Geht auf derselben Zeile noch eine Klammer auf, war das nicht der Rumpf, sondern
+        // z. B. zerlegte Parameter: „const Zeile = memo(({ name }: Props) => {“ endete sonst schon in der ersten Zeile.
+        if (sawOpenBrace && braceDepth <= 0) zu = true
       } else if (!sawOpenBrace && parenDepth === 0 && ch === ';') {
         return i + 1
       }
     }
+    if (zu) return i + 1
     // Einzeilige Deklaration ohne { und ohne offene Klammer (z. B. TS type X = string)
     if (!sawOpenBrace && parenDepth === 0 && i > startIdx && !(lines[i]?.trim().endsWith('|') || lines[i]?.trim().endsWith('&') || lines[i]?.trim().endsWith('='))) {
       const prevTrim = (lines[i - 1] ?? '').trim()

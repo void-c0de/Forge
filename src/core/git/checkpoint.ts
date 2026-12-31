@@ -12,7 +12,7 @@
 //     Dateien, die nach dem Lauf noch einmal geaendert wurden (Konflikt), bleiben unangetastet.
 // Fehlt git, ist es kein Repo oder dauert ein Aufruf zu lange, entfaellt der Checkpoint still - der Lauf laeuft normal.
 import { execFile } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import { GIT_KEEP_REFS, GIT_REF_PREFIX, GIT_TIMEOUT_MS, type GitFileChange, type GitRunInfo } from '../types'
@@ -118,6 +118,24 @@ export async function repoRoot(cwd: string): Promise<string | null> {
 }
 
 /** Commit-Objekt des aktuellen Arbeitsbaums (ueber einen temporaeren Index). null = fehlgeschlagen. */
+/**
+ * Welle 89: Index für einen Schnappschuss kopieren und der Kopie die Zeit des echten Index geben (auf die Sekunde abgerundet).
+ * git vergleicht je Datei Größe und Zeit auf die Sekunde und liest nur dann den Inhalt, wenn die Datei nicht älter ist als der Index.
+ * Eine frische Kopie des Index wäre immer jünger: eine gleich lange Änderung in derselben Sekunde wie der letzte Index-Stand
+ * (Commit, Anlegen der Arbeitskopie) galt dann als unverändert und fehlte im Schnappschuss.
+ */
+export function indexKopie(realIndex: string, tmpIndex: string): void {
+  if (!existsSync(realIndex)) return
+  copyFileSync(realIndex, tmpIndex)
+  try {
+    const sek = Math.floor(statSync(realIndex).mtimeMs / 1000)
+    utimesSync(tmpIndex, sek, sek)
+  } catch {
+    // Zeit ließ sich nicht setzen: lieber ohne Zwischenstand (git liest dann alle Dateien neu) als mit einem zu jungen
+    try { rmSync(tmpIndex, { force: true }) } catch { /* bleibt wie kopiert */ }
+  }
+}
+
 export async function snapshotTree(root: string, message: string, parents: string[]): Promise<string | null> {
   const idx = await git(root, ['rev-parse', '--git-path', 'index'])
   if (idx.code !== 0) return null
@@ -125,7 +143,7 @@ export async function snapshotTree(root: string, message: string, parents: strin
   const tmp = mkdtempSync(join(tmpdir(), 'forge-git-'))
   try {
     const tmpIndex = join(tmp, 'index')
-    if (existsSync(realIndex)) copyFileSync(realIndex, tmpIndex) // Kopie: Dateistatus bleibt gecacht -> schnell
+    indexKopie(realIndex, tmpIndex) // Kopie: Dateistatus bleibt gecacht -> schnell
     const env = { GIT_INDEX_FILE: tmpIndex }
     const add = await git(root, ['add', '-A', '--', '.'], { env })
     if (add.code !== 0) return null

@@ -1108,8 +1108,11 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   const profile = profileFor(q.profile, session.profile, settings)
 
   // Welle 46c: Sandkasten-Lauf (eigener git-Worktree; Plan-Modus aendert nichts). Kein Repo -> kurzer Hinweis, Lauf arbeitet normal.
-  const sandbox = q.mode !== 'plan' ? await timedPrep(q.runId, phases, 'Kopie anlegen', () => beginSandboxRun(q.runId, session.cwd, q.sandbox ?? settings.agent.sandbox === true)) : null
+  // Welle 89: Hat dieser Chat schon eine offene Kopie, arbeitet der Auftrag dort weiter (auch im Plan-Modus: er soll denselben Stand lesen).
+  const sandbox = await timedPrep(q.runId, phases, 'Kopie anlegen', () => beginSandboxRun(q.runId, session.cwd, q.mode !== 'plan' && (q.sandbox ?? settings.agent.sandbox === true), q.sessionId))
   if (sandbox && 'notice' in sandbox) broadcast(IPC.RUN_EVENT, { type: 'error', runId: q.runId, message: sandbox.notice, fatal: false } satisfies RunEvent)
+  // Der Benutzer sieht im Chat, wo gearbeitet wird
+  if (sandbox && 'hinweis' in sandbox) broadcast(IPC.RUN_EVENT, { type: 'error', runId: q.runId, message: sandbox.hinweis, fatal: false } satisfies RunEvent)
   const box = sandbox && 'cwd' in sandbox ? sandbox : null
   // Welle 12d: git-Checkpoint vor dem Lauf (nur Projekt in einem git-Repo; Plan-Modus aendert nichts). Nie fatal, nie push.
   const gitOn = !box && settings.agent.gitCheckpoints !== false && q.mode !== 'plan' && !!gitCheckpoints && (await timedPrep(q.runId, phases, 'Stand in git merken', () => gitCheckpoints!.begin(q.runId, session.cwd)))
@@ -1248,7 +1251,7 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   const hooks = runHooksFor(q.runId, session.cwd, settings, q.mode)
   // Welle 46c: im Sandkasten arbeiten die Werkzeuge im Worktree; Freigaben/Pruefbefehl-Wahl bleiben am Projekt, der Systemprompt nennt
   // weiter den Projektordner (byte-gleich fuer den KV-Cache), den Worktree nennt nur der Laufkontext
-  const boxOpts = box ? { cwd: box.cwd, folders: satzFuer(q.sessionId, box.cwd, { nurLesen: true }), promptCwd: session.cwd } : {}
+  const boxOpts = box ? { cwd: box.cwd, folders: satzFuer(q.sessionId, box.cwd, { nurLesen: true, offen: [box.cwd] }), promptCwd: session.cwd } : {}
   // Welle 74: was aus frueheren Auftraegen dieses Chats noch laeuft (Entwicklungsserver, verschobene Befehle), steht hinten im Laufkontext;
   // ebenso, dass der Benutzer Dateien ueber die Zeitleiste zurueckgesetzt hat
   // Welle 87: erster Auftrag in einem Abzweig vor dem Verlaufsende - einmal nennen, welche Dateien die Quelle danach noch geaendert hat

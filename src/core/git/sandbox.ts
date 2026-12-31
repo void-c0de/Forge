@@ -17,11 +17,11 @@
 //   5. Forge-Start: erledigte/verwaiste Worktree-Ordner entfernen, `git worktree prune` je Repo.
 // Nie pushen, nie committen auf einen Branch des Benutzers.
 import { execFile } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, copyFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { GIT_TIMEOUT_MS, SANDBOX_REF_PREFIX, type GitFileChange, type SandboxInfo } from '../types'
-import { diffFiles, git, gitExecutable, repoRoot, snapshotTree } from './checkpoint'
+import { diffFiles, git, gitExecutable, indexKopie, repoRoot, snapshotTree } from './checkpoint'
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,100}$/
 const SNAPSHOT_ENV = { GIT_AUTHOR_NAME: 'Forge', GIT_AUTHOR_EMAIL: 'forge@localhost', GIT_COMMITTER_NAME: 'Forge', GIT_COMMITTER_EMAIL: 'forge@localhost' }
@@ -69,7 +69,7 @@ async function snapshotWorktree(dir: string, message: string, parent: string): P
   const tmp = mkdtempSync(join(tmpdir(), 'forge-sandbox-'))
   try {
     const tmpIndex = join(tmp, 'index')
-    if (existsSync(realIndex)) copyFileSync(realIndex, tmpIndex)
+    indexKopie(realIndex, tmpIndex)
     const env = { GIT_INDEX_FILE: tmpIndex }
     const links = await linkedPaths(dir)
     // Kein Ausschluss-Pfad beim add: ist die Verknuepfung per .gitignore ignoriert, bricht git add bei ausdruecklicher Nennung ab.
@@ -226,7 +226,11 @@ async function mergeOne(info: SandboxInfo & { after: string }, f: GitFileChange)
 export async function applySandbox(info: SandboxInfo): Promise<SandboxInfo> {
   if (info.state === 'applied') return info
   if (info.state === 'discarded') throw new Error('Diese Kopie wurde schon verworfen.')
-  const cur = info.state === 'running' ? await finishSandbox(info) : info
+  // Welle 89: Übernehmen räumt die Kopie weg - darum zählt, was JETZT in ihr steht. Der Endstand wird vorher noch einmal gebildet:
+  // so kommt auch an, was sich nach dem Laufende noch geändert hat (ein verschobener Befehl wurde fertig, der Benutzer hat in dem Ordner
+  // nachgebessert, den der Hinweis im Chat nennt), und ein fehlender Endstand heißt nicht für immer „nichts übernommen“.
+  // Gelingt der neue Schnappschuss nicht, gilt der bisherige Endstand.
+  const cur = info.state === 'running' || existsSync(info.dir) ? await finishSandbox({ ...info, state: 'running' }) : info
   if (!cur.after) throw new Error('Der Endstand der Kopie fehlt (git war zu langsam oder nicht erreichbar). Nichts übernommen.')
   if (!existsSync(cur.root)) throw new Error(`Das Projekt ${cur.root} gibt es nicht mehr.`)
   const files = cur.files

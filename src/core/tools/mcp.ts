@@ -30,7 +30,8 @@ export const mcpTool: ToolDefinition = {
     const action = String(args.action ?? 'list')
     const server = typeof args.server === 'string' ? args.server : undefined
     if (action === 'list') {
-      return ctx.mcp.describeForTool(ctx.cwd, server)
+      // Welle 90: mit tool das ganze Schema dieses Werkzeugs, sonst je Werkzeug eine Zeile
+      return ctx.mcp.describeForTool(ctx.cwd, server, typeof args.tool === 'string' ? args.tool : undefined)
     }
     if (action === 'read_resource') {
       const uri = String(args.uri ?? '').trim()

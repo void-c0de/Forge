@@ -2374,6 +2374,11 @@ export interface SandboxInfo {
   /** Nach dem Uebernehmen: Dateien mit Konflikt (Konfliktmarker bzw. unveraendert gelassen). */
   conflicts?: string[]
   createdAt: number
+  /** Welle 89: Chat und Projektordner, für die die Kopie angelegt wurde - der nächste Auftrag desselben Chats arbeitet dort weiter. */
+  sessionId?: string
+  cwd?: string
+  /** Welle 89: Folgeaufträge, die in dieser Kopie weitergearbeitet haben (runId bleibt der erste Auftrag: Ordner und Ref heißen so). */
+  laeufe?: string[]
 }
 
 // ---- Welle 12d: git-Checkpoints (zusaetzlich zu den Sicherungen; nie pushen, Branch/Index/Arbeitsbaum bleiben beim Schnappschuss unberuehrt) ----

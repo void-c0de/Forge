@@ -86,12 +86,65 @@ export interface LspDiagResult { server: string; errors: LspDiagnostic[] }
 export interface LspNavHit { file: string; line: number; text: string }
 export interface LspRenameFile { abs: string; rel: string; edits: LspTextEdit[] }
 
-/** Kurztext fuer die Tool-Ausgabe: hoechstens LSP_MAX_ERRORS Fehler mit Datei:Zeile:Spalte. Leer = keine Fehler. */
-export function formatLspDiagnostics(rel: string, r: LspDiagResult | null, prefix: string): string {
+/** Welle 89: Woran ein Fehler wiedererkannt wird - Code und erste Zeile der Meldung, nicht die Zeilennummer (Zeilen verschieben sich). */
+export function lspSchluessel(d: Pick<LspDiagnostic, 'message' | 'code'>): string {
+  return `${String(d.code ?? '')}|${d.message.split('\n')[0]}`
+}
+
+/**
+ * Welle 89: Welche Zeilen des neuen Textes hat die Aenderung beruehrt (1-basiert, inklusiv)? Gleiche Zeilen vorn und hinten fallen weg.
+ * vorher fehlt (neue Datei) = alles; nur geloescht = die Zeilen an der Naht; nichts geaendert = null.
+ */
+export function geaenderteZeilen(vorher: string | null | undefined, nachher: string): { from: number; to: number } | null {
+  const zeilen = (t: string): string[] => {
+    const l = t.replace(/\r\n/g, '\n').split('\n')
+    if (l.length > 1 && l[l.length - 1] === '') l.pop()
+    return l
+  }
+  const neu = zeilen(nachher)
+  if (vorher === null || vorher === undefined) return { from: 1, to: Math.max(1, neu.length) }
+  const alt = zeilen(vorher)
+  let vorn = 0
+  while (vorn < alt.length && vorn < neu.length && alt[vorn] === neu[vorn]) vorn++
+  if (vorn === alt.length && vorn === neu.length) return null
+  let hinten = 0
+  while (hinten < alt.length - vorn && hinten < neu.length - vorn && alt[alt.length - 1 - hinten] === neu[neu.length - 1 - hinten]) hinten++
+  const from = vorn + 1
+  const to = neu.length - hinten
+  // nur geloescht: die Zeile vor und nach der Naht
+  return to >= from ? { from, to } : { from: Math.max(1, vorn), to: Math.max(1, Math.min(neu.length, vorn + 1)) }
+}
+
+/**
+ * Kurztext fuer die Tool-Ausgabe: hoechstens LSP_MAX_ERRORS Fehler mit Datei:Zeile:Spalte. Leer = keine Fehler.
+ * Welle 89 (wo): verlangt werden nur die Fehler in den gerade geaenderten Zeilen (bereich) - und, ist das Ergebnis der vorigen Diagnose dieser
+ * Datei bekannt (vorher = Schluessel jener Fehler), die Fehler, die es dort noch nicht gab. Alle uebrigen werden nur gezaehlt, ohne Aufforderung.
+ * Ohne wo: wie bisher alle Fehler.
+ */
+export function formatLspDiagnostics(rel: string, r: LspDiagResult | null, prefix: string, wo?: { bereich: { from: number; to: number } | null; vorher?: readonly string[] | null }): string {
   if (!r || !r.errors.length) return ''
-  const shown = r.errors.slice(0, LSP_MAX_ERRORS).map((d) => `${rel}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${d.message.split('\n')[0].slice(0, 240)}`)
-  const more = r.errors.length > LSP_MAX_ERRORS ? `\n… (+${r.errors.length - LSP_MAX_ERRORS} weitere)` : ''
-  return `\n\n${prefix} (${r.server}): ${r.errors.length} Fehler\n${shown.join('\n')}${more}\nBehebe das mit edit_file/multi_edit, bevor du weitermachst.`
+  let neu = r.errors
+  let alt = 0
+  if (wo) {
+    const b = wo.bereich
+    const innen = (d: LspDiagnostic): boolean => !!b && d.range.start.line + 1 <= b.to && (d.range.end?.line ?? d.range.start.line) + 1 >= b.from
+    const rest = new Map<string, number>()
+    for (const k of wo.vorher ?? []) rest.set(k, (rest.get(k) ?? 0) + 1)
+    neu = r.errors.filter((d) => {
+      if (innen(d)) return true
+      if (!wo.vorher) return false // erste Diagnose dieser Datei: ausserhalb der Aenderung laesst sich alt und neu nicht trennen
+      const n = rest.get(lspSchluessel(d)) ?? 0
+      if (n > 0) rest.set(lspSchluessel(d), n - 1)
+      return n === 0
+    })
+    alt = r.errors.length - neu.length
+  }
+  const schon = wo?.vorher ? ' (schon vor ihr da)' : ''
+  if (!neu.length) return `\n\n${prefix} (${r.server}): kein Fehler in deiner Änderung, ${alt} Fehler außerhalb${schon}.`
+  const shown = neu.slice(0, LSP_MAX_ERRORS).map((d) => `${rel}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${d.message.split('\n')[0].slice(0, 240)}`)
+  const more = neu.length > LSP_MAX_ERRORS ? `\n… (+${neu.length - LSP_MAX_ERRORS} weitere)` : ''
+  const aussen = alt ? `\n${alt} weitere${alt === 1 ? 'r' : ''} Fehler außerhalb deiner Änderung${schon}.` : ''
+  return `\n\n${prefix} (${r.server}): ${neu.length} Fehler\n${shown.join('\n')}${more}\nBehebe das mit edit_file/multi_edit, bevor du weitermachst.${aussen}`
 }
 
 export class LspManager {
