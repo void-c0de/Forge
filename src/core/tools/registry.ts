@@ -18,7 +18,7 @@ import { savePageTool } from './save_page'
 import { crawlSiteTool } from './crawl_site'
 import { httpRequestTool } from './http_request'
 import { echterOrt, orte, ToolError } from './paths'
-import { trimOutput } from './output'
+import { ganzeAusgabe, trimOutput } from './output'
 import { githubSearchTool, githubReadTool, githubFetchRepoTool } from './github'
 import { learnFromFileTool } from './learn_from_file'
 import { keywordRulesTool } from './keyword_rules'
@@ -81,10 +81,15 @@ export function toOpenAiTools(tools: ToolDefinition[]): object[] {
   }))
 }
 
+/** Welle 87: Antwort auf einen Werkzeugnamen, den es nicht gibt - mit den erlaubten Namen, damit der naechste Aufruf sitzt. */
+export function unbekanntesTool(name: string): string {
+  return `Unbekanntes Tool: ${name}. Erlaubte Namen: ${ALL_TOOLS.map((t) => t.name).join(', ')}`
+}
+
 /** Fuehrt ein Tool aus; Fehler werden in ok:false umgewandelt, Ausgabe begrenzt. */
 export async function dispatchTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
   const tool = getTool(name)
-  if (!tool) return { ok: false, output: `Unbekanntes Tool: ${name}` }
+  if (!tool) return { ok: false, output: unbekanntesTool(name) }
   const off = ctx.disabledTools?.[name]
   if (off) return { ok: false, output: off }
   // Welle 19: Tests des unabhaengigen Pruefers (.forge/pruefer/) sind fuer den Entwickler-Agenten schreibgeschuetzt
@@ -96,7 +101,10 @@ export async function dispatchTool(name: string, args: Record<string, unknown>, 
     const r = await tool.run(args, ctx)
     const restored = restorePrueferTests(snap, `${name}${typeof args.command === 'string' ? ` „${args.command.trim().slice(0, 120)}“` : ''}`)
     // Lese-Tools duerfen bis 400 Zeilen liefern (read_file), Exec-Tools sind schon gekuerzt.
-    const out: ToolResult = { ok: r.ok, output: trimOutput(r.output, Math.max(ctx.maxOutputLines, 420)) + prueferRestoredNote(restored) }
+    // Welle 87: use_skill und mcp behalten lange Zeilen (ganzeZeilen); alle anderen bleiben Byte fuer Byte wie bisher.
+    const maxLines = Math.max(ctx.maxOutputLines, 420)
+    const text = tool.ganzeZeilen ? ganzeAusgabe(r.output, maxLines, ctx.cwd, tool.name === 'use_skill' ? 'skill' : tool.name, ctx.spillLogs !== false) : trimOutput(r.output, maxLines)
+    const out: ToolResult = { ok: r.ok, output: text + prueferRestoredNote(restored) }
     if (r.memory) out.memory = r.memory
     if (r.memoryRead) out.memoryRead = r.memoryRead
     if (r.full) out.full = r.full

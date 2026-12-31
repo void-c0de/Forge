@@ -9,7 +9,7 @@ import { z } from 'zod'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC } from '../core/ipc-channels'
-import { VERIFY_TIMEOUT, type ChatMessage, type FileSuggestion, type FolderInfo, type Session, type ToolCall } from '../core/types'
+import { VERIFY_TIMEOUT, type ChatMessage, type FileSuggestion, type FolderInfo, type RunChanges, type Session, type ToolCall } from '../core/types'
 import { DEFAULT_IGNORE } from '../core/tools/list_files'
 import { isIgnored, parseGitignore, type IgnoreRule } from '../core/gitignore'
 import { peekRepoMap } from '../core/context/repomap'
@@ -308,6 +308,42 @@ export function verifyNow(cwd: string, override: string | undefined, timeoutSec:
 export { applyVerifyChoice, verifyChoiceOf, verifyProjectInfo } from '../core/verify/verify-choice'
 
 // ---------------------------------------------------------------------------
+// Welle 87: Abzweig vor dem Verlaufsende - was die Quelle danach noch geaendert hat
+// ---------------------------------------------------------------------------
+
+/** So viele Dateien nennt der Hinweis hoechstens beim Namen. */
+export const ABZWEIG_DATEIEN_MAX = 40
+
+/**
+ * Dateien, die Forge in der Quelle NACH der Abzweig-Stelle noch geaendert hat (aus den Sicherungen je Lauf). behalten = Zahl der
+ * Nachrichten im Abzweig. Es zaehlen die Auftraege, die dahinter beginnen, und der Auftrag, den die Stelle anschneidet. Rueckgaengig
+ * Gemachtes zaehlt nicht. Die Sicherungen reichen nur ueber die letzten Auftraege zurueck (BACKUP_KEEP_RUNS) - aeltere fehlen.
+ */
+export function spaeterGeaendert(quelle: readonly ChatMessage[], behalten: number, changes: (runId: string) => RunChanges): string[] {
+  const hinten = quelle.slice(behalten)
+  if (!hinten.length) return []
+  const laeufe: string[] = []
+  // die Stelle liegt mitten in einem Auftrag: er hat hinter ihr weitergearbeitet
+  if (!hinten[0]!.runId) { const davor = quelle.slice(0, behalten).reverse().find((m) => m.runId); if (davor?.runId) laeufe.push(davor.runId) }
+  for (const m of hinten) if (m.runId && !laeufe.includes(m.runId)) laeufe.push(m.runId)
+  const out: string[] = []
+  for (const id of laeufe) {
+    let r: RunChanges
+    try { r = changes(id) } catch { continue }
+    if (r.undone) continue
+    for (const c of r.changes) if (!out.includes(c.path)) out.push(c.path)
+  }
+  return out
+}
+
+/** Der Tatsachen-Satz fuer den ersten Auftrag im Abzweig ('' = nichts zu nennen). Nur eine Tatsache, keine Anweisung. */
+export function abzweigHinweis(dateien: readonly string[] | undefined): string {
+  if (!dateien?.length) return ''
+  const mehr = dateien.length - ABZWEIG_DATEIEN_MAX
+  return `Dieser Chat ist ein Abzweig. Im ursprünglichen Chat hat Forge nach dieser Stelle noch diese Dateien geändert, ihr Inhalt kann vom Verlauf oben abweichen: ${dateien.slice(0, ABZWEIG_DATEIEN_MAX).join(', ')}${mehr > 0 ? ` und ${mehr} weitere` : ''}`
+}
+
+// ---------------------------------------------------------------------------
 // IPC
 // ---------------------------------------------------------------------------
 
@@ -318,10 +354,15 @@ export function verifyChoiceFile(dataDir: string): string {
 
 /** Von main/ipc.ts aufgerufen. */
 export function registerForkIpc(): void {
-  void Promise.all([import('electron'), import('./settings'), import('./sessions'), import('./ordner'), import('./pruefbefehl')]).then(([{ ipcMain, dialog, app, BrowserWindow }, settings, sessions, ordner, { pruefbefehle }]) => {
+  void Promise.all([import('electron'), import('./settings'), import('./sessions'), import('./ordner'), import('./pruefbefehl'), import('./backups')]).then(([{ ipcMain, dialog, app, BrowserWindow }, settings, sessions, ordner, { pruefbefehle }, backups]) => {
     ipcMain.handle(IPC.SESSION_FORK, (_e, o: unknown) => {
       const { sessionId, messageIndex } = z.object({ sessionId: z.string().min(1), messageIndex: z.number().int().nonnegative() }).parse(o)
-      return { session: sessions.forkSession(sessionId, messageIndex) }
+      const quelle = sessions.getSession(sessionId).messages
+      const session = sessions.forkSession(sessionId, messageIndex)
+      // Welle 87: vor dem Verlaufsende abgezweigt - der erste Auftrag nennt einmal, was die Quelle danach noch geaendert hat
+      const dateien = spaeterGeaendert(quelle, session.messages.length, (id) => backups.getRunChanges(id))
+      if (dateien.length) sessions.patchSession(session.id, (s) => { s.abzweigDateien = dateien })
+      return { session: dateien.length ? sessions.getSession(session.id) : session }
     })
 
     ipcMain.handle(IPC.SESSION_EXPORT, async (e, o: unknown): Promise<string | null> => {

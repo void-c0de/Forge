@@ -2,9 +2,29 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w87",
+      "welle": "87",
+      "datum": "2026-12-31",
+      "titel": "Weniger Warten in langen Chats und bei langen Befehlen",
+      "punkte": [
+        "„Verlauf zusammenfassen“ kürzt nur noch, was das Modell bekommt. Deine alten Nachrichten bleiben im Chat stehen.",
+        "„Neu generieren“, „Bearbeiten“ und Abzweigen gehen in zusammengefassten Chats gleich weiter, statt alles neu einzulesen.",
+        "Ein Befehl, der zu lange dauert, wird nicht mehr abgebrochen, sondern läuft im Hintergrund weiter. „Stoppen“ beendet ihn trotzdem.",
+        "Der PC schläft nicht mehr ein, solange Forge arbeitet, der Bildschirm darf ausgehen. Ausschalten kannst du es unter Verhalten: „Wach bleiben, solange Forge arbeitet“.",
+        "Anleitungen von Skills und Antworten von MCP-Werkzeugen kommen ganz beim Modell an, auch mit langen Zeilen.",
+        "Passt eine Änderung nicht, zeigt Forge dem Modell die richtige Stelle und alle Fehler auf einmal. Das spart Versuche.",
+        "Neu, auch am Handy: Hinter „/komprimieren“ kannst du schreiben, worauf die Zusammenfassung achten soll.",
+        "Arbeitskopien stimmen jetzt auch, wenn dein Projekt über eine Verknüpfung geöffnet ist."
+      ]
+    },
+    {
       "id": "w86",
       "welle": "86",
       "datum": "2026-12-31",
+      "build": 120,
+      "hotfix": 1,
+      "app": 82,
+      "appHotfix": 1,
       "titel": "Deine Dateien sind besser geschützt",
       "punkte": [
         "Ändert Forge eine alte Windows-Datei, bleiben Umlaute und Zeilenenden heil. Kann Forge eine Datei nicht sicher ändern, rührt es sie nicht an und sagt es.",

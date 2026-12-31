@@ -8,7 +8,7 @@ import { orte, resolveForWrite, toRel } from './paths'
 import { hashLines, hashText, splitLines } from './hash'
 import { dekodiere, kodiere, KEIN_TEXT, type Kodierung } from './datei-text'
 import { eolsNachEdits, setzeZeilen, zerlegeZeilen } from '../zeilenenden'
-import { EDIT_CONTEXT, EDIT_SNIPPET_MAX, findFuzzyHashRange, resolveOldTextEdit, selfHealExcerpt } from './edit_file'
+import { ankerAusschnitt, EDIT_CONTEXT, EDIT_SNIPPET_MAX, findFuzzyHashRange, resolveOldTextEdit, selfHealExcerpt } from './edit_file'
 
 export const MULTI_EDIT_TOOL = 'multi_edit'
 /** Hoechstens so viele Aenderungen je Aufruf (mehr = lieber write_file). */
@@ -46,13 +46,30 @@ export function parseLineEdits(raw: unknown): LineEdit[] | string {
   return out
 }
 
-/** Welle 38: Loest old_text und verschobene expected_hash (+-5 Zeilen) gegen die echten Dateizeilen auf. */
+/** Welle 87: so viele Fehler eines Aufrufs bekommen einen Ausschnitt der gemeinten Stelle (die uebrigen nur ihren Satz). */
+const FEHLER_MIT_AUSSCHNITT = 3
+const bereichUngueltig = (e: LineEdit, lineCount: number): boolean =>
+  !Number.isInteger(e.start) || !Number.isInteger(e.end) || e.start < 1 || e.end < e.start - 1 || e.end > lineCount || e.start > lineCount + 1
+const bereichFehler = (i: number, e: LineEdit, lineCount: number): string => `Änderung ${i + 1}: ungültiger Bereich ${e.start}-${e.end}; Datei hat ${lineCount} Zeilen.`
+
+/**
+ * Welle 38: Loest old_text und verschobene expected_hash (+-5 Zeilen) gegen die echten Dateizeilen auf. Welle 87: prueft ALLE Eintraege und
+ * nennt alle Fehler in einer Antwort (je Zeile einer, die ersten mit Ausschnitt der gemeinten Stelle) - vorher nur den ersten.
+ */
 export function bindEditsToFile(edits: LineEdit[], lines: string[]): LineEdit[] | string {
   const bound: LineEdit[] = []
+  const fehler: string[] = []
+  let ausschnitte = 0
+  let oldTextFehler = false
   for (const [i, e] of edits.entries()) {
     if (e.oldText !== undefined) {
       const m = resolveOldTextEdit(lines, e.oldText, e.newContent)
-      if (!m.ok) return `Änderung ${i + 1}: ${m.error}`
+      if (!m.ok) {
+        oldTextFehler = true
+        const ex = m.anchorLine && ausschnitte++ < FEHLER_MIT_AUSSCHNITT ? `\nAktueller Ausschnitt um Zeile ${m.anchorLine}:\n${ankerAusschnitt(lines, m.anchorLine, m.anchorEnd ?? m.anchorLine).text}` : ''
+        fehler.push(`Änderung ${i + 1}: ${m.error}${ex}`)
+        continue
+      }
       bound.push({ ...e, start: m.start, end: m.end, newLinesOverride: m.newLines })
       continue
     }
@@ -65,29 +82,28 @@ export function bindEditsToFile(edits: LineEdit[], lines: string[]): LineEdit[] 
         }
       }
     }
+    // ungueltige Bereiche nur mitnennen, wenn es ohnehin eine Ablehnung gibt (sonst meldet sie checkLineEdits wie bisher)
+    if (bereichUngueltig(e, lines.length)) fehler.push(bereichFehler(i, e, lines.length))
     bound.push(e)
   }
-  return bound
+  return oldTextFehler ? fehler.join('\n') : bound
 }
 
-/** Prueft Bereiche gegen die Zeilenzahl und auf Ueberlappung; sortiert nach Position. Fehlertext oder sortierte Liste. */
+/** Prueft Bereiche gegen die Zeilenzahl und auf Ueberlappung; sortiert nach Position. Fehlertext (Welle 87: alle Fehler, je Zeile einer) oder sortierte Liste. */
 export function checkLineEdits(edits: LineEdit[], lineCount: number): LineEdit[] | string {
-  for (const [i, e] of edits.entries()) {
-    const { start, end } = e
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start - 1 || end > lineCount || start > lineCount + 1) {
-      return `Änderung ${i + 1}: ungültiger Bereich ${start}-${end}; Datei hat ${lineCount} Zeilen.`
-    }
-  }
+  const ungueltig = [...edits.entries()].filter(([, e]) => bereichUngueltig(e, lineCount)).map(([i, e]) => bereichFehler(i, e, lineCount))
+  if (ungueltig.length) return ungueltig.join('\n')
   const sorted = [...edits].sort((a, b) => a.start - b.start || a.end - b.end)
+  const ueber: string[] = []
   for (let i = 1; i < sorted.length; i++) {
     const p = sorted[i - 1]
     const c = sorted[i]
     // Ueberlappung: c beginnt in p; zwei Einfuegungen an derselben Stelle sind mehrdeutig
     if (c.start <= p.end || (c.start === p.start && c.end === c.start - 1 && p.end === p.start - 1)) {
-      return `Änderungen überlappen (Zeilen ${p.start}-${p.end} und ${c.start}-${c.end}). Fasse sie zu einer Änderung zusammen.`
+      ueber.push(`Änderungen überlappen (Zeilen ${p.start}-${p.end} und ${c.start}-${c.end}). Fasse sie zu einer Änderung zusammen.`)
     }
   }
-  return sorted
+  return ueber.length ? ueber.join('\n') : sorted
 }
 
 /** Neue Zeilen einer Aenderung (gleiche Regeln wie edit_file: leer = loeschen). */

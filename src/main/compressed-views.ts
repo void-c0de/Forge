@@ -6,7 +6,8 @@
 // zurueckgespult, von Hand komprimiert), wird der Stand nicht genutzt. Bewusst ohne Electron (mit Temp-Ordnern testbar).
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import type { CompressedView, CompressedViewStore } from '../core/agent'
+import { viewFor, type CompressedView, type CompressedViewStore } from '../core/verlaufs-stand'
+import type { ChatMessage } from '../core/types'
 import { writeFileAtomicSync } from '../core/fs-atomic'
 
 export const VIEWS_DIR = 'kv-ansichten'
@@ -51,6 +52,28 @@ export function fileViewStore(dir: () => string): CompressedViewStore {
         writeFileAtomicSync(p, text)
       } catch { /* nur Komfort: ohne Datei wie bisher (einmal neu nach dem Neustart) */ }
     }
+  }
+}
+
+/**
+ * Welle 87: Stand der Quelle in einen Abzweig uebernehmen (messages = Nachrichten des Abzweigs). Nur wenn JEDER Schluessel passt, der
+ * Abzweig also den ganzen abgedeckten Teil unveraendert enthaelt - dann sendet er genau dasselbe wie die Quelle, nichts wird neu
+ * eingelesen und nichts noch einmal zusammengefasst. Fehlt dem Abzweig nur das woertlich behaltene Ende („Neu generieren“,
+ * „Bearbeiten“), bekommt er den Stand ohne dieses Ende (viewFor). Sonst bleibt er ohne Stand (voller Verlauf, wie bisher). Wirft nie.
+ */
+export function copyView(dir: string, fromId: string, toId: string, messages: readonly ChatMessage[]): boolean {
+  try {
+    const from = viewFile(dir, fromId)
+    const to = viewFile(dir, toId)
+    if (!from || !to || !existsSync(from)) return false
+    const text = readFileSync(from, 'utf8')
+    const v = JSON.parse(text) as unknown
+    const passt = valid(v) ? viewFor(v, messages) : undefined
+    if (!passt) return false
+    writeFileAtomicSync(to, passt === v ? text : JSON.stringify(passt))
+    return true
+  } catch {
+    return false
   }
 }
 

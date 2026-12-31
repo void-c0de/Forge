@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
 import { isWindows, windowsCmdExe, windowsSystemTool } from '../platform'
-import type { ToolDefinition, ToolContext } from '../types'
+import type { BackgroundInfo, ToolDefinition, ToolContext } from '../types'
+import { BACKGROUND_LIMIT_MAX_MIN } from '../types'
 import { orte, resolveForWrite } from './paths'
 import { MAX_OUTPUT_CHARS, RUN_COMMAND_MAX_CHARS, trimOutput, exceedsLimit, cleanOutput, spillOutputLog, logNote, UI_FULL_MAX_CHARS } from './output'
 import { stepScope, type ShellUebergabe } from '../step-background'
@@ -12,6 +13,55 @@ export interface CommandResult {
   timedOut: boolean
   output: string
   durationMs: number
+  /** Welle 87: am Zeitlimit in den Hintergrund umgezogen (nur run_command im Auftrag) - der Befehl laeuft unter dieser Kennung weiter. */
+  background?: BackgroundInfo
+  /**
+   * Welle 87: Die Shell war fertig, ein von ihr gestarteter Prozess hielt die Ausgabe offen. Kennung („bg2“) = er steht in der
+   * Hintergrund-Liste; 'beendet' = es gab keine Liste (oder sie war voll), er wurde beendet; 'laeuft' = er liess sich nicht beenden (Windows).
+   */
+  rest?: string
+}
+
+/** Welle 87: so lange bleibt es nach dem Ende der Shell still, bis der Schritt endet (ein fremder Prozess haelt die Ausgabe offen). */
+export const STILLE_NACH_ENDE_MS = 150
+/** Welle 87: von einer sehr langen Ausgabe bleiben der Anfang und das Ende (dort steht die Fehlerliste), die Mitte faellt weg. */
+export const AUSGABE_KOPF_BYTES = 1_000_000
+export const AUSGABE_ENDE_BYTES = 3_000_000
+
+/** Welle 87: Ausgabe sammeln - hoechstens AUSGABE_KOPF_BYTES vom Anfang und AUSGABE_ENDE_BYTES vom Ende. Darunter Byte fuer Byte wie bisher. */
+function ausgabeSammler(): { dazu: (b: Buffer) => void; text: () => string } {
+  const kopf: Buffer[] = []
+  let kopfN = 0
+  let ende: Buffer[] = []
+  let ab = 0 // erster noch gueltiger Eintrag in ende
+  let endeN = 0
+  let weg = 0
+  return {
+    dazu(b) {
+      if (kopfN < AUSGABE_KOPF_BYTES) {
+        const n = Math.min(b.length, AUSGABE_KOPF_BYTES - kopfN)
+        kopf.push(n === b.length ? b : b.subarray(0, n))
+        kopfN += n
+        if (n === b.length) return
+        b = b.subarray(n)
+      }
+      ende.push(b)
+      endeN += b.length
+      while (ende.length - ab > 1 && endeN - ende[ab]!.length >= AUSGABE_ENDE_BYTES) {
+        endeN -= ende[ab]!.length
+        weg += ende[ab]!.length
+        ab++
+      }
+      if (ab > 1024 && ab > ende.length / 2) { ende = ende.slice(ab); ab = 0 }
+    },
+    text() {
+      let e = Buffer.concat(ende.slice(ab))
+      let fehlt = weg
+      if (e.length > AUSGABE_ENDE_BYTES) { fehlt += e.length - AUSGABE_ENDE_BYTES; e = e.subarray(e.length - AUSGABE_ENDE_BYTES) }
+      const k = Buffer.concat(kopf).toString('utf8')
+      return fehlt ? `${k}\n[… ${fehlt.toLocaleString('de-DE')} Bytes Ausgabe ausgelassen …]\n${e.toString('utf8')}` : k + e.toString('utf8')
+    }
+  }
 }
 
 const children = new Set<ChildProcess>()
@@ -112,7 +162,11 @@ export function projectToolEnv(
 }
 
 /** env (Welle 14 Teil 3, Hooks): zusaetzliche Umgebungsvariablen fuer diesen Befehl (z. B. FORGE_FILE). */
-export function runShell(command: string, cwd: string, timeoutSec: number, signal?: AbortSignal, env?: Record<string, string>, rootCwd?: string, onOutput?: (chunk: Buffer) => void): Promise<CommandResult> {
+/**
+ * Welle 87: opt.limitInHintergrund (nur run_command) - am Zeitlimit wird der Befehl nicht beendet, sondern zieht in die Hintergrund-Liste
+ * des Auftrags um (CommandResult.background). Geht das nicht (kein Auftrag, Liste voll, Stopp), bleibt es beim TIMEOUT mit Beenden.
+ */
+export function runShell(command: string, cwd: string, timeoutSec: number, signal?: AbortSignal, env?: Record<string, string>, rootCwd?: string, onOutput?: (chunk: Buffer) => void, opt?: { limitInHintergrund?: boolean }): Promise<CommandResult> {
   const step = stepScope.getStore() // Welle 74: laeuft als Schritt eines Auftrags - laesst sich in den Hintergrund verschieben
   if (step?.moved) return Promise.resolve({ code: null, timedOut: false, output: '', durationMs: 0 }) // schon verschoben: nichts Weiteres starten
   return new Promise((resolvePromise) => {
@@ -139,29 +193,82 @@ export function runShell(command: string, cwd: string, timeoutSec: number, signa
       : // detached = eigene Prozessgruppe (fuer killTree); LC_ALL/LANG nur setzen, wenn nichts gesetzt ist -> UTF-8-Ausgabe
         spawn(sh!.file, sh!.args(posixCmd), { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: posixEnv })
     children.add(child)
-    const chunks: Buffer[] = []
-    let total = 0
+    const sammler = ausgabeSammler() // Welle 87: Anfang und Ende behalten (vorher nur die ersten 4 MB)
+    // Welle 87: Die Shell ist fertig, aber jemand haelt die Ausgabe offen (z. B. „server &“) - nach STILLE_NACH_ENDE_MS ohne Ausgabe endet der Schritt
+    let beendet = false
+    let exitCode: number | null = null
+    let stille: ReturnType<typeof setTimeout> | null = null
+    let bloecke = 0
     const onData = (b: Buffer): void => {
-      if (total < 4_000_000) {
-        chunks.push(b)
-        total += b.length
-      }
+      bloecke++
+      sammler.dazu(b)
       onOutput?.(b)
+      if (stille) { clearTimeout(stille); stille = setTimeout(stilleVorbei, STILLE_NACH_ENDE_MS) }
     }
     child.stdout?.on('data', onData)
     child.stderr?.on('data', onData)
     let timedOut = false
+    let done = false
+    const abhaengen = (): void => {
+      child.stdout?.off('data', onData)
+      child.stderr?.off('data', onData)
+    }
+    /**
+     * Die Stille ist abgelaufen. Hat Forge selbst kurz gestockt, liegt das Ende der Ausgabe vielleicht schon bereit und ist nur noch nicht
+     * gelesen (Zeitgeber laufen vor dem Lesen). Deshalb erst eine Leserunde abwarten: kam dabei Ausgabe oder sind beide Leitungen zu Ende,
+     * haelt sie niemand offen - dann endet der Befehl gleich regulaer ueber „close“, mit der ganzen Ausgabe.
+     */
+    const zuEnde = (s: typeof child.stdout): boolean => !s || s.readableEnded || s.destroyed
+    function stilleVorbei(): void {
+      if (done) return
+      const vorher = bloecke
+      setImmediate(() => {
+        if (done || bloecke !== vorher) return // Ausgabe kam: onData hat die Stille neu gestartet
+        if (zuEnde(child.stdout) && zuEnde(child.stderr)) { stille = setTimeout(stilleVorbei, STILLE_NACH_ENDE_MS); return }
+        restAbgeben()
+      })
+    }
+    /** Shell fertig, ein fremder Prozess haelt die Leitungen: in die Hintergrund-Liste (dort sichtbar und beendbar), sonst beenden. Nie unbeaufsichtigt lassen. */
+    function restAbgeben(): void {
+      if (done) return
+      const output = sammler.text()
+      const info = step && !signal?.aborted && child.pid !== undefined ? step.background.uebernimm({ command, child, output, startedAt: t0 }, 'rest') : null
+      loesen()
+      abhaengen()
+      let rest = info?.id
+      if (!rest) {
+        killTree(child) // Linux/macOS: ganze Prozessgruppe. Windows: geht nicht mehr, wenn die Shell schon fertig ist
+        child.stdout?.resume() // Leitungen leeren statt schliessen: der fremde Prozess bekommt keinen Schreibfehler
+        child.stderr?.resume()
+        rest = isWin ? 'laeuft' : 'beendet'
+      }
+      resolvePromise({ code: exitCode, timedOut: false, output, durationMs: Date.now() - t0, rest })
+    }
     const timer = setTimeout(() => {
+      if (done) return
+      if (beendet) return restAbgeben() // die Shell ist laengst fertig, nur ein fremder Prozess schreibt noch
+      // Welle 87: run_command zieht am Zeitlimit in den Hintergrund um, statt beendet zu werden (nicht nach einem Stopp)
+      if (opt?.limitInHintergrund && step && !signal?.aborted && child.pid !== undefined) {
+        const output = sammler.text()
+        const info = step.background.uebernimm({ command, child, output, startedAt: t0 }, 'limit')
+        if (info) {
+          loesen()
+          abhaengen()
+          resolvePromise({ code: null, timedOut: false, output, durationMs: Date.now() - t0, background: info })
+          return
+        }
+      }
       timedOut = true
       killTree(child)
     }, timeoutSec * 1000)
     const onAbort = (): void => killTree(child)
     signal?.addEventListener('abort', onAbort, { once: true })
     if (signal?.aborted) onAbort() // Stopp kam, bevor der Befehl lief
-    let done = false
     const loesen = (): void => {
       done = true
       clearTimeout(timer)
+      if (stille) clearTimeout(stille)
+      stille = null
       signal?.removeEventListener('abort', onAbort)
       children.delete(child)
       if (step?.abgeben === abgeben) step.abgeben = null
@@ -169,9 +276,8 @@ export function runShell(command: string, cwd: string, timeoutSec: number, signa
     const abgeben = (): ShellUebergabe | null => {
       if (done || child.pid === undefined) return null
       loesen()
-      child.stdout?.off('data', onData)
-      child.stderr?.off('data', onData)
-      const output = Buffer.concat(chunks).toString('utf8')
+      abhaengen()
+      const output = sammler.text()
       resolvePromise({ code: null, timedOut: false, output, durationMs: Date.now() - t0 })
       return { command, child, output, startedAt: t0 }
     }
@@ -179,11 +285,17 @@ export function runShell(command: string, cwd: string, timeoutSec: number, signa
     const finish = (code: number | null): void => {
       if (done) return
       loesen()
-      resolvePromise({ code, timedOut, output: Buffer.concat(chunks).toString('utf8'), durationMs: Date.now() - t0 })
+      resolvePromise({ code, timedOut, output: sammler.text(), durationMs: Date.now() - t0 })
     }
     child.on('error', (e) => {
-      chunks.push(Buffer.from('Startfehler: ' + e.message))
+      sammler.dazu(Buffer.from('Startfehler: ' + e.message))
       finish(-1)
+    })
+    child.on('exit', (code) => {
+      if (done) return
+      beendet = true
+      exitCode = code
+      stille = setTimeout(stilleVorbei, STILLE_NACH_ENDE_MS)
     })
     child.on('close', (code) => finish(code))
   })
@@ -211,15 +323,29 @@ export function formatCommandResult(r: CommandResult, timeoutSec: number, ctx: T
  */
 export function commandOutput(r: CommandResult, timeoutSec: number, ctx: ToolContext, maxChars: number = MAX_OUTPUT_CHARS): { text: string; full?: string; log?: string } {
   const head = r.timedOut ? `TIMEOUT nach ${timeoutSec}s` : `exit ${r.code} in ${r.durationMs}ms`
+  const rest = r.rest ? '\n' + restSatz(r.rest) : '' // Welle 87: fester Satz, immer ganz hinten
   const trimmed = trimOutput(r.output, ctx.maxOutputLines, maxChars)
-  if (ctx.spillLogs === false || !exceedsLimit(r.output, ctx.maxOutputLines, maxChars)) return { text: head + '\n' + trimmed }
+  if (ctx.spillLogs === false || !exceedsLimit(r.output, ctx.maxOutputLines, maxChars)) return { text: head + '\n' + trimmed + rest }
   const clean = cleanOutput(r.output)
   const log = spillOutputLog(ctx.cwd, clean, 'befehl')
   const full = (head + '\n' + clean).slice(0, UI_FULL_MAX_CHARS)
-  if (!log) return { text: head + '\n' + trimmed, full }
+  if (!log) return { text: head + '\n' + trimmed + rest, full }
   // Hinweis zaehlt zur Grenze (Kontext waechst durch den Pfad nicht)
   const note = logNote(log, clean.split('\n').length)
-  return { text: `${head}\n${trimOutput(r.output, ctx.maxOutputLines, Math.max(1000, maxChars - note.length - 1))}\n${note}`, full, log }
+  return { text: `${head}\n${trimOutput(r.output, ctx.maxOutputLines, Math.max(1000, maxChars - note.length - 1))}\n${note}${rest}`, full, log }
+}
+
+/** Welle 87: fester Satz - die Shell war fertig, ein von ihr gestarteter Prozess hielt die Ausgabe offen (CommandResult.rest). */
+export function restSatz(rest: string): string {
+  if (rest === 'beendet') return '[Der Befehl ist zu Ende. Ein von ihm gestarteter Prozess hielt die Ausgabe offen und wurde beendet. Für Dauerläufer: run_background.]'
+  if (rest === 'laeuft') return '[Der Befehl ist zu Ende. Ein von ihm gestarteter Prozess läuft noch und wurde nicht beendet.]'
+  return `[Der Befehl ist zu Ende. Ein von ihm gestarteter Prozess läuft noch und wurde nicht beendet: Er steht als ${rest} in der Hintergrund-Liste (read_output id=${rest}, stop_process id=${rest}).]`
+}
+
+/** Welle 87: Ergebnis von run_command, wenn der Befehl am Zeitlimit in den Hintergrund umgezogen ist (fester Satz + bisherige Ausgabe). */
+export function limitText(id: string, timeoutSec: number, output: string, maxLines: number): string {
+  const bisher = output.trim() ? `\nBisherige Ausgabe:\n${trimOutput(output.trimEnd(), maxLines, RUN_COMMAND_MAX_CHARS)}` : ''
+  return `Zeitlimit von ${timeoutSec}s erreicht – der Befehl läuft als ${id} im Hintergrund weiter (höchstens ${BACKGROUND_LIMIT_MAX_MIN} Minuten, er endet spätestens mit dem Auftrag). Das Ergebnis bekommst du von selbst, sobald er fertig ist. Starte ihn nicht noch einmal. Bei Bedarf read_output id=${id} (wait_sec wartet aufs Ende) bzw. stop_process id=${id}.${bisher}`
 }
 
 export const runCommandTool: ToolDefinition = {
@@ -242,7 +368,9 @@ export const runCommandTool: ToolDefinition = {
     const requested = Number(args.timeout_sec ?? ctx.commandTimeoutSec) || ctx.commandTimeoutSec
     const timeout = Math.min(ctx.commandTimeoutSec, Math.max(1, requested))
     const cwd = resolveForWrite(orte(ctx), args.cwd as string | undefined)
-    const r = await runShell(command, cwd, timeout, ctx.signal, undefined, ctx.cwd, ctx.onOutput)
+    const r = await runShell(command, cwd, timeout, ctx.signal, undefined, ctx.cwd, ctx.onOutput, { limitInHintergrund: true })
+    // Welle 87: am Zeitlimit umgezogen - kein Fehler, der Befehl laeuft weiter (extra.background: die Schritt-Zeile zeigt seinen Stand)
+    if (r.background) return { ok: true, output: limitText(r.background.id, timeout, r.output, ctx.maxOutputLines), extra: { background: r.background.id } }
     const o = commandOutput(r, timeout, ctx, RUN_COMMAND_MAX_CHARS)
     return { ok: r.code === 0 && !r.timedOut, output: o.text, ...(o.full ? { full: o.full } : {}) }
   }

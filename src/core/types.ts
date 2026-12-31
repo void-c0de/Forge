@@ -915,6 +915,8 @@ export interface ToolContext {
   verifyTimeoutSec?: number
   // Welle 14: Hintergrund-Prozesse dieses Laufs (run_background/read_output/stop_process). Fehlt = Tools melden "nicht verfuegbar".
   background?: BackgroundApi
+  // Welle 87: liegt eine Nachricht des Benutzers an? read_output/run_background warten dann nicht weiter. Fehlt = nie.
+  nachrichtWartet?: () => boolean
   // Welle 21: Rueckfrage an den Benutzer (ask_user); der Agent meldet dabei das Ereignis 'ask_user'. Fehlt = nicht verfuegbar.
   askUser?: (questions: AskQuestion[]) => Promise<AskAnswer[] | null>
   // Welle 33 B3: Sprachserver fuer find_symbol (Definition/Verwendungen). Fehlt = Repo-Karte + Wortsuche.
@@ -938,7 +940,8 @@ export interface ToolContext {
 export interface BackgroundApi {
   start(command: string, cwd: string): BackgroundInfo
   /** Neue Ausgabe seit dem letzten Lesen (begrenzt). waitSec: bis zum Ende/Zeitablauf warten; waitFor: Text in der neuen Ausgabe. */
-  read(id: string, o?: { waitSec?: number; waitFor?: string; signal?: AbortSignal }): Promise<BackgroundRead>
+  /** Welle 87: wartet = liegt eine Nachricht des Benutzers an? Dann endet das Warten gleich (BackgroundRead.nachricht). */
+  read(id: string, o?: { waitSec?: number; waitFor?: string; signal?: AbortSignal; wartet?: () => boolean }): Promise<BackgroundRead>
   stop(id: string): Promise<BackgroundRead>
   list(): BackgroundInfo[]
   stopAll(): BackgroundInfo[]
@@ -957,12 +960,19 @@ export interface BackgroundInfo {
   moved?: boolean
   /** Welle 74: beendet worden (stop_process, Auftragsende, Benutzer), nicht von selbst zu Ende. */
   killed?: boolean
+  /**
+   * Welle 87: von Forge aus einem run_command uebernommen, zaehlt wie vom Modell gestartet (endet mit dem Auftrag, ausser er nennt eine
+   * lokale Adresse; ein Stopp beendet ihn immer). 'limit' = lief am Zeitlimit noch, das Ergebnis kommt als Hinweis; 'rest' = die Shell war
+   * fertig, ein von ihr gestarteter Prozess haelt die Ausgabe offen.
+   */
+  uebernommen?: 'limit' | 'rest'
 }
 export interface BackgroundRead {
   info: BackgroundInfo
   output: string // neue Ausgabe seit dem letzten Lesen (ANSI entfernt)
   dropped: number // Zeichen, die wegen des begrenzten Puffers verloren gingen
   matched?: boolean // waitFor gefunden
+  nachricht?: boolean // Welle 87: Warten vorzeitig beendet, weil eine Nachricht des Benutzers wartet
 }
 /** Hoechstens so viele Hintergrund-Prozesse je Lauf. */
 export const BACKGROUND_MAX_PROCS = 4
@@ -970,6 +980,10 @@ export const BACKGROUND_MAX_PROCS = 4
 export const BACKGROUND_BUFFER_CHARS = 200_000
 /** read_output/run_background warten hoechstens so lange (Sekunden). */
 export const BACKGROUND_MAX_WAIT_SEC = 120
+/** Welle 87: so lange darf ein am Zeitlimit umgezogener run_command im Hintergrund hoechstens weiterlaufen (Minuten). */
+export const BACKGROUND_LIMIT_MAX_MIN = 30
+/** Welle 87: so oft sieht ein wartendes read_output nach, ob eine Nachricht des Benutzers anliegt (ms; nur waehrend des Wartens). */
+export const BACKGROUND_NACHRICHT_MS = 250
 export const BACKGROUND_TOOLS = ['run_background', 'read_output', 'stop_process'] as const
 
 /** Welle 12b: Notizblock eines Laufs (lebt im Agenten, ueberlebt Etappen und Kompression; nichts wird auf die Platte geschrieben). */
@@ -992,6 +1006,9 @@ export interface ToolDefinition {
   // Welle 14: fragt nie nach (read_output/stop_process: lesen bzw. beenden nur eigene Hintergrund-Prozesse dieses Laufs).
   // Im Plan-Modus trotzdem gesperrt (kind bleibt 'exec').
   noAsk?: boolean
+  // Welle 87: nur intern, geht NICHT ans Modell (toOpenAiTools sendet name/description/parameters). true = Zeilen ueber 300 Zeichen
+  // bleiben ganz (use_skill, mcp); die Gesamtgrenze von 12.000 Zeichen gilt weiter, darueber liegt alles in .forge/tmp.
+  ganzeZeilen?: boolean
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>
 }
 
@@ -1457,6 +1474,8 @@ export const SettingsSchema = z.object({
       profile: z.enum(['schnell', 'gruendlich']).catch('gruendlich').default('gruendlich'),
       // Welle 39: KV-Cache je Chat sichern/laden beim Chatwechsel (wirkt nur, wenn der Server --slot-save-path hat)
       chatSlots: z.boolean().default(true),
+      // Welle 87: Rechner nicht einschlafen lassen, solange ein Auftrag rechnet (main/wach.ts; der Bildschirm darf ausgehen)
+      wachBeimAuftrag: z.boolean().default(true),
       // Welle 46b: ohne --cache-ram gilt der llama-server-Standard (8192 MiB); ungemessener RAM-Cache = kein vorsorgliches Kuerzen
       ramCacheDefault: z.boolean().default(true),
       // Welle 46b/72: der ganze Prompt-Anfang (Systemprompt + Tool-Liste) bleibt je Chat so, wie er beim ersten Auftrag war; Aenderungen
@@ -1642,6 +1661,8 @@ export interface Settings {
     profile?: QualityProfile
     /** Welle 39: KV-Cache je Chat beim Wechsel sichern/laden (Standard an; nur mit --slot-save-path wirksam). */
     chatSlots?: boolean
+    /** Welle 87: Rechner wach halten, solange ein Auftrag rechnet (Standard an; Regel und Begruendung in main/wach.ts). */
+    wachBeimAuftrag?: boolean
     /** Welle 46b: ohne --cache-ram den llama-server-Standard 8192 MiB annehmen (Standard an). */
     ramCacheDefault?: boolean
     /** Welle 46b/72: Prompt-Anfang je Chat festhalten; Aenderungen kommen als Hinweis in der naechsten Nachricht (Standard an). */
@@ -1790,6 +1811,9 @@ export interface Session {
   tags?: string[]
   pinned?: boolean
   parentId?: string // Sitzung, aus der abgezweigt wurde
+  /** Welle 87: Abzweig vor dem Verlaufsende - Dateien, die die Quelle danach noch geaendert hat. Der erste Auftrag nennt sie einmal
+   *  (Laufkontext, hinten angehaengt), dann entfaellt das Feld. */
+  abzweigDateien?: string[]
   /**
    * "Kein Ordner" (Neue Unterhaltung wie Claude Desktop): SESSION_CREATE mit leerem cwd legt die Sitzung in einem neutralen
    * Arbeitsordner <Forge-Daten>/workspace/<JJJJ-MM-TT> an; der Ordner kommt nicht in die Projektliste.

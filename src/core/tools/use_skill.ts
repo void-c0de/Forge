@@ -5,6 +5,7 @@ import { normalizeSkillName } from '../skills/store'
 export const useSkillTool: ToolDefinition = {
   name: 'use_skill',
   kind: 'read',
+  ganzeZeilen: true, // Welle 87: lange Absaetze der Anleitung kommen ganz an
   description:
     'Lädt die Schritt-Anleitung eines Skills aus der Liste im Systemprompt.',
   parameters: {

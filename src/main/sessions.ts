@@ -25,7 +25,7 @@ import { basisVon, haengeAn, leseChat, schreibeGanz, schreibeRuhig, standVon, un
 import { ChatIndex } from './chat-index'
 import { cleanupImages, referencedImageFiles } from './images'
 import { entwuerfeText, hatAngefangenes, vergissEntwuerfe } from './entwuerfe'
-import { removeView, VIEWS_DIR } from './compressed-views'
+import { copyView, removeView, VIEWS_DIR } from './compressed-views'
 import { liesZettel, schreibeZettel, verwaisteZettelWeg, zettelWeg, type Zettel } from './papierkorb'
 
 function sessionsDir(): string {
@@ -713,6 +713,13 @@ export function setWunsch(id: string, e: { id: string; stand: WunschStand }): bo
   return true
 }
 
+/** Welle 87: nur den Kontext-Stand speichern (Zusammenfassen kuerzt, was das Modell bekommt - Nachrichten und Titel bleiben, wie sie sind). */
+export function setSessionStats(id: string, stats: ContextStats): void {
+  const s = getSession(id)
+  s.stats = stats
+  saveSession(s)
+}
+
 export function replaceMessages(id: string, messages: ChatMessage[], stats: ContextStats | null): Session {
   const s = getSession(id)
   s.lastUserAt = zuletztGeschrieben(s) // vorher festhalten: Im gekuerzten Verlauf fehlt die letzte eigene Nachricht vielleicht
@@ -747,6 +754,8 @@ export function forkSession(sessionId: string, messageIndex: number, title?: str
     ...(src.promptStart ? { promptStart: src.promptStart } : {}), ...(src.promptFlags ? { promptFlags: src.promptFlags } : {}), ...(src.effort ? { effort: src.effort } : {}), ...(src.effortPick ? { effortPick: src.effortPick } : {}),
     ...(src.keepReasoning !== undefined ? { keepReasoning: src.keepReasoning } : {}), ...(src.thinkingWire ? { thinkingWire: src.thinkingWire } : {}), ...(src.modellVorn ? { modellVorn: src.modellVorn } : {}), ...herkunft }
   saveSession(s)
+  // Welle 87: der zusammengefasste Stand gilt im Abzweig weiter, wenn er den ganzen abgedeckten Teil enthaelt (sonst: kein Stand)
+  copyView(join(dataDir(), VIEWS_DIR), src.id, s.id, messages)
   return s
 }
 

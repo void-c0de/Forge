@@ -34,3 +34,15 @@ jobs:
         working-directory: mobile
       - run: npm run typecheck
       - run: node scripts/verify-baseline.mjs
+  # Welle 87: Befehle, Prozesse und Dateien echt unter Windows (cmd.exe, taskkill, CRLF). Vor dem Herausgeben von Hand auf dem Arbeitszweig starten.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx vitest run test/w86- test/w87- test/welle15-platform-win.test.ts

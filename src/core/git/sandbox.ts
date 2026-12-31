@@ -145,11 +145,13 @@ export async function createSandbox(cwd: string, runId: string, baseDir: string)
       await git(root, ['update-ref', '-d', ref])
       return { ok: false, reason: 'error', message: `Keine Kopie angelegt: git meldet „${add.stderr.trim().split('\n')[0] ?? ''}“. Forge arbeitet direkt in deinem Projekt.` }
     }
-    const rawSub = relative(root, resolve(cwd))
-    const sub = rawSub.split(sep).join('/')
+    // Welle 87: git nennt den Unterordner selbst. Selbst gerechnet stimmt er nicht, wenn cwd ueber eine Verknuepfung oder einen Windows-Kurznamen
+    // (RUNNER~1) kommt - git loest die Wurzel auf, der Lauf haette dann ausserhalb der Kopie gearbeitet.
+    const pre = await git(cwd, ['rev-parse', '--show-prefix'])
+    const sub = (pre.code === 0 ? pre.stdout.replace(/\r?\n$/, '') : relative(root, resolve(cwd)).split(sep).join('/')).replace(/\/$/, '')
     await linkDeps(root, dir, sub)
     const info: SandboxInfo = { runId, root, sub, dir, base, state: 'running', files: [], createdAt: Date.now() }
-    return { ok: true, info, cwd: sub ? join(dir, rawSub) : dir }
+    return { ok: true, info, cwd: sub ? join(dir, ...sub.split('/')) : dir }
   } catch (e) {
     return { ok: false, reason: 'error', message: `Keine Kopie angelegt: ${(e as Error).message}` }
   }

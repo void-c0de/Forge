@@ -18,7 +18,8 @@ import { readGlobalRules } from './rules'
 import { createKeywordRulesApi } from './keyword-rules'
 import { ordnerErlauben, ordnerNein, satzFuer } from './ordner'
 import { offeneAufrufeNachtragen } from '../core/offene-aufrufe'
-import { getSession, appendMessages, saveSession, setMessageDelivery, setWunsch, applyAutoTitle, applyModelTitle, flushSession, merkeEigeneNachricht, wantTitle, workspaceDir } from './sessions'
+import { getSession, appendMessages, saveSession, setMessageDelivery, setWunsch, applyAutoTitle, applyModelTitle, flushSession, merkeEigeneNachricht, wantTitle, workspaceDir, patchSession } from './sessions'
+import { abzweigHinweis } from './fork'
 import { titelAnzeige, titelStand } from '../core/title'
 import { nachfrageBeenden, type TitelAntwort } from '../core/title-tag'
 import { meldeTitel, titelAusNachfrage, titelFrageNachLauf, titelVon } from './titel'
@@ -1248,7 +1249,10 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   const boxOpts = box ? { cwd: box.cwd, folders: satzFuer(q.sessionId, box.cwd, { nurLesen: true }), promptCwd: session.cwd } : {}
   // Welle 74: was aus frueheren Auftraegen dieses Chats noch laeuft (Entwicklungsserver, verschobene Befehle), steht hinten im Laufkontext;
   // ebenso, dass der Benutzer Dateien ueber die Zeitleiste zurueckgesetzt hat
-  const runNote = [box?.note, sitzungsProzesse.hinweis(q.sessionId), q.fresh ? '' : vorschauHinweis(q.sessionId)].filter(Boolean).join('\n')
+  // Welle 87: erster Auftrag in einem Abzweig vor dem Verlaufsende - einmal nennen, welche Dateien die Quelle danach noch geaendert hat
+  const abzweig = q.fresh ? '' : abzweigHinweis(session.abzweigDateien)
+  if (abzweig) patchSession(q.sessionId, (s) => { delete s.abzweigDateien })
+  const runNote = [box?.note, sitzungsProzesse.hinweis(q.sessionId), q.fresh ? '' : vorschauHinweis(q.sessionId), abzweig].filter(Boolean).join('\n')
   await agent.startRun({ ...runOptionsFor({ ...q, cwd: session.cwd, messages: session.messages, cacheHistory: session.stats?.cacheHistory, promptStart: session.promptStart }, settings, model, askPermission), onPromptStart: (p) => savePromptStart(q.sessionId, p), ...boxOpts, ...(runNote ? { runNote } : {}), llmGate: l.weiche.gate, ...(!session.messages.length && session.promptStart ? { cacheTag: `main:${q.sessionId}` } : {}), // neuer Chat mit dem Prompt-Anfang seines Ausgangs-Chats
     // Welle 85: für den Überblick über das Gedächtnis (einmal je Chat)
     ohneOrdner: session.noFolder === true, ...(session.parentId ? { ursprungChat: session.parentId } : {}),
@@ -1402,11 +1406,11 @@ async function chatModelFor(settings: Settings, sessionId: string | undefined, w
  * Welle 72: Knopf "Zusammenfassen" - haengt sich wie die automatische Kompression an den Chat an (gleiches Praefix), wenn er auf dem
  * Cache-Platz liegt; sonst eigener Prompt wie bisher (agent.compressChat entscheidet). Der Aufrufer haelt den GPU-Slot.
  */
-export async function summarizeSession(sessionId: string, messages: ChatMessage[], signal?: AbortSignal): Promise<ChatMessage[]> {
+export async function summarizeSession(sessionId: string, messages: ChatMessage[], signal?: AbortSignal, fokus?: string): Promise<ChatMessage[]> {
   const settings = loadSettings()
   const s = getSession(sessionId)
   const model = await chatModelFor(settings, sessionId, s.model)
-  return agent.compressChat(runOptionsFor({ runId: `kompression-${randomUUID()}`, sessionId, cwd: s.cwd, mode: s.mode, userInput: '', messages, promptStart: s.promptStart }, settings, model, undefined), signal)
+  return agent.compressChat(runOptionsFor({ runId: `kompression-${randomUUID()}`, sessionId, cwd: s.cwd, mode: s.mode, userInput: '', messages, promptStart: s.promptStart }, settings, model, undefined), signal, fokus)
 }
 
 /** Welle 14 Teil 3: freigegebene Hooks des Projekts fuer diesen Lauf (sonst undefined, mit Hinweis bei offener/geaenderter Freigabe). */

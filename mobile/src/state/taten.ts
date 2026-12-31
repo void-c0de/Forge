@@ -64,9 +64,9 @@ export async function abzweigen(id: string, index: number): Promise<void> {
   await openSession(r.session.id)
   melde('Neuer Chat ab hier')
 }
-export async function verkleinern(id: string): Promise<void> {
+export async function verkleinern(id: string, fokus = ''): Promise<void> {
   melde('Fasst den Verlauf zusammen …')
-  const ok = await versuch(async () => { await call(CH.CONTEXT_COMPRESS, { sessionId: id, method: 'summarize' }); return true }, 'Ging nicht')
+  const ok = await versuch(async () => { await call(CH.CONTEXT_COMPRESS, { sessionId: id, method: 'summarize', ...(fokus.trim() ? { fokus: fokus.trim() } : {}) }); return true }, 'Ging nicht')
   if (!ok) return
   await openSession(id)
   melde('Zusammengefasst')

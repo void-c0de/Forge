@@ -3,7 +3,7 @@
 // damit sich der Auftrag zuruecknehmen laesst. Ganz ohne Modell, mit erfundenem git-Ordner und Testuhr.
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createElement } from 'react'
@@ -35,6 +35,24 @@ function makeRepo(): string {
   g(dir, 'commit', '-q', '-m', 'Start')
   return dir
 }
+
+describe.skipIf(!hasGit)('Welle 87: Projekt hinter einer Verknuepfung', () => {
+  it('der Lauf arbeitet in der Kopie, auch im Unterordner - nie im echten Projekt', async () => {
+    const repo = makeRepo()
+    const data = tmp('forge-w87-daten-')
+    mkdirSync(join(repo, 'teil mit ä'))
+    const link = join(data, 'verknuepft')
+    symlinkSync(repo, link, 'junction')
+    const store = new SandboxStore(() => join(data, 'sandbox'), () => join(data, 'worktrees'))
+    writeFileSync(join(repo, 'teil mit ä', 'b.txt'), 'b\n')
+    for (const [id, cwd, soll] of [['wurzel', link, 'a.txt'], ['unter', join(link, 'teil mit ä'), 'b.txt']] as const) {
+      const k = await store.begin(id, cwd)
+      if (!('cwd' in k)) throw new Error('keine Kopie')
+      expect(realpathSync(k.cwd).startsWith(realpathSync(join(data, 'worktrees')))).toBe(true)
+      expect(existsSync(join(k.cwd, soll))).toBe(true)
+    }
+  })
+})
 
 describe.skipIf(!hasGit)('Schritt 5a: Kopien mit Aenderungen bleiben', () => {
   it('15 Tage alt mit 1 geaenderten Datei: bleibt und laesst sich uebernehmen; 15 Tage alt und leer: entfernt wie bisher', async () => {
