@@ -1,5 +1,5 @@
 {
-  "windows": { "build": 120, "hotfix": 2 },
-  "linux": { "build": 129, "hotfix": 2 },
-  "app": { "build": 82, "hotfix": 1 }
+  "windows": { "build": 120, "hotfix": 3 },
+  "linux": { "build": 129, "hotfix": 3 },
+  "app": { "build": 82, "hotfix": 2 }
 }

@@ -1106,7 +1106,7 @@ function capRunRecords(s: Session, recs: Record<string, SessionRunRecord>): void
  * updatedAt bleibt (Sortierung nach Aktivitaet). null = die Sitzung gibt es nicht (mehr). Welle 72: samt Messwerten des Laufs
  * (telemetry: Zeiten, jede Modellanfrage mit Einlese-Grund) - auch bei Stopp und Fehler.
  */
-export function recordRunOutcome(sessionId: string, runId: string, rec: Pick<SessionRunRecord, 'status' | 'endedAt' | 'endMessage' | 'telemetry'> & Partial<DiffStat>): SessionSummary | null {
+export function recordRunOutcome(sessionId: string, runId: string, rec: Pick<SessionRunRecord, 'status' | 'endedAt' | 'endMessage' | 'telemetry' | 'serverStand' | 'denkstufe' | 'forgeBuild' | 'commit'> & Partial<DiffStat>): SessionSummary | null {
   let s: Session
   try {
     s = getSession(sessionId)
@@ -1114,7 +1114,9 @@ export function recordRunOutcome(sessionId: string, runId: string, rec: Pick<Ses
     return null
   }
   const recs: Record<string, SessionRunRecord> = s.runRecords && typeof s.runRecords === 'object' ? { ...s.runRecords } : {}
-  recs[runId] = { status: rec.status, endedAt: rec.endedAt, added: count(rec.added), removed: count(rec.removed), ...(rec.endMessage ? { endMessage: rec.endMessage } : {}), ...(rec.telemetry ? { telemetry: rec.telemetry } : {}) }
+  recs[runId] = { status: rec.status, endedAt: rec.endedAt, added: count(rec.added), removed: count(rec.removed), ...(rec.endMessage ? { endMessage: rec.endMessage } : {}), ...(rec.telemetry ? { telemetry: rec.telemetry } : {}),
+    // Welle 88: womit der Lauf lief (vier kurze Kennungen)
+    ...(rec.serverStand ? { serverStand: rec.serverStand } : {}), ...(rec.denkstufe ? { denkstufe: rec.denkstufe } : {}), ...(rec.forgeBuild ? { forgeBuild: rec.forgeBuild } : {}), ...(rec.commit ? { commit: rec.commit } : {}) }
   capRunRecords(s, recs)
   // Welle 72: nur die juengsten Laeufe behalten die Liste der einzelnen Anfragen
   const old = Object.values(recs).filter((r) => r.telemetry?.requests).sort((a, b) => b.endedAt - a.endedAt).slice(SESSION_REQUEST_RUNS_MAX)

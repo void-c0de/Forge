@@ -61,7 +61,7 @@ function Erlaubnis({ p, mehr }: { p: PermissionPrompt; mehr: number }): React.JS
   const zeilen = inhalt.split('\n')
   const immer = (
     <div className="kg">
-      <button type="button" onClick={() => { fensterZu(); void replyPermission(p, true, true) }}><span className="t">Für diesen Auftrag<small>{freigabeSatz(p.call.name)}</small></span></button>
+      <button type="button" onClick={() => { fensterZu(); void replyPermission(p, true, true) }}><span className="t">Für diesen Auftrag<small>{freigabeSatz(p.call.name, p.call.arguments)}</small></span></button>
       {befehl && <button type="button" onClick={() => { fensterZu(); void replyPermission(p, true, false, befehl) }}><span className="t">Genau diesen Befehl, immer<small>Gilt in diesem Projekt, am PC zurücknehmbar</small></span></button>}
     </div>
   )

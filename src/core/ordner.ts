@@ -33,6 +33,9 @@ export interface OrdnerSatz {
   bereit?(): Promise<void>
   platform?: NodeJS.Platform
   fs?: OrdnerFs
+  /** Welle 88: Temp-Ordner, in denen Befehle frei loeschen und schreiben duerfen (fehlt = die des Systems), und der Heimordner (fehlt = der echte). */
+  temp?: readonly string[]
+  home?: string
 }
 
 /** Hauptordner allein (wie frueher) oder der ganze Satz. */

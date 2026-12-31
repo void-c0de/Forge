@@ -107,7 +107,8 @@ export function zerlege(cmd: string, sprache: Sprache, win: boolean): Teil[] {
     }
     if (c === '&' && n === '>') { wortEnde(); zeichen('&', i); continue }
     if (c === '|' || c === '&' || (c === ';' && sprache !== 'cmd')) { const doppelt = n === c; teilEnde(i, i + (doppelt ? 2 : 1), c === '|' && !doppelt); if (doppelt) i++; continue }
-    if (c === '(' || (c === '{' && ab < 0 && n !== '}')) { const e = klammer(i); if (e > 0) { zeichen('$', i); i = e; continue } }
+    // sh: „{a,b}“ ohne Leerzeichen dahinter ist ein Wort, kein Block
+    if (c === '(' || (c === '{' && ab < 0 && n !== '}' && (sprache !== 'sh' || /\s/.test(n ?? '')))) { const e = klammer(i); if (e > 0) { zeichen('$', i); i = e; continue } }
     zeichen(c, i)
   }
   teilEnde(cmd.length, cmd.length)

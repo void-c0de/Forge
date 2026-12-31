@@ -19,6 +19,7 @@ import { crawlSiteTool } from './crawl_site'
 import { httpRequestTool } from './http_request'
 import { echterOrt, orte, ToolError } from './paths'
 import { ganzeAusgabe, trimOutput } from './output'
+import type { KuerzArt } from '../werkzeug-zahlen'
 import { githubSearchTool, githubReadTool, githubFetchRepoTool } from './github'
 import { learnFromFileTool } from './learn_from_file'
 import { keywordRulesTool } from './keyword_rules'
@@ -30,6 +31,7 @@ import { multiEditTool } from './multi_edit'
 import { proposeVerifyTool } from './propose_verify'
 import { mcpTool } from './mcp'
 import { browserCheckTool } from './browser_check'
+import { fragtNieBefehl } from '../permissions'
 
 // Feste Reihenfolge (KV-Cache: die Tool-Liste ist Teil des Prompts und muss byte-stabil sein). Welle 14: Hintergrund-Tools direkt
 // hinter run_command. Welle 21: ask_user am Ende (einmalige Praefix-Aenderung, danach wieder stabil). Welle 33/43/45: neue Tools nur
@@ -50,15 +52,19 @@ const SAFE_HTTP = new Set(['GET', 'HEAD', 'OPTIONS'])
 export function planRefusal(def: ToolDefinition, args: Record<string, unknown>, kind: ToolDefinition['kind']): string | null {
   const mutatingHttp = def.name === 'http_request' && !SAFE_HTTP.has(String(args.method ?? 'GET').trim().toUpperCase())
   if ((kind === 'read' || kind === 'web') && !mutatingHttp) return null
+  // Welle 88: Befehle, die nur anzeigen und im Projekt bleiben („git log -5“, „ls src“), darf auch ein Plan-Auftrag ausfuehren
+  if (def.name === 'run_command' && fragtNieBefehl(String(args.command ?? ''), process.platform === 'win32')) return null
   const how = mutatingHttp
     ? 'erlaubt sind nur GET, HEAD und OPTIONS'
     : def.name === 'browser_check'
       ? 'erlaubt ist nur das Ansehen ohne eval'
       : def.name === 'find_symbol'
         ? 'erlaubt ist nur das Suchen ohne new_name'
-        : def.readActions?.length
-          ? `erlaubt sind nur die Aktionen ${def.readActions.join('/')}`
-          : 'erlaubt sind nur lesende Werkzeuge und die Web-Suche'
+        : def.name === 'run_command'
+          ? 'erlaubt sind nur Befehle, die im Projekt etwas anzeigen (zum Beispiel git status, git log, git diff, ls)'
+          : def.readActions?.length
+            ? `erlaubt sind nur die Aktionen ${def.readActions.join('/')}`
+            : 'erlaubt sind nur lesende Werkzeuge und die Web-Suche'
   return `Gesperrt: Dieser Auftrag darf nur lesen (Modus plan) – ${def.name} wurde nicht ausgeführt, ${how}. Beschreibe die Änderung stattdessen als Schritt im Plan bzw. in deiner Antwort.`
 }
 
@@ -103,7 +109,9 @@ export async function dispatchTool(name: string, args: Record<string, unknown>, 
     // Lese-Tools duerfen bis 400 Zeilen liefern (read_file), Exec-Tools sind schon gekuerzt.
     // Welle 87: use_skill und mcp behalten lange Zeilen (ganzeZeilen); alle anderen bleiben Byte fuer Byte wie bisher.
     const maxLines = Math.max(ctx.maxOutputLines, 420)
-    const text = tool.ganzeZeilen ? ganzeAusgabe(r.output, maxLines, ctx.cwd, tool.name === 'use_skill' ? 'skill' : tool.name, ctx.spillLogs !== false) : trimOutput(r.output, maxLines)
+    // Welle 88: nur zaehlen, wie oft gekuerzt wurde (ctx.zahlen fehlt = nichts) - die Ausgabe bleibt gleich
+    const zaehle = ctx.zahlen && ((art: KuerzArt, n: number): void => { ctx.zahlen!.kuerzung(art, n); if (art === 'zeile' && tool.name === 'read_file') ctx.zahlen!.leseZeilen(n) })
+    const text = tool.ganzeZeilen ? ganzeAusgabe(r.output, maxLines, ctx.cwd, tool.name === 'use_skill' ? 'skill' : tool.name, ctx.spillLogs !== false, zaehle) : trimOutput(r.output, maxLines, undefined, false, zaehle)
     const out: ToolResult = { ok: r.ok, output: text + prueferRestoredNote(restored) }
     if (r.memory) out.memory = r.memory
     if (r.memoryRead) out.memoryRead = r.memoryRead

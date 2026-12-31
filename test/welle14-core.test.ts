@@ -310,12 +310,13 @@ describe('Dauerhafte Freigaben pro Befehlsmuster und Projekt (Punkt 4)', () => {
     expect(loc.agent.commandRules![0].cwd).toBe('/mnt/c/Projekte/Erfunden')
   })
 
+  // Welle 88: „node --version“ zeigt nur an und fragt nie (test/w88-fragen) - der „andere Befehl“ ist darum einer, der etwas ausfuehrt
   it('Agent (Manuell): erlaubter Befehl laeuft ohne Rueckfrage, anderer und verketteter Befehl fragen weiter', async () => {
     const asked: string[] = []
     const rules = addCommandRule([], cwd, 'node -e *')
     const ev = await run([
       { toolCalls: [{ name: 'run_command', arguments: { command: 'node -e "console.log(1)"' } }] },
-      { toolCalls: [{ name: 'run_command', arguments: { command: 'node --version' } }] },
+      { toolCalls: [{ name: 'run_command', arguments: { command: 'node -p 1' } }] },
       { toolCalls: [{ name: 'run_command', arguments: { command: 'node -e "1" && node -e "2"' } }] },
       { content: 'Erledigt?' }
     ], {
@@ -323,9 +324,9 @@ describe('Dauerhafte Freigaben pro Befehlsmuster und Projekt (Punkt 4)', () => {
       askPermission: async (c) => { asked.push(String(c.arguments.command)); return false },
       commandAllowed: (c) => commandAllowedByRules(rules, cwd, c)
     })
-    expect(asked).toEqual(['node --version', 'node -e "1" && node -e "2"'])
+    expect(asked).toEqual(['node -p 1', 'node -e "1" && node -e "2"'])
     const perm = ev.filter((e) => e.type === 'permission_request') as Extract<RunEvent, { type: 'permission_request' }>[]
-    expect(perm.map((p) => p.call.arguments.command)).toEqual(['node --version', 'node -e "1" && node -e "2"'])
+    expect(perm.map((p) => p.call.arguments.command)).toEqual(['node -p 1', 'node -e "1" && node -e "2"'])
     expect(ev.some((e) => e.type === 'tool_result' && e.name === 'run_command' && e.ok)).toBe(true)
   })
 })

@@ -1,6 +1,7 @@
 // Welle 60: Lauf-Roentgen (Run X-Ray / Zeit-Telemetrie pro Lauf).
 // Rein und ohne Node-Importe, damit Core (agent.ts) UND Renderer (ChatView.tsx) dieselben Formate nutzen.
 import { REQUEST_RECORDS_MAX, type RequestRecord, type RunTelemetry } from './types'
+import { ZahlenSammler, type WerkzeugZahlen, type ZahlenSenke } from './werkzeug-zahlen'
 
 export class RunTelemetryTracker {
   private readonly startedAt: number
@@ -19,12 +20,15 @@ export class RunTelemetryTracker {
   private outTokens = 0
   private firstTokenMs?: number
   private readonly gelesen = { cachedTokens: 0, newTokens: 0, rereadTokens: 0 }
+  /** Welle 88: ein Satz Zaehler je Lauf (nur Zahlen, nur im Speicher; geschrieben wird einmal am Laufende) */
+  private readonly zahlen = new ZahlenSammler()
 
   constructor(now = Date.now()) {
     this.startedAt = now
   }
 
-  setMeta(meta: { toolsOffered?: number; scoutFiles?: number }): void {
+  setMeta(meta: { toolsOffered?: number; scoutFiles?: number; toolNames?: readonly string[] }): void {
+    if (meta.toolNames) this.zahlen.setzeBekannt(meta.toolNames)
     if (meta.toolsOffered !== undefined) this.toolsOffered = meta.toolsOffered
     if (meta.scoutFiles !== undefined) this.scoutFiles = meta.scoutFiles
   }
@@ -38,8 +42,13 @@ export class RunTelemetryTracker {
     /** Welle 74: geschriebene Tokens und Zeit bis zum ersten Zeichen dieser Runde */
     outTokens?: number
     firstTokenMs?: number
+    /** Welle 88: Denk-Tokens der Runde sowie Zeichen von Antworttext und Werkzeug-Argumenten (zum Aufteilen von outTokens) */
+    reasoningTokens?: number
+    textChars?: number
+    argChars?: number
   }): void {
     this.rounds++
+    this.zahlen.runde(o.outTokens ?? 0, o.reasoningTokens ?? 0, o.textChars ?? 0, o.argChars ?? 0)
     this.outTokens += Math.max(0, o.outTokens ?? 0)
     if (this.rounds === 1 && o.firstTokenMs !== undefined) this.firstTokenMs = Math.max(0, Math.round(o.firstTokenMs))
     this.prefillMs += Math.max(0, Math.round(o.prefillMs))
@@ -61,11 +70,23 @@ export class RunTelemetryTracker {
     }
   }
 
-  recordTool(name: string, durationMs: number): void {
+  /** Welle 88: ok und output dienen nur dem Zaehlen (Fehler, Zeichen, Ablehnung am festen Anfang) - gespeichert werden Zahlen. */
+  recordTool(name: string, durationMs: number, ok = true, output = ''): void {
     this.toolCalls++
+    this.zahlen.werkzeug(name, ok, durationMs, output)
     const ms = Math.max(0, Math.round(durationMs))
     if (name === 'verify') this.verifyMs += ms
     else this.toolsMs += ms
+  }
+
+  /** Welle 88: wohin Werkzeuge Kuerzungen und neu geschriebene Dateien melden (ToolContext.zahlen). */
+  senke(): ZahlenSenke {
+    return this.zahlen
+  }
+
+  /** Welle 88: Stand der Zaehler - fuer das Laufende (Ereignis 'done' bzw. fataler Fehler, Feld zahlen). */
+  zahlenStand(): WerkzeugZahlen {
+    return this.zahlen.stand()
   }
 
   finish(now = Date.now()): RunTelemetry {

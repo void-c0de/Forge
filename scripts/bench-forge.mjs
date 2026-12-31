@@ -150,6 +150,45 @@ export function parsePytest(out) {
   return { passed, failed }
 }
 
+// ---- Welle 88: Messlatte - die Ergebniszeile nennt immer dieselben Felder (fehlt ein Wert: null, nie ein fehlendes Feld) ----
+/** Felder, die seit Welle 88 hinten an jeder Ergebniszeile stehen. */
+export const MESS_FELDER = ['cacheHitPct', 'cachedTokens', 'newTokens', 'rereadTokens', 'serverStand', 'denkstufe', 'forgeBuild', 'commit', 'zahlen']
+const zahlOderNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const kurzOderNull = (v) => (typeof v === 'string' && v ? v.slice(0, 40) : null)
+
+/**
+ * Ergebniszeile: bisherige Felder unveraendert, dahinter die Messwerte. lauf = Feld "lauf" aus dem Ergebnis von Forge (Cache-Werte und
+ * die vier Kennungen des Lauf-Eintrags), zahlen = Zaehler des Laufs aus <Datenordner>/werkzeug-zahlen.json ("letzter"; nur Zahlen),
+ * commitErsatz = Commit des Arbeitsbaums, falls Forge keinen meldet (lokal gebaut).
+ */
+export function ergebnisZeile(basis, lauf, zahlen, commitErsatz = null) {
+  const l = lauf && typeof lauf === 'object' ? lauf : {}
+  return {
+    ...basis,
+    cacheHitPct: zahlOderNull(l.cacheHitPct), cachedTokens: zahlOderNull(l.cachedTokens), newTokens: zahlOderNull(l.newTokens), rereadTokens: zahlOderNull(l.rereadTokens),
+    serverStand: kurzOderNull(l.serverStand), denkstufe: kurzOderNull(l.denkstufe), forgeBuild: kurzOderNull(l.forgeBuild), commit: kurzOderNull(l.commit) ?? kurzOderNull(commitErsatz),
+    zahlen: zahlen && typeof zahlen === 'object' ? zahlen : null
+  }
+}
+
+/** Zaehler des juengsten Laufs aus dem Datenordner des Benchmarks (null = Datei fehlt oder ist kaputt). */
+export function leseLaufZahlen(datenOrdner) {
+  try {
+    return JSON.parse(readFileSync(join(datenOrdner, 'werkzeug-zahlen.json'), 'utf8')).letzter ?? null
+  } catch {
+    return null
+  }
+}
+
+function arbeitsbaumCommit() {
+  try {
+    const r = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8', timeout: 10000 })
+    return r.status === 0 ? r.stdout.trim() : null
+  } catch {
+    return null
+  }
+}
+
 export async function runBench(args) {
   const taskName = basename(args.task)
   const spec = await readFile(join(args.task, 'SPEC.md'), 'utf8')
@@ -225,7 +264,7 @@ export async function runBench(args) {
 
   const line = stdout.split('\n').find((l) => l.startsWith('FORGE_E2E_RESULT '))
   let status = 'error', steps = 0, verifyRounds = 0, tokens = 0, verifyGreen = false, error = null
-  let rounds = 0, reasoningTokens = 0, memory = []
+  let rounds = 0, reasoningTokens = 0, memory = [], lauf = null
   if (!line) error = 'Kein Ergebnis von Forge (Exit ' + code + '): ' + stderr.slice(-1500)
   else {
     const r = JSON.parse(line.slice('FORGE_E2E_RESULT '.length))
@@ -238,6 +277,7 @@ export async function runBench(args) {
       rounds = s.stats?.rounds ?? 0
       reasoningTokens = s.stats?.reasoningTokensTotal ?? 0
       memory = r.memory ?? []
+      lauf = r.lauf ?? null
       status = s.runs[0]?.status ?? 'running'
       if (status === 'running') status = 'timeout'
       verifyGreen = !!s.runs[0]?.verifyGreen
@@ -251,7 +291,9 @@ export async function runBench(args) {
   const { passed, failed } = parsePytest(pyOut)
   await writeFile(join(base, 'hidden_test.log'), pyOut)
 
-  const result = { task: taskName, variant: args.variant ?? null, seed: args.seed, mock: args.mock, off: args.off, passed, failed, steps, verifyRounds, verifyGreen, durationSec, tokens, rounds, reasoningTokens, memory, memoryFrom: args.memoryFrom || null, status, error, at: new Date().toISOString() }
+  const result = ergebnisZeile(
+    { task: taskName, variant: args.variant ?? null, seed: args.seed, mock: args.mock, off: args.off, passed, failed, steps, verifyRounds, verifyGreen, durationSec, tokens, rounds, reasoningTokens, memory, memoryFrom: args.memoryFrom || null, status, error, at: new Date().toISOString() },
+    lauf, leseLaufZahlen(join(data, 'Forge')), arbeitsbaumCommit())
   await mkdir(args.out, { recursive: true })
   await appendFile(join(args.out, 'results.jsonl'), JSON.stringify(result) + '\n')
 
@@ -259,6 +301,7 @@ export async function runBench(args) {
   console.log(`Versteckte Tests: ${passed} bestanden, ${failed} fehlgeschlagen`)
   console.log(`Schritte:       ${steps} (verify-Runden: ${verifyRounds}, zuletzt gruen: ${verifyGreen})`)
   console.log(`Dauer:          ${durationSec} s · Tokens: ${tokens} · Runden: ${rounds} · Denk-Tokens: ${reasoningTokens}`)
+  console.log(`Messwerte:      Cache ${result.cacheHitPct ?? '?'} % · unnötig neu gelesen ${result.rereadTokens ?? '?'} Tokens · Denkstufe ${result.denkstufe ?? '?'} · Server ${result.serverStand ?? '?'} · Forge ${result.forgeBuild ?? '?'} (${result.commit ?? '?'})`)
   console.log(`Lernspeicher:   ${memory.length} Wissenspunkt(e)` + (memory.length ? ' - ' + memory.map((m) => `"${m.title}" (uses ${m.uses})`).join('; ') : ''))
   console.log(`Ergebniszeile:  ${join(args.out, 'results.jsonl')}`)
   console.log(`Testprotokoll:  ${join(base, 'hidden_test.log')}`)

@@ -23,7 +23,7 @@ const blocked = (url: string): Call[] => [
   ['multi_edit', { path: 'a.txt', edits: [{ old_text: 'eins', new_text: 'geändert' }] }],
   ['run_command', { command: 'echo lief > lief.txt' }],
   ['run_command', { command: 'git commit --allow-empty -m erfunden' }],
-  ['run_command', { command: 'ls' }],
+  ['run_command', { command: 'ls ..' }], // Welle 88: „ls“ allein zeigt nur an und ist erlaubt (test/w88-fragen), hinaus geht es weiter nicht
   ['run_background', { command: 'echo lief > hintergrund.txt', wait_sec: 0 }],
   ['read_output', { id: 'bg1' }],
   ['stop_process', { id: 'bg1' }],

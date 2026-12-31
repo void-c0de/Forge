@@ -36,6 +36,8 @@ export interface EngineInfo {
   modell?: string
   /** Welle 78: sicher llama-server (Startbefehl oder build_info) - nur dort heisst Denk-Budget 0 "gar nicht nachdenken". */
   llama?: boolean
+  /** Welle 88: Stand des Servers laut /props build_info (kurze Kennung, z. B. "b6123-abc") - fuer den Lauf-Eintrag. */
+  bau?: string
   /** Welle 78: Chat-Vorlage des Modells (/props chat_template), Grundlage des Modell-Profils. */
   vorlage?: string
   /** Welle 78: Vorgaben des Servers fuers Antworten (/props default_generation_settings.params) - nur Anzeige, Forge schickt nichts davon. */
@@ -225,6 +227,7 @@ export async function fetchEngineInfo(cfg: Pick<ModelConfig, 'baseUrl' | 'apiKey
     const sampling = samplingFromProps(j)
     if (sampling) info.sampling = sampling
     const bau = (j as { build_info?: unknown } | null)?.build_info
+    if (typeof bau === 'string' && bau.trim()) info.bau = bau.trim().slice(0, 40)
     if (typeof bau === 'string' && /^strata\b/i.test(bau)) { info.strata = true; delete info.llama }
     else if (typeof bau === 'string' && /^b\d+/.test(bau)) info.llama = true
     break

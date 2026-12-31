@@ -68,7 +68,7 @@ describe('permission_request mit Vorschau', () => {
   it('manual: edit_file-Anfrage traegt die Vorschau; Ablehnung laesst die Datei unveraendert; run_command ohne Vorschau', async () => {
     srv = await startMockServer([
       { toolCalls: [{ name: 'edit_file', arguments: { path: 'a.txt', start_line: 2, end_line: 2, expected_hash: hashLines(['zwei']), new_content: 'ZWEI' } }] },
-      { toolCalls: [{ name: 'run_command', arguments: { command: 'dir' } }] },
+      { toolCalls: [{ name: 'run_command', arguments: { command: 'npm test' } }] },
       { content: 'ok' }
     ])
     const events: RunEvent[] = []

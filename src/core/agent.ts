@@ -83,7 +83,7 @@ import { findKnownFix, knownFixNote } from './memory/fingerprint'
 // Welle 14: Hintergrund-Prozesse je Lauf, dauerhafte Freigaben pro Befehlsmuster, Plan -> Umsetzen
 import { BackgroundRegistry } from './tools/background'
 import { inStep, movedText, type StepScope } from './step-background'
-import { commandOfCall, isReadOnlyCommand } from './permissions'
+import { commandOfCall, fragtNieBefehl, isReadOnlyCommand } from './permissions'
 import { parsePlanSteps, planNote, planTodos, todosFromPlanNote } from './prompts/plan'
 // Welle 14 Teil 2: Regel-Hierarchie (globale FORGE.md, CLAUDE.md/AGENTS.md, FORGE.md in Unterordnern)
 import { globalRulesBlock, repoRuleFiles, repoRulesBlock, subfolderRules, subRulesMarker, subRulesNote, hasSubRulesMarker } from './memory/rules'
@@ -639,7 +639,7 @@ export class ForgeAgent implements AgentCore {
         stopBackground()
         state.ended = true
         state.reported = state.telemetry.finish()
-        e = { ...e, telemetry: state.reported }
+        e = { ...e, telemetry: state.reported, zahlen: state.telemetry.zahlenStand() } // Welle 88: Zaehler nur hier, nie in den Zwischenstaenden
       }
       onEvent(e)
     }
@@ -1016,14 +1016,14 @@ export class ForgeAgent implements AgentCore {
     let seitRot: Set<string> | null = null
     // Welle 60: Lauf-Roentgen (misst Prefill/Denken/Antwort/Tools/Verify/Cache je Lauf)
     const telemetry = state.telemetry
-    telemetry.setMeta({ toolsOffered: tools.length })
+    telemetry.setMeta({ toolsOffered: tools.length, toolNames: ALL_TOOLS.map((t) => t.name) })
     const emitRaw = emit
     // KV-Cache: alle Nachrichten dieses Laufs (genau die, die die Sitzung speichert) -> Praefix der Titel-Nachfrage
     const runMessages: ChatMessage[] = []
     const fresh = opts.freshContext === true
     emit = (e: RunEvent): void => {
       if (e.type === 'file_changed') seitRot?.add(e.path)
-      if (e.type === 'tool_result') telemetry.recordTool(e.name, e.durationMs)
+      if (e.type === 'tool_result') telemetry.recordTool(e.name, e.durationMs, e.ok, e.output)
       // Welle 27 Punkt 1: Nachrichten des Fix-Laufs markieren (spaetere Laeufe sehen ihn nur als Auftrag + Ergebnis)
       if (e.type === 'message' && fresh) e.message.fixRun = runId
       if (e.type === 'message') runMessages.push(e.message)
@@ -1155,6 +1155,7 @@ export class ForgeAgent implements AgentCore {
       // Welle 72: die Tool-Liste ist immer gleich - was gerade aus ist, sagt der Aufruf
       disabledTools: Object.fromEntries(Object.entries(TOOL_OFF).filter(([name]) => facts.tools[name] === false)),
       readCache: new Map(),
+      zahlen: state.telemetry.senke(), // Welle 88: Kuerzungen und neu geschriebene Dateien zaehlen (nur Zahlen)
       // Welle 27: Lese-Buch (Bereichs-Dedup, Lese-Zaehler) - gehoert zum Schleifen-Waechter, mit ihm abschaltbar
       readLedger: opts.loopGuard !== false ? new ReadLedger() : undefined,
       changedFiles: () => [...fileKinds.keys()],
@@ -2433,7 +2434,11 @@ export class ForgeAgent implements AgentCore {
             cacheTokens: verdict?.cacheTokens,
             promptTokens: verdict ? verdict.cacheTokens + verdict.promptEvalTokens : undefined,
             outTokens: res.usage?.completionTokens,
-            firstTokenMs: res.firstTokenMs
+            firstTokenMs: res.firstTokenMs,
+            // Welle 88: geschriebene Tokens getrennt nach Denken, Antworttext und Werkzeug-Argumenten (nur Zahlen)
+            reasoningTokens: rTok,
+            textChars: content.length,
+            argChars: res.toolCalls.reduce((n, c) => n + c.name.length + JSON.stringify(c.arguments ?? {}).length, 0)
           })
         }
         const bgCtx = !ctxKnown && bgProbe ? await bgProbe : 0
@@ -2705,7 +2710,9 @@ export class ForgeAgent implements AgentCore {
             // Welle 74: der Befehl nennt einen Ordner, der nur zum Lesen da ist, und es ist nicht klar, was er dort tut -> in jedem Modus fragen,
             // auch nach „im ganzen Lauf erlauben“ (nur eine Regel fuer genau diesen Befehl erspart die Frage)
             const nurLesen = kind === 'exec' ? befehlUndNurLesen(orte, def.name, call.arguments) : null
-            const needsAsk = nurLesen?.art === 'unklar' || !def.noAsk && !webSearchFree && (
+            // Welle 88: „git status“, „ls src“ … zeigen nur an und bleiben im Projekt - dafuer fragt Forge in keinem Modus
+            const zeigtNur = def.name === 'run_command' && fragtNieBefehl(String(call.arguments.command ?? ''), process.platform === 'win32')
+            const needsAsk = nurLesen?.art === 'unklar' || !def.noAsk && !webSearchFree && !zeigtNur && (
               (opts.mode === 'manual' && kind !== 'read' && !plainVerify) ||
               (opts.mode === 'accept_edits' && (kind === 'exec' || kind === 'web' || (kind === 'write' && !!def.askInAcceptEdits)) && !plainVerify))
             // Welle 14: dauerhafte Freigabe pro Befehlsmuster und Projekt ("Immer erlauben: npm test") -> ohne Rueckfrage
@@ -2809,7 +2816,7 @@ export class ForgeAgent implements AgentCore {
               const textBefore = target ? await leseText(target).catch(() => null) : null
               const handle = beginStep(runId, call.id, signal)
               const live = liveOutput((text) => emit({ type: 'tool_output', runId, callId: call.id, text }))
-              const raw: ToolResult = tierRun && tiered ? { ok: tierRun.ok, output: trimOutput(tierRun.output, Math.max(ctx.maxOutputLines, 420)) } : await (prefetched ?? inStep(step, () => dispatchTool(call.name, partial ? partial.args : call.arguments, { ...ctx, signal: handle.signal, onOutput: live.onOutput }))).finally(() => { if (ctx.readLedger) ctx.readLedger.current = null; live.stop(); handle.end() })
+              const raw: ToolResult = tierRun && tiered ? { ok: tierRun.ok, output: trimOutput(tierRun.output, Math.max(ctx.maxOutputLines, 420), undefined, false, ctx.zahlen?.kuerzung) } : await (prefetched ?? inStep(step, () => dispatchTool(call.name, partial ? partial.args : call.arguments, { ...ctx, signal: handle.signal, onOutput: live.onOutput }))).finally(() => { if (ctx.readLedger) ctx.readLedger.current = null; live.stop(); handle.end() })
               if (befehlAendert) await opts.befehle!.nachher(runId, befehl).catch(() => undefined)
               // Welle 87: am Zeitlimit umgezogen (run_command) - lief nicht regulaer durch, zaehlt hier wie verschoben
               moved = !!step.moved || (def.name === 'run_command' && !!raw.extra?.background)
