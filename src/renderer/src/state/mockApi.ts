@@ -50,6 +50,9 @@ const DEMO_CWD = 'C:\\Users\\demo\\Projekte\\beispiel'
 /** Mock des neutralen Arbeitsordners fuer "Kein Ordner" (Main: <Forge-Daten>/workspace/<JJJJ-MM-TT>). */
 let gemerkteBefehle: { cwd: string; command: string; at: number }[] = []
 
+/** Welle 91: laufendes Zusammenfassen im Mock je Chat (true = soll abbrechen). */
+const mockKuerzt = new Map<string, boolean>()
+
 export function mockWorkspaceDir(now: Date = new Date()): string {
   const p2 = (n: number): string => String(n).padStart(2, '0')
   return `C:\\Users\\demo\\AppData\\Roaming\\Forge\\workspace\\${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`
@@ -144,6 +147,11 @@ export function createMockApi(): ForgeApi {
     'cmake-release': '# Release-Build mit CMake\n\n1. Konfigurieren: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`\n2. Bauen: `cmake --build build --config Release`\n3. Tests: `ctest --test-dir build --output-on-failure`\n\n> Bei rotem Test: Fehlermeldung lesen, Ursache beheben, ab Schritt 2 wiederholen.',
     'api-neu': '# Neue API-Funktion\n\n1. Deklaration im Header `include/api.h`\n2. Implementierung in `src/api.cpp`\n3. Export in `src/index.ts` ergänzen\n4. Test in `test/api.test.ts`\n5. `verify` ausführen'
   }
+  // Welle 92: frühere Fassungen des Demo-Skills (neueste zuerst)
+  const demoFassungen: { id: string; zeit: number; text: string }[] = [
+    { id: 'demo-2.md', zeit: Date.now() - 86_400_000, text: '# Neue API-Funktion\n\n1. Deklaration im Header `include/api.h`\n2. Implementierung in `src/api.cpp`\n3. Test in `test/api.test.ts`' },
+    { id: 'demo-1.md', zeit: Date.now() - 5 * 86_400_000, text: '# Neue API-Funktion\n\n1. Header und Implementierung anlegen\n2. Test schreiben' }
+  ]
   const memory: MemoryPoint[] = [...structuredClone(DEMO_MEMORY), ...DEMO_GEDAECHTNIS.map((p) => ({ ...p, project: p.project ? DEMO_CWD : null, ...(p.id === 'aaaaaa04' ? { sessionId: 'demo-zeitumstellung' } : {}) })), ...demoGebaut(DEMO_CWD), ...demoGelernt()]
   const memorySubs = new Set<(p: MemoryPoint[]) => void>()
   let serverStatus: ServerStatus = { state: 'running', managedByForge: false, pid: null, baseUrl: settings.model.baseUrl, logPath: null, startedAt: null }
@@ -658,15 +666,28 @@ export function createMockApi(): ForgeApi {
       onResolved(cb) { askSubs.add(cb); return () => { askSubs.delete(cb) } }
     },
     context: {
-      async compress({ sessionId, method }) {
-        await sleep(400)
+      // Welle 91: zum Ansehen ohne Modell - dauert ein paar Sekunden (Zeile mit Uhr), „fehler“ im Text hinter /komprimieren schlaegt fehl,
+      // ein kurzer Chat hat nichts zu kuerzen, „Abbrechen“ beendet es
+      async compress({ sessionId, method, fokus, id }) {
         const s = sessions.get(sessionId)
-        const removed = method === 'drop_tool_outputs' ? 3200 : 9800
-        const used = Math.max(800, (s?.stats?.usedTokens ?? 12300) - removed)
+        const summe = method === 'summarize'
+        mockKuerzt.set(sessionId, false)
+        for (let i = 0; i < (summe ? Number(globalThis.localStorage?.getItem('mock.kuerzen') ?? 40) : 3); i++) { await sleep(100); if (mockKuerzt.get(sessionId)) { mockKuerzt.delete(sessionId); throw new Error('Zusammenfassen abgebrochen.') } }
+        mockKuerzt.delete(sessionId)
+        if (/fehler/i.test(fokus ?? '')) throw new Error('Der Modell-Server antwortet nicht (erfundene Meldung zum Ansehen).')
+        const before = s?.stats?.usedTokens ?? 12300
+        const wenig = (s?.messages.length ?? 0) < 4
+        const removed = wenig ? 0 : Math.round(before * (summe ? 0.85 : 0.3))
+        const used = Math.max(800, before - removed)
         const st: ContextStats = { ...(s?.stats ?? first.stats!), usedTokens: used, usedPct: Math.round((used / 98304) * 100) }
-        if (s) s.stats = st
-        return { removedTokens: removed, stats: st }
-      }
+        const text = summe && removed ? 'Ziel: Diagramm für sieben Tage, Daten ohne Anmeldung, eine Stunde Zwischenspeicher.\n\nFertig: Abruf, `woche.ts`, Umschalter. Offen: Test und Handy-Ansicht.' : undefined
+        if (s) {
+          s.stats = st
+          s.kuerzungen = [...(s.kuerzungen ?? []), { id: id ?? `k-${Date.now()}`, method, at: Date.now(), endAt: Date.now(), nach: s.messages.length, stand: removed ? 'fertig' : 'nichts', before, after: used, ...(text ? { text } : {}) }]
+        }
+        return { removedTokens: removed, stats: st, before, after: used, ...(text ? { text } : {}) }
+      },
+      async compressAbort({ sessionId }) { const lief = mockKuerzt.has(sessionId); if (lief) mockKuerzt.set(sessionId, true); return lief }
     },
     files: {
       async read({ path }) {
@@ -840,9 +861,18 @@ export function createMockApi(): ForgeApi {
       onChanged(cb) { knowledgeSubs.add(cb); return () => { knowledgeSubs.delete(cb) } }
     },
     skills: {
-      async list() { await sleep(120); return [{ name: 'cmake-release', description: 'Release-Build mit CMake und Tests', tokens: 860, scope: 'global', path: 'C:\\Users\\demo\\AppData\\Roaming\\Forge\\skills\\cmake-release\\SKILL.md' }, { name: 'api-neu', description: 'Neue API-Funktion inkl. Header, Export und Test anlegen', tokens: 1240, scope: 'project', path: `${DEMO_CWD}\\.forge\\skills\\api-neu\\SKILL.md` }, { name: 'beispiel', description: '', scope: 'global', path: 'C:\\Users\\demo\\AppData\\Roaming\\Forge\\skills\\beispiel\\SKILL.md' }] },
+      async list() { await sleep(120); return [{ name: 'cmake-release', description: 'Release-Build mit CMake und Tests', tokens: 860, scope: 'global', path: 'C:\\Users\\demo\\AppData\\Roaming\\Forge\\skills\\cmake-release\\SKILL.md' }, { name: 'api-neu', description: 'Neue API-Funktion inkl. Header, Export und Test anlegen', tokens: 1240, scope: 'project', path: `${DEMO_CWD}\\.forge\\skills\\api-neu\\SKILL.md`, zahlen: { geladen: 3, zuletzt: Date.now() - 3_600_000, gruen: 2, rot: 1 }, versionen: demoFassungen.map((f) => ({ id: f.id, zeit: f.zeit })) }, { name: 'beispiel', description: '', scope: 'global', path: 'C:\\Users\\demo\\AppData\\Roaming\\Forge\\skills\\beispiel\\SKILL.md' }] },
       async openFolder(o) { console.log('[mock] skills.openFolder', o) },
-      async read({ name }) { return DEMO_SKILL_MD[name] ?? null }
+      async read({ name }) { return DEMO_SKILL_MD[name] ?? null },
+      // Welle 92: frühere Fassung zurückholen - der Stand von eben wird selbst zur Fassung
+      async zurueck({ name, version }) {
+        const f = demoFassungen.find((x) => x.id === version)
+        if (name !== 'api-neu' || !f) throw new Error('Diese Fassung gibt es nicht mehr.')
+        const gesichert = `demo-${demoFassungen.length + 1}.md`
+        demoFassungen.unshift({ id: gesichert, zeit: Date.now(), text: DEMO_SKILL_MD['api-neu']! })
+        DEMO_SKILL_MD['api-neu'] = f.text
+        return { gesichert }
+      }
     },
     changes: {
       async fileCompare({ runId, path }) { const v = demoVergleich(runId, path); if (!v) throw new Error('Für diesen Lauf gibt es im Mock keinen Vergleich.'); return v },

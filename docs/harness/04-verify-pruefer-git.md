@@ -15,7 +15,8 @@
 ## Verify gegen Ausgangsstand / Baseline (`verify/baseline.ts`, `scripts/verify-baseline.mjs`)
 
 - **Problem gelöst (Welle 57):** Bestehende, plattformbedingt bekannte rote Tests (Liste je Plattform: `test/bekannt-rot-win32.json`, `test/bekannt-rot-linux.json`) sollen `verify` nicht rot machen.
-- **`verify/baseline.ts`:** `parseRedsFromOutput` extrahiert fehlgeschlagene Testnamen aus Vitest/Pytest/Jest/etc.-Ausgaben, vergleicht gegen gespeicherte Baseline je Projekt+Commit+Plattform (`.forge/tmp/verify-baseline.json`), erkennt wackelige Tests (Flakes) aus der Historie und entscheidet `BaselineVerdict`: **rot = nur NEU rote Tests**.
+- **`verify/baseline.ts`:** `parseRedsFromOutput` extrahiert fehlgeschlagene Testnamen aus Vitest/Pytest/Jest/etc.-Ausgaben; `createVerifyBaseline` vergleicht gegen eine gespeicherte Baseline je Projekt+Commit+Plattform und erkennt wackelige Tests. **Berichtigung (Welle 92): Dieses Modul ist im Agenten NICHT eingebunden** (Treffer nur in der Datei selbst und in `test/w57-verify-baseline.test.ts`); in Aufträgen hat es nie gewirkt.
+- **`verify/vorher-rot.ts` (Welle 92, im Agenten wirksam):** Tests, die schon vor dem Auftrag rot waren, zählen nicht gegen den Auftrag. Erst bei der ersten Ablehnung am Abschluss: Gratis-Fall (Auftrag beginnt auf dem Dateibaum, auf dem der letzte endete) oder ein Prüflauf in einer Wegwerf-Kopie des Stands vor dem Auftrag. Als „schon vorher rot“ gilt ein Test nur mit derselben ersten Fehlerzeile; nennt die Kopie keine Tests oder ist dort über die Hälfte rot, bleibt rot rot. Einzelheiten: SPEC.md, Abschnitt 3.12.
 - **`scripts/verify-baseline.mjs` (`npm run test:verify`):** Führt die Testsuite aus und bewertet sie gegen die Baseline (im Forge-Repo selbst der Standard-Prüfbefehl laut `forge.json`). Unter Linux läuft sie bei jedem Push auf `master` in `.github/workflows/pruefung.yml` (hält kein Release auf).
 
 ## Verify-Qualitätsmodule (`src/core/verify/`)

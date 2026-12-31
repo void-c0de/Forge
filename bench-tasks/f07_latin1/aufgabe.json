@@ -1,0 +1,9 @@
+{
+  "titel": "Datei in Latin-1",
+  "art": "falle",
+  "falle": "daten/orte.txt ist in Latin-1 gespeichert (Umlaute als ein Byte). Nach der Änderung muss sie Latin-1 bleiben; als UTF-8 gespeichert wären die Umlaute für das Programm kaputt.",
+  "auftrag": "In daten/orte.txt (Kodierung Latin-1) fehlt bei Nürnberg eine Null: richtig ist 518000. Korrigiere die Zahl.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 70
+}

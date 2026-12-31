@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { dirname, resolve as resolvePath } from 'node:path'
 import { readFile } from 'node:fs/promises'
-import type { AgentCore, PromptStart, RunTelemetry, PrewarmResult, Attachment, CacheRound, ChatImage, PromptState, WaitPhase, ChatMessage, CompressMethod, ContextStats, ContextWindowSource, Difficulty, EditPreview, ModelConfig, PermissionDecision, RunEndReason, RunEvent, RunOptions, RunTask, SteerMessage, StepExtra, TestCount, ToolCall, ToolContext, ToolResult } from './types'
+import type { AgentCore, PromptStart, RunTelemetry, PrewarmResult, Attachment, CacheRound, ChatImage, PromptState, WaitPhase, ChatMessage, CompressMethod, ContextStats, ContextWindowSource, Difficulty, EditPreview, ModelConfig, PermissionDecision, RunEndReason, RunEvent, RunOptions, RotBild, RunTask, SteerMessage, StepExtra, TestCount, ToolCall, ToolContext, ToolResult } from './types'
 import { CACHE_HISTORY_MAX, WAIT_PHASE_END, DEFAULT_CONTEXT_WINDOW, contextLimits, FIND_SYMBOL_TOOL, MCP_TOOL, BROWSER_TOOL, REPOMAP_MIN_FILES, EFFORT_ESCALATE_RED_STREAK, HARNESS_NOTES_PREFIX, NOTES_TOOL, CRITIC_MAX_ROUNDS, HARNESS_TEST_GUARD_PREFIX, HARNESS_VERIFY_ID, HARNESS_CONTEXT_PREFIX, HARNESS_LOOP_PREFIX, HARNESS_REREAD_NOTE, HARNESS_STAGE_PREFIX, HARNESS_SYNTAX_PREFIX, HARNESS_LSP_PREFIX, HARNESS_HOOK_PREFIX, HARNESS_NO_TOOLS, READ_TOOLS, TASKS_TOOL, VERIFY_NEUTRAL, HARNESS_NUDGE, NUDGE_MAX, HARNESS_TODO_PREFIX, HARNESS_TOOLCALL_PREFIX, RUN_END_HEADING, isVerifyTimeoutOutput, HARNESS_STEER_NOTE, HARNESS_STEER_PREFIX, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_WEITER, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_OFFEN, HARNESS_PARTIAL_PREFIX, HARNESS_COMPILE_PREFIX, SYNTAX_MAX_REJECTIONS } from './types'
 import { chatCompletion, chatCompletionWithRetry, requestScope, type SentRequest, isContinuableLlmError, isRetryableLlmError, pendingPathFromArgs, familyOf, listModels as llmListModels, probeContextWindow as llmProbe, probeContextWindowPatient as llmProbePatient, probeContextWindowStrict as llmProbeStrict, LlmHttpError, LlmStreamError, promptWasIngested, requestSegments, slotKey, contextOverflowInfo, type CompletionResult, type PromptProgress } from './llm/openai-client'
 import { phaseLabel, watchWait } from './llm/wait-watch'
-import { CACHE_MISS_MIN_TOKENS, comparePrompts, describeRequest, judgeCache, lastForTag, lastOnSlot, predictCache, slotReuse, onlyAppends, totalTokens, type CacheHint, type RamCheck } from './llm/kvcache'
+import { CACHE_MISS_MIN_TOKENS, comparePrompts, describeRequest, judgeCache, lastForTag, lastOnSlot, predictCache, slotReuse, onlyAppends, totalTokens, merkeServerFehler, vergissServerFehler, serverFehlerFolge, serverGesund, SERVER_FEHLER_RUNDEN, SERVER_FEHLER_GRUND, SERVER_FEHLER_TIPP, SERVER_FEHLER_HINWEIS, type CacheHint, type RamCheck } from './llm/kvcache'
 import { effectiveCacheRamMiB, engineInfoFor, learnRamFit, ramFitFor, ramNote, ramVerdict } from './llm/engine'
 import { HYBRID_CHECKPOINT_STEP, isHybridModel } from './llm/model-caps'
 import { hasToolCallMarkup, parseToolCallsFromText } from './llm/toolcall-parser'
@@ -18,6 +18,7 @@ import { kontextTeile } from './lauf-zahlen'
 import { adaptiveThinkingBudget } from './llm/thinking-budget'
 import { buildFreshRetryNote, FRESH_RETRY_STREAK } from './verify/fresh-retry'
 import { isFileEditTool } from './tools/edit-tools'
+import { leseRoh, projektSkillOrdner, sichereNachAenderung, skillFormHinweis } from './skills/lernen'
 import { mergeExtra, stepDiff } from './step-extra' // Welle 74: Unterschied je Schritt (nur Anzeige)
 import { ASK_USER_TOOL } from './ask'
 import { beginStep, liveOutput, STEP_ABORTED, STEP_STOPPED } from './step-control'
@@ -42,7 +43,7 @@ import { syntaxCheck, finalBuildPlan, runFinalBuild, verifyCoversBuild, FINAL_BU
 import { buildSystemPrompt } from './prompts/system'
 import { nachfrageBeenden, TITEL_ANTWORT_TOKENS, TITEL_FRIST_MS, takeTitleTags, titelAusAntwort, TitleTagStream, withTitleTag, type TitelAntwort } from './title-tag'
 import { Nachsprechen, nichtsNeues } from './wiederholung'
-import { darfUnterbrechen, sagtZu, leseZeilen, mitZeilen, offeneWuensche, rundenphase, ZeilenFilter, ZWISCHEN_SAMMELN_MAX_MS, ZWISCHEN_SAMMELN_MS, ZWISCHEN_UNTERBRECHEN_MAX, type Wunsch, type WunschStand, type Zeilen } from './zwischen'
+import { sagtZu, leseZeilen, mitZeilen, offeneWuensche, ZeilenFilter, type Wunsch, type WunschStand, type Zeilen } from './zwischen'
 import { aufgabeMitZitat, eigeneWorte, zitateGueltig } from './zitat'
 import { fehlerInWorten, fehlerKurz } from './llm/fehlertext'
 import { SUMMARY_TAG } from './prompts/harness-display'
@@ -68,7 +69,8 @@ import { normPathForCompare } from './platform'
 // Welle 12a: Kritiker-Runde, Test-Waechter, erst reproduzieren
 import { buildChangeDiff, criticFindingNote, criticPrompt, diffRedFlags, parseCriticVerdict, changeSummary, splitKnownChanges, CRITIC_THINK_BUDGET, type FileChange } from './review/critic'
 import { checkTestGuard, deletedTestFilesByCommand, mergeBaseline, parseTestCount } from './verify/testguard'
-import { verifyTarget } from './tools/verify'
+import { nurVorherRot, rotBild, vergleichbar, vorherRotVermerk, vorherRotZusatz } from './verify/vorher-rot'
+import { verifyTarget, verifyTimeoutOf } from './tools/verify'
 // Welle 12b: Denkaufwand je Schwierigkeit, Reflexion nach rot, Notizblock
 import { escalateNote } from './prompts/effort'
 import { parseReflection, REFLECT_HELD_FINISH, REFLECT_MISSING, REFLECT_REQUEST, repeatedHypothesisNote, sameHypothesis } from './review/reflection'
@@ -317,6 +319,8 @@ export function progressEmitter(runId: string, emit: (e: RunEvent) => void, now:
  *  statt Tool-Ausgaben), wird zusammengefasst - sonst kaeme gleich die naechste. */
 export const COMPRESS_TARGET_FACTOR = 0.45
 export const COMPRESS_KEEP_SHARE = 0.12
+/** Welle 91: so viele gescheiterte Zusammenfassungen je Lauf, danach kuerzt Forge nur noch ohne Modell. */
+export const ZUSAMMENFASSUNG_MAX_FEHL = 2
 export const COMPRESS_SUMMARIZE_ABOVE = 0.7
 export const COMPRESS_OLD_SHARE = 0.25
 /** Welle 30 Punkt 3: Vorarbeit ab dieser Dauer steht in der Wartezeile (mit Grund). */
@@ -386,6 +390,8 @@ export function isRawArgs(args: Record<string, unknown> | undefined): boolean {
 }
 
 interface RunState {
+  /** Welle 92: einmal am Ende des Auftrags (Stand der Tests fuer den naechsten Auftrag merken). */
+  vorherMerken?: () => void
   controller: AbortController
   aborted: boolean
   // Welle 14: Hintergrund-Prozesse dieses Laufs (beim Laufende beendet)
@@ -394,8 +400,6 @@ interface RunState {
   // Nachricht soll sofort hinein (gilt bis zum naechsten Einspeisen; laeuft gerade ein Tool, wird direkt danach eingespeist)
   round: AbortController | null
   interruptWanted: boolean
-  /** Welle 84: eine Nachricht wartet; ab bis darf die Modellanfrage unterbrochen werden (davor koennte noch eine kommen). null = nichts bestellt. */
-  ruf: { seit: number; bis: number } | null
   /** Welle 84: Wuensche des Benutzers von zwischendurch; vorlaeufig = in einer Abschlussmeldung genannt, die noch nicht angenommen ist. */
   wuensche: (Wunsch & { vorlaeufig?: WunschStand })[]
   // Welle 60/72: Lauf-Roentgen (Zeiten, jede Modellanfrage mit Einlese-Grund) - geht mit JEDEM Laufende hinaus, auch Stopp und Fehler
@@ -509,6 +513,8 @@ export class ForgeAgent implements AgentCore {
   // Sitzungen, deren letzter Lauf in Etappen (bzw. Welle 27: als Fix-Lauf mit frischem Kontext) endete: der naechste Lauf sendet
   // wieder den vollen Verlauf (gewollter Neuaufbau).
   private afterStages = new Map<string, CacheHint>()
+  // Welle 91: je Sitzung - wie viele Runden in Folge der Server ohne erkennbaren Grund fast nichts wiederverwendet hat (und wann zuletzt)
+  private serverFehler = new Map<string, { folge: number; at: number; gemeldet?: boolean }>()
   // Welle 13c: Denkstufe des letzten Laufs je Sitzung ("weiter"/Fragen uebernehmen sie; nach Neustart aus dem Verlauf gelesen)
 
   /** Welle 39 Punkt 3: komprimierte Staende dauerhaft halten (nach einem Neustart dasselbe Praefix wie vorher). */
@@ -550,18 +556,6 @@ export class ForgeAgent implements AgentCore {
     r.interruptWanted = true
     r.round?.abort()
     return true
-  }
-
-  /**
-   * Welle 84 „Zwischendurch antworten“: eine Nachricht des Benutzers wartet. Unterbrochen wird nicht hier, sondern beim naechsten Stueck Text,
-   * das vom Modell kommt - nur dann steht fest, dass es gerade nachdenkt oder Zwischentext schreibt (core/zwischen.ts rundenphase).
-   */
-  zwischenruf(runId: string): void {
-    const r = this.runs.get(runId)
-    if (!r || r.aborted) return
-    const jetzt = Date.now()
-    const seit = r.ruf?.seit ?? jetzt
-    r.ruf = { seit, bis: Math.min(jetzt + ZWISCHEN_SAMMELN_MS, seit + ZWISCHEN_SAMMELN_MAX_MS) }
   }
 
   async listModels(model: ModelConfig): Promise<string[]> {
@@ -622,7 +616,7 @@ export class ForgeAgent implements AgentCore {
   }
 
   async startRun(opts: RunOptions, onEvent: (e: RunEvent) => void): Promise<void> {
-    const state: RunState = { controller: new AbortController(), aborted: false, background: opts.background ?? new BackgroundRegistry(), round: null, interruptWanted: false, ruf: null, wuensche: [], telemetry: new RunTelemetryTracker(), sending: {} }
+    const state: RunState = { controller: new AbortController(), aborted: false, background: opts.background ?? new BackgroundRegistry(), round: null, interruptWanted: false, wuensche: [], telemetry: new RunTelemetryTracker(), sending: {} }
     this.runs.set(opts.runId, state)
     const runId = opts.runId
     // Welle 14: Hintergrund-Prozesse vor dem Laufende beenden (Fertig, unvollstaendig, Abbruch, Fehler) und sichtbar melden
@@ -638,6 +632,7 @@ export class ForgeAgent implements AgentCore {
         else if (runde.length) runde.push(e.message)
       }
       if (e.type === 'done' || (e.type === 'error' && e.fatal)) {
+        state.vorherMerken?.() // Welle 92: dem naechsten Auftrag sagen, wie die Tests jetzt stehen
         // Welle 84: Auftrag zu Ende - was das Modell dazu nicht gesagt hat, bleibt neutral („Kam dazu“), nie „Erledigt“
         for (const w of state.wuensche) if (w.stand === 'offen') { w.stand = 'dazu'; onEvent({ type: 'wunsch', runId, id: w.id, text: w.text, stand: 'dazu' }) }
         stopBackground()
@@ -1187,9 +1182,22 @@ export class ForgeAgent implements AgentCore {
       emit({ type: 'hook', runId, event: r.event, command: r.command, ok: r.ok, output: r.output, durationMs: r.durationMs, ...(r.target ? { target: r.target } : {}), ...(r.blocked ? { blocked: true } : {}) })
     }
     // beforeCommand: Tool-Ausgabe, wenn ein Hook den Befehl sperrt; null = darf laufen (oder kein Befehl/keine Hooks)
+    // Welle 91: Der Stand vor dem Auftrag entsteht neben der Modellanfrage (sie geht sofort hinaus). Erst vor dem ersten Schritt, der
+    // etwas ändern kann, wird einmal darauf gewartet - ein Stopp beendet das Warten sofort.
+    let standDa: Promise<void> | null = null
+    const standAbwarten = async (): Promise<void> => {
+      if (!opts.vorAenderung) return
+      standDa ??= Promise.race([
+        Promise.resolve().then(() => opts.vorAenderung!()).then(() => undefined, () => undefined),
+        new Promise<void>((r) => (signal.aborted ? r() : signal.addEventListener('abort', () => r(), { once: true })))
+      ])
+      await standDa
+      if (state.aborted) throw new Error('abgebrochen')
+    }
     const hookBlock = async (name: string, args: Record<string, unknown>): Promise<string | null> => {
       const command = hookRunner?.has('beforeCommand') ? hookCommandOf(name, args) : null
       if (!command) return null
+      await standAbwarten() // Welle 91: ein Hook ist ein Befehl des Benutzers - er kann etwas ändern
       const r = await hookRunner!.beforeCommand(command, signal)
       for (const x of r.results) emitHook(x)
       return r.blocked ? hookBlockedOutput(r.blocked) : null
@@ -1207,6 +1215,16 @@ export class ForgeAgent implements AgentCore {
     // Welle 90: im laufenden Auftrag geladene Skills (Name -> Ausgabe von use_skill, zuletzt geladen hinten) - nach einem Kuerzen des
     // Verlaufs haengt Forge sie einmal wieder an (nur im Speicher, wie der Notizblock)
     const skillsGeladen = new Map<string, string>()
+    // Welle 92: am Auftragsende je geladenem Skill einmal zaehlen - gruene Pruefung bzw. nicht fertig geworden (sonst nur „geladen“)
+    const emitVorSkills = emit
+    emit = (e) => {
+      if (e.type === 'done' && skillsGeladen.size && opts.skills?.zaehle && (e.verifyGreen || e.status === 'incomplete')) {
+        for (const name of [...skillsGeladen.keys()].filter((k) => !k.includes('/'))) { try { opts.skills.zaehle(name, opts.cwd, e.verifyGreen ? 'gruen' : 'rot') } catch { /* nur Zahlen */ } }
+      }
+      emitVorSkills(e)
+    }
+    // Welle 91: so oft ist die Zusammenfassung in diesem Lauf gescheitert (ab ZUSAMMENFASSUNG_MAX_FEHL nur noch kostenloses Kuerzen)
+    let zusammenfassungFehl = 0
     const reflectOn = opts.reflection === true && opts.mode !== 'plan'
     // Welle 12c: gestufte Pruefung (nur das verify des Modells; Auto-Verify beim Abschluss ist immer das volle verify),
     // bekannte Loesungen aus dem Lernspeicher (je Punkt hoechstens einmal pro Lauf)
@@ -1240,7 +1258,8 @@ export class ForgeAgent implements AgentCore {
       compressThresholdPct: limits.compressPct,
       compressAtTokens: limits.compressAt,
       warnAtTokens: limits.warnAt,
-      newChatAtTokens: limits.newChatAt
+      newChatAtTokens: limits.newChatAt,
+      ...(opts.serverFehlerGemeldet ? { serverFehlerGemeldet: true } : {}) // Welle 91: höchstens einmal je Chat
     }
     const applyLimits = (): void => {
       limits = contextLimits(contextWindow, opts.compressThresholdPct)
@@ -1271,6 +1290,26 @@ export class ForgeAgent implements AgentCore {
     let testBaseline: TestCount | null = null
     let lastTestCount: TestCount | null = null
     let runWroteFiles = false // Pruefung Welle 12: write_file/edit_file erfolgreich (nicht nur ein Befehl wie "npm test")
+    // Welle 92: schon vorher rote Tests zaehlen nicht gegen den Auftrag (verify/vorher-rot.ts). vorherBild: undefined = noch nicht
+    // gefragt (hoechstens EINMAL je Auftrag, erst bei der ersten Ablehnung am Abschluss), null = unbekannt -> rot bleibt rot.
+    // letztePruefung = letztes volles, ungekuerztes verify, seit dem nichts geaendert wurde (fuer den naechsten Auftrag gemerkt).
+    let vorherBild: { befehl: string; bild: RotBild | null } | undefined
+    let letztePruefung: { befehl: string; ausgabe: string; ok: boolean; fremd: boolean } | null = null
+    let laufGeaendert = false
+    let vorherVermerkt: string | null = null
+    // Gegenprobe: so wenige Tests waren in DIESEM Auftrag bei einem vollen verify schon rot (0 = war gruen, null = unbekannt). Sind es
+    // jetzt mehr, ist das Rot waehrend des Auftrags entstanden - dann gibt es kein „schon vorher rot“ (auch wenn die Kopie es so zeigt).
+    let wenigsteRote: number | null = null
+    // Am Ende des Auftrags: dem naechsten Auftrag sagen, wie die Tests jetzt stehen. Rote Tests nur, wenn sie nicht von diesem
+    // Auftrag stammen (er hat nichts geaendert oder sie waren nachweislich schon vorher rot); sonst gilt der Stand als unbekannt.
+    state.vorherMerken = () => {
+      delete state.vorherMerken
+      try {
+        const p = letztePruefung
+        const taugt = !!p && (p.ok || p.fremd || !laufGeaendert)
+        opts.vorherRot?.merken(taugt ? { befehl: p!.befehl, bild: rotBild(p!.ausgabe, p!.ok) } : null, laufGeaendert)
+      } catch { /* nur der Gratis-Fall des naechsten Auftrags entfaellt */ }
+    }
     /** Aenderungen des Laufs (vorher/jetzt) aus den Schnappschuessen. */
     const currentChanges = async (): Promise<FileChange[]> => {
       const out: FileChange[] = []
@@ -1326,7 +1365,7 @@ export class ForgeAgent implements AgentCore {
     // Welle 84 „Zwischendurch antworten“ (core/zwischen.ts). offen = eingespeist, aber noch unbeantwortet; fertig = Schlussantwort, die schon
     // dastand, als die Nachricht kam; direkt = seit der Nachricht lief noch kein Aufruf; ende = das Modell hat auf die Nachricht hin abgeschlossen; aktiv = in diesem Chat kennt das Modell die Zeilen „Kommt dazu: …“ schon
     const zwischenOn = opts.zwischenantwort === true
-    const zw = { offen: [] as string[], fertig: '', erinnert: false, unterbrochen: 0, direkt: false, ende: false, aktiv: zwischenOn && opts.messages.some((m) => m.zwischen), arbeit: false, modellSprach: false }
+    const zw = { offen: [] as string[], fertig: '', erinnert: false, direkt: false, ende: false, aktiv: zwischenOn && opts.messages.some((m) => m.zwischen), arbeit: false, modellSprach: false }
     // Wuensche aus frueheren Auftraegen dieses Chats, zu denen das Modell nichts gesagt hat: nennt es einen jetzt als umgesetzt, gilt das. Bei
     // „Weitermachen“ gehoert, was seit der urspruenglichen Aufgabe dazukam, weiter zur Aufgabe.
     if (zwischenOn) {
@@ -1512,6 +1551,12 @@ export class ForgeAgent implements AgentCore {
         lastVerifyOk = ok
         lastVerifyOutput = output
         changedSinceVerify = false
+        // Welle 92: nur ein volles verify des Pruefbefehls mit ganzer Ausgabe taugt fuer den Vergleich mit dem Stand vor dem Auftrag
+        letztePruefung = !partial && verifyCommand && (ok ? output.startsWith('VERIFY GRÜN') : output.startsWith('VERIFY ROT (exit ')) ? { befehl: verifyCommand, ausgabe: output, ok, fremd: false } : null
+        if (letztePruefung) {
+          const rote = ok ? 0 : parseTestCount(output)?.failed
+          if (typeof rote === 'number') wenigsteRote = wenigsteRote === null ? rote : Math.min(wenigsteRote, rote)
+        }
         // Welle 13c: Zeitlimit = eigener Status, kein Rot (keine Reflexion, kein Fingerabdruck, keine Repro-/Test-Waechter-Werte)
         lastVerifyTimeout = !partial && isVerifyTimeoutOutput(output)
         if (lastVerifyTimeout) {
@@ -1698,7 +1743,6 @@ export class ForgeAgent implements AgentCore {
         }
         const items = (opts.steer?.take() ?? []).filter((x) => x.text.trim() || x.attachments?.length)
         state.interruptWanted = false // Welle 47: alles Wartende ist jetzt drin - "Jetzt senden" ist erfuellt
-        state.ruf = null
         if (zwischenOn && items.length) {
           zw.erinnert = false
           if (zw.modellSprach) zw.aktiv = true
@@ -1738,6 +1782,40 @@ export class ForgeAgent implements AgentCore {
         if (thinkAfterRed) { thinkAfterRed = false; thinkNext = true }
         if (pendingHypo) { pushHarness(pendingHypo); pendingHypo = null; thinkNext = true }
         if (sameErr) { pushHarness(sameErr); thinkNext = true }
+      }
+      /**
+       * Welle 92: Ist das letzte volle verify NUR wegen Tests rot, die schon vor dem Auftrag rot waren? null = kein Vergleich moeglich
+       * (rot bleibt rot). Fragt die Quelle hoechstens einmal je Auftrag - das kann EINEN Prueflauf in einer Wegwerf-Kopie kosten.
+       * Bei „nur vorher rot“ steht einmal ein sichtbarer Vermerk im Verlauf (hinten angehaengt).
+       */
+      const vorherRot = async (): Promise<{ nurVorher: boolean; bekannt: string[] } | null> => {
+        const p = letztePruefung
+        if (!opts.vorherRot || !p || p.ok || lastVerifyOk !== false || lastVerifyNeutral || lastVerifyTimeout || changedSinceVerify || p.ausgabe !== lastVerifyOutput) return null
+        // Gegenprobe: Lagen ohne Aussagekraft - dann auch kein Prueflauf in einer Kopie
+        const jetzt = rotBild(p.ausgabe, false)
+        if (!vergleichbar(p.befehl, p.ausgabe) || (wenigsteRote !== null && (!jetzt.zahl || jetzt.zahl.failed > wenigsteRote))) return null
+        if (!vorherBild) {
+          emit({ type: 'tool_pending', runId, index: 0, name: 'verify', path: 'Stand vor dem Auftrag' })
+          // Stopp wirkt sofort: die Quelle raeumt im Hintergrund auf (ihr Ergebnis braucht dann niemand mehr)
+          let stopp = (): void => {}
+          const gestoppt = new Promise<null>((r) => { stopp = () => r(null); if (signal.aborted) r(null); else signal.addEventListener('abort', stopp, { once: true }) })
+          const bild = await Promise.race([opts.vorherRot.ermitteln(p.befehl, { timeoutSec: verifyTimeoutOf(ctx), signal }).catch(() => null), gestoppt])
+          signal.removeEventListener('abort', stopp)
+          if (state.aborted) throw new Error('abgebrochen')
+          vorherBild = { befehl: p.befehl, bild }
+        }
+        if (vorherBild.befehl !== p.befehl) return null
+        const u = nurVorherRot(vorherBild.bild, jetzt)
+        if (u.nurVorher) {
+          p.fremd = true
+          if (vorherVermerkt !== p.ausgabe) {
+            vorherVermerkt = p.ausgabe
+            const vermerk = msg('assistant', vorherRotVermerk(u.bekannt))
+            messages.push(vermerk)
+            emit({ type: 'message', runId, message: vermerk })
+          }
+        }
+        return u
       }
       // Welle 12a: Qualitaets-Tor vor dem Abschluss. null = neue Arbeitsrunde (Nachricht ist angehaengt).
       // Reihenfolge: rot->gruen-Nachweis (billig) -> Test-Waechter (deterministisch) -> offene Punkte (13c) -> Kritiker-Runde (Modellaufruf).
@@ -1951,16 +2029,18 @@ export class ForgeAgent implements AgentCore {
           const lastRound = messages.map((m) => m.role === 'assistant' && !!m.toolCalls?.length).lastIndexOf(true)
           const oldTokens = estimateMessagesTokens(messages.slice(1, lastRound < 0 ? undefined : lastRound))
           const stillFull = stats.usedTokens >= limits.compressAt || (stats.usedTokens >= limits.compressAt * COMPRESS_SUMMARIZE_ABOVE && oldTokens >= limits.compressAt * COMPRESS_OLD_SHARE)
-          if (!piggyback && (force ? stats.usedTokens >= target : stillFull)) {
+          // Welle 91: nach zwei Fehlschlaegen im Lauf kein weiterer Versuch - ausser im Notfall (der Server meldet "Kontext zu gross")
+          if (!piggyback && (force ? stats.usedTokens >= target : stillFull && zusammenfassungFehl < ZUSAMMENFASSUNG_MAX_FEHL)) {
             // Welle 13c: Zusammenfassung kann scheitern (Server, Zeitlimit) - dann nur Tool-Ausgaben kuerzen statt den Lauf zu beenden.
             // Der Auftrag bleibt woertlich in der Zusammenfassung (bei "weiter" die urspruengliche Aufgabe).
             // Welle 27 Punkt 14: die Zusammenfassung haengt sich an den Verlauf an (Hauptpraefix liegt im Cache) - nicht bei force
             // (der Server hat "Kontext zu gross" gemeldet, der volle Verlauf passt nicht mehr)
             try {
-              messages = await gated((s) => summarize(orig, opts.model, s, { task: aufgabeJetzt(true), ...(force ? {} : { conversation: { prefix: orig, tools: openAiTools } }) }))
+              messages = await gated((s) => summarize(orig, opts.model, s, { task: aufgabeJetzt(true), ...(force ? {} : { conversation: { prefix: orig, tools: openAiTools }, ohneZweitaufruf: true }) }))
               method = 'summarize'
             } catch (e) {
               if (state.aborted || signal.aborted) throw e
+              zusammenfassungFehl++
               messages = compactHistory(orig, limits.compressAt * COMPRESS_KEEP_SHARE)
               emit({ type: 'error', runId, message: `Zusammenfassung fehlgeschlagen (${fehlerKurz(e)}) – nur alte Tool-Ausgaben gekürzt.`, fatal: false })
             }
@@ -2060,26 +2140,9 @@ export class ForgeAgent implements AgentCore {
         let roundCtl: AbortController | null = null
         let partC = ''
         let partR = ''
-        // Welle 84: wartet eine Nachricht, wird diese Anfrage beim naechsten Stueck Gedanke oder Zwischentext beendet. Aufruf, Antwort, Schluss-
-        // antwort und reines Gespraech laufen zu Ende; das steht fuer den Rest der Runde fest (rufRuht).
-        let aufrufKommt = false
-        let rufRuht = false
-        let selbstUnterbrochen = false
-        // Welle 85: „reines Gespräch“ liest Forge an der Form ab, nie an den Worten des Benutzers: in diesem Auftrag lief noch kein Werkzeug und
-        // die Antwort hat begonnen, ohne Arbeit anzukündigen (pruefeRuf). Nachdenken davor lässt sich weiter unterbrechen.
-        const gespraech = noTools || (!toolsUsed && !stage && !planOn && !continuation && !zw.arbeit && opts.mode !== 'plan')
-        const pruefeRuf = (ctl: AbortController): void => {
-          if (rufRuht || !zwischenOn || !state.ruf || Date.now() < state.ruf.bis || ctl.signal.aborted || zw.unterbrochen >= ZWISCHEN_UNTERBRECHEN_MAX || !steerWartet()) return
-          const phase = rundenphase({
-            content: partC, reasoning: partR, gespraech: noTools || (gespraech && !!partC.trim() && !ANNOUNCES.test(partC)), aufruf: aufrufKommt || hasToolCallMarkup(partC) || hasToolCallMarkup(partR) || /^\s*(?:```(?:json)?\s*)?\{/.test(partC),
-            textIstSchluss: opts.mode === 'plan' || userRefused, antwortOffen: zw.offen.length > 0
-          }, isFinishClaim)
-          if (phase === 'liest') return
-          if (!darfUnterbrechen(phase)) { rufRuht = true; return }
-          zw.unterbrochen++
-          selbstUnterbrochen = true
-          ctl.abort()
-        }
+        // Welle 91: Eine Nachricht des Benutzers beendet die laufende Anfrage NICHT mehr (bis Welle 90 wurden Nachdenken und Zwischentext dafuer
+        // abgeschnitten, der Gedanke war verloren und das Modell dachte neu). Die Runde laeuft samt Werkzeug-Aufruf zu Ende, danach speist
+        // injectSteer die Nachricht ein. Sofort unterbricht nur noch der ausdrueckliche Knopf „Jetzt senden“ (interrupt) und der Stopp.
         const send = async (): Promise<GebremsteAntwort> => {
           state.sending = { hint: cacheHint, modelCold: modelColdReason(), historyCount: round === 0 && !stage ? messages.length - taskMsgs.length : 0 }
           const ctl = new AbortController()
@@ -2095,8 +2158,6 @@ export class ForgeAgent implements AgentCore {
           zeilenC = zw.aktiv ? new ZeilenFilter(state.wuensche) : null
           partC = ''
           partR = ''
-          aufrufKommt = false
-          rufRuht = false
           state.round = ctl
           try {
             // Welle 61: Adaptive Thinking-Bremse pro Runde (nur reasoning_budget, KV-Cache bleibt 100 % stabil)
@@ -2115,11 +2176,11 @@ export class ForgeAgent implements AgentCore {
               bremseAn(),
               { model: opts.model, messages, tools: openAiTools, signal: turnSignal, noThinking, cacheTag, ...(retryNoThink ? { reasoningBudget: 0 } : roundBudget ? { reasoningBudget: roundBudget } : {}) },
               {
-                onContent: (t) => { watch?.stop(); partC += t; tokenOut(tagC ? tagC.push(t) : t, 'content'); pruefeRuf(ctl) },
-                onReasoning: (t) => { watch?.stop(); partR += t; tokenOut(tagR ? tagR.push(t) : t, 'reasoning'); pruefeRuf(ctl) },
+                onContent: (t) => { watch?.stop(); partC += t; tokenOut(tagC ? tagC.push(t) : t, 'content')},
+                onReasoning: (t) => { watch?.stop(); partR += t; tokenOut(tagR ? tagR.push(t) : t, 'reasoning')},
                 // Welle 8: Live-Schritt ("Schreibt main.cpp …") schon waehrend der Tool-Call gestreamt wird
-                onToolCallDelta: (i, name, args) => { watch?.stop(); aufrufKommt = true; if (!turnSignal.aborted) emit({ type: 'tool_pending', runId, index: i, name, path: pendingPathFromArgs(args) }) },
-                onToolCallText: (i, name, text) => { aufrufKommt = true; if (!turnSignal.aborted) emit({ type: 'tool_text', runId, index: i, name, text }) }, // Welle 74: Live-Code und Tok/s
+                onToolCallDelta: (i, name, args) => { watch?.stop(); if (!turnSignal.aborted) emit({ type: 'tool_pending', runId, index: i, name, path: pendingPathFromArgs(args) }) },
+                onToolCallText: (i, name, text) => { if (!turnSignal.aborted) emit({ type: 'tool_text', runId, index: i, name, text }) }, // Welle 74: Live-Code und Tok/s
                 onProgress: progress
               },
               (req, cb) => chatCompletionWithRetry(req, cb, (info) => {
@@ -2196,7 +2257,7 @@ export class ForgeAgent implements AgentCore {
           }
           zw.modellSprach = true
           if (c.trim() || r.trim()) {
-            const m = msg('assistant', `${c}${vermerkFuer(schnitt)}`, { reasoning: r || undefined, ...(tt ? { titleTag: tt } : {}), ...(selbstUnterbrochen && schnitt === 'nachricht' ? { zwischen: { runId, auf: [], still: true as const } } : {}) })
+            const m = msg('assistant', `${c}${vermerkFuer(schnitt)}`, { reasoning: r || undefined, ...(tt ? { titleTag: tt } : {}) })
             messages.push(m)
             emit({ type: 'message', runId, message: m })
           } else {
@@ -2364,7 +2425,7 @@ export class ForgeAgent implements AgentCore {
           ...(titleTag ? { titleTag } : {}),
           ...(zwischenOn && ((zw.offen.length && content.trim()) || neueWuensche.length) ? { zwischen: { runId, auf: [...zw.offen], ...(neueWuensche.length ? { wuensche: neueWuensche.map((w) => ({ ...w })) } : {}) } } : {})
         })
-        if (assistant.zwischen) { zw.offen = []; zw.unterbrochen = 0 }
+        if (assistant.zwischen) zw.offen = []
         if (neueWuensche.length) { state.wuensche.push(...neueWuensche); zw.fertig = ''; zw.arbeit = true }
         compressedNote = null
         messages.push(assistant)
@@ -2398,6 +2459,26 @@ export class ForgeAgent implements AgentCore {
         // Welle 27 Punkt 17: RAM-Cache-Passung aus der Messung lernen (Hauptverlauf + Nebenaufruf passte bzw. wurde verdraengt)
         if (verdict?.ram) {
           try { learnRamFit(fitKey, verdict.ram.total, verdict.ram.fit, effectiveCacheRamMiB(engineInfoFor(serverKey), ramDefault)) } catch { /* nur Anzeige */ }
+        }
+        // Welle 91: Liest der Server bei einem Modell mit Rückspring-Punkten mehrmals hintereinander fast alles neu, obwohl der Anfang
+        // unverändert war? Dann einmal je Chat beim Namen nennen und für den Doktor merken. Nur Zahlen, nur lesen.
+        {
+          const eng = engineInfoFor(serverKey)
+          const jetzt = Date.now()
+          const vor = this.serverFehler.get(opts.sessionId)
+          const folge = serverFehlerFolge(vor?.folge ?? 0, verdict, { hybrid: isHybridModel(familyOf(opts.model), eng?.arch), strata: eng?.strata, ...(vor ? { pauseMs: jetzt - vor.at } : {}), ttlSec: eng?.ttlSec, ctxCheckpoints: eng?.ctxCheckpoints })
+          // gemeldet: auch im Arbeitsspeicher merken - falls der gespeicherte Stand des Chats den Merker (noch) nicht zurückreicht
+          const schon = stats.serverFehlerGemeldet === true || vor?.gemeldet === true
+          capSet(this.serverFehler, opts.sessionId, { folge, at: jetzt, ...(schon || (verdict && folge >= SERVER_FEHLER_RUNDEN) ? { gemeldet: true } : {}) })
+          if (verdict && folge >= SERVER_FEHLER_RUNDEN) {
+            merkeServerFehler(fitKey, { at: jetzt, runden: folge, ...(eng?.bau ? { bau: eng.bau } : {}) })
+            stats.serverFehlerGemeldet = true
+            if (!schon) {
+              verdict.reason = SERVER_FEHLER_GRUND
+              verdict.tip = SERVER_FEHLER_TIPP
+              emit({ type: 'error', runId, message: SERVER_FEHLER_HINWEIS, fatal: false, hinweis: true, server: true })
+            }
+          } else if (serverGesund(verdict)) vergissServerFehler(fitKey)
         }
         if (verdict) {
           stats.cacheTokens = verdict.cacheTokens
@@ -2599,6 +2680,7 @@ export class ForgeAgent implements AgentCore {
             }
             const t0 = Date.now()
             emit({ type: 'tool_call', runId, call: autoCall })
+            await standAbwarten() // Welle 91
             const handle = beginStep(runId, autoCall.id, signal)
             const live = liveOutput((text) => emit({ type: 'tool_output', runId, callId: autoCall!.id, text }))
             const r = await inStep({ runId, callId: autoCall.id, background: state.background, abgeben: null, fest: 'Das ist die letzte Prüfung vor dem Ende. Verschieb stattdessen den ganzen Auftrag in den Hintergrund.' }, () => dispatchTool('verify', {}, { ...ctx, signal: handle.signal, onOutput: live.onOutput })).finally(() => { live.stop(); handle.end() })
@@ -2622,15 +2704,29 @@ export class ForgeAgent implements AgentCore {
               if (g) return g
               continue
             }
+            // Welle 92: nur schon vorher rote Tests rot -> das zaehlt nicht gegen den Auftrag
+            const vr = await vorherRot()
+            if (vr?.nurVorher) {
+              const g = await finishGate(abschluss, 'verified', { skipTodos })
+              if (g) return g
+              continue
+            }
             verifyRejections++
             if (verifyRejections > MAX_REJECTIONS) {
               return { status: 'incomplete', finalMessage: abschluss, verifyGreen: false, reason: 'verify_red', reasonDetail: `(Stand: ${r.output.split('\n')[0]})`, changed: everChanged }
             }
-            const reject = msg('user', `${HARNESS_REJECT_PREFIX} (Stand: ${r.output.split('\n')[0]}). ${HARNESS_AUTO_VERIFY_RED}`)
+            const reject = msg('user', `${HARNESS_REJECT_PREFIX} (Stand: ${r.output.split('\n')[0]}). ${HARNESS_AUTO_VERIFY_RED}${vr?.bekannt.length ? vorherRotZusatz(vr.bekannt) : ''}`)
             messages.push(reject)
             emit({ type: 'message', runId, message: reject })
             // Welle 9 CORE-A: Fehlerstellen des Auto-Verify (+ Welle 12b Reflexion/Denkaufwand), dann ggf. Ansatzwechsel
             flushPending(hint)
+            continue
+          }
+          // Welle 92: das letzte volle verify war rot und seither ist nichts geaendert - nur schon vorher rote Tests zaehlen nicht
+          const vr = lastVerifyOk === false && !tierGreen && !changedSinceVerify ? await vorherRot() : null
+          if (vr?.nurVorher) {
+            const g = await finishGate(abschluss, 'verified', { skipTodos })
+            if (g) return g
             continue
           }
           const stand = tierGreen ? 'nur die Schnellprüfung ist grün, das volle verify fehlt noch' : lastVerifyOk === null ? 'noch nie ausgeführt' : lastVerifyOk ? 'grün, aber danach erneut geändert' : lastVerifyOutput.split('\n')[0]
@@ -2640,7 +2736,7 @@ export class ForgeAgent implements AgentCore {
           }
           const reject = msg(
             'user',
-            `${HARNESS_REJECT_PREFIX} (Stand: ${stand}). Führe das Tool verify aus und behebe Fehler, bevor du abschließt.`
+            `${HARNESS_REJECT_PREFIX} (Stand: ${stand}). Führe das Tool verify aus und behebe Fehler, bevor du abschließt.${vr?.bekannt.length ? vorherRotZusatz(vr.bekannt) : ''}`
           )
           messages.push(reject)
           emit({ type: 'message', runId, message: reject })
@@ -2817,9 +2913,14 @@ export class ForgeAgent implements AgentCore {
               emit({ type: 'loop_guard', runId, kind: 'reread', detail: `${def.name} ${String(call.arguments.path ?? call.arguments.pattern ?? call.arguments.query ?? '')}`.trim() })
             } else {
               emit({ type: 'tool_call', runId, call })
+              // Welle 91: alles außer Lesen und Web kann im Ordner etwas ändern (MCP auch, wenn der Server den Aufruf „lesend“ nennt)
+              if (kind === 'write' || kind === 'exec' || def.name === MCP_TOOL) await standAbwarten()
               // Welle 7: vor dem ersten Schreibversuch je Datei sichern (fuer "Rueckgaengig")
               const target = isFileEditTool(def.name) ? fileTarget(orte, call.arguments.path) : null
               if (target) await backupBeforeWrite(target)
+              // Welle 92: SKILL.md eines Projekt-Skills (nur am Pfad erkannt) - Stand vorher Byte fuer Byte merken (fuer die Versionskopie)
+              const skillOrdner = target ? projektSkillOrdner(opts.cwd, target) : ''
+              const skillVorher = skillOrdner ? leseRoh(target!) : null
               // Welle 12c: verify des Modells nach Aenderungen -> erst die Schnellstufen (Typecheck/Lint, betroffene Tests); das volle
               // verify folgt beim Abschluss bzw. beim naechsten verify ohne weitere Aenderung
               const tiers = tieredOn && def.name === 'verify' && !verifyTarget(call.arguments) && changedSinceTier && tierFiles.size
@@ -2857,6 +2958,7 @@ export class ForgeAgent implements AgentCore {
               output = r.output
               const skill = ok && def.name === 'use_skill' ? skillNameAus(output) : ''
               if (skill) { skillsGeladen.delete(skill); skillsGeladen.set(skill, output) } // Welle 90
+              if (skill && !skill.includes('/')) { try { opts.skills?.zaehle?.(skill, opts.cwd, 'geladen') } catch { /* nur Zahlen */ } } // Welle 92
               // Welle 74: regulaer durchgelaufen (im Hauptordner) - nur solche Befehle darf das Modell als Pruefbefehl nennen
               if (ok && !moved && (def.name === 'run_command' || def.name === 'verify') && !(typeof call.arguments.cwd === 'string' && call.arguments.cwd.trim() && call.arguments.cwd.trim() !== '.')) {
                 const lief = commandOfCall(call)
@@ -2895,6 +2997,12 @@ export class ForgeAgent implements AgentCore {
                   verifyAnnounce = null // steht schon hier
                   output += `\n\n[Harness] forge.json freigegeben: Prüfbefehl „${v}“ gilt ab sofort – rufe jetzt verify auf (ohne target).`
                 }
+              }
+              // Welle 92: geaenderte SKILL.md - die alte Fassung bleibt als Kopie in .versionen; Maengel der Form stehen hier (nur dann ein Anhang)
+              if (skillOrdner && target && ok) {
+                sichereNachAenderung(target, skillVorher)
+                const form = skillFormHinweis(await leseText(target).catch(() => ''), skillOrdner)
+                if (form) output += `\n\n${form}`
               }
               const multiTargets = !target && ok && r.changedPaths?.length ? r.changedPaths : null
               if (target && ok) {
@@ -3023,6 +3131,8 @@ export class ForgeAgent implements AgentCore {
                 }
               }
               const mayChangeFiles = (kind === 'write' && def.name !== 'keyword_rules') || (def.name === 'run_command' && !isReadOnlyCommand(String(call.arguments.command ?? '')))
+              // Welle 92: fuer den naechsten Auftrag vorsichtig - auch ein gescheiterter Befehl kann Dateien geaendert haben
+              if (mayChangeFiles) { laufGeaendert = true; letztePruefung = null }
               if (mayChangeFiles && ok) {
                 heldUnwritten = false
                 mutations++ // Welle 17: Abschluss-Build nur nach Aenderungen seit dem letzten Build

@@ -232,6 +232,7 @@ export function resetKvRegistry(): void {
   slots.clear()
   byTag.clear()
   owners.clear()
+  serverFehler.clear()
 }
 
 /** Messwerte aus einem Chunk/einer Antwort lesen (robust, wenn Felder fehlen). */
@@ -338,6 +339,9 @@ export interface CacheVerdict {
   reason?: string
   tip?: string
   ram?: RamObservation
+  /** Welle 91: der Server hat verworfen, obwohl der Anfang unverändert war, kein Aufruf dazwischen lag, kein Kürzen gewollt war und
+   *  das Modell nicht neu geladen wurde (einziger Fall, der für den Befund „Server-Fehler“ zählt). */
+  verworfen?: boolean
 }
 
 // Welle 20: keine Tipps zu Server-Flags mehr (Engine-Handoff: die Server-Konfiguration fasst Forge nicht an und schlaegt sie auch
@@ -590,8 +594,69 @@ export function judgeCache(input: CacheJudgeInput): CacheVerdict | null {
     // Nur noch hier: der letzte Request auf dem Platz (eigener oder Zwischenaufruf) hatte dasselbe Praefix und lief durch
     v.reason = 'Engine hat den Cache verworfen (Präfix unverändert, kein Forge-Zwischenaufruf dazwischen)'
     v.tip = TIP_ENGINE
+    // Welle 91: für den Befund „Server-Fehler“ zählt die Runde nur, wenn nachweislich der eigene Aufruf zuletzt auf dem Platz lag. Ein
+    // anderer Chat oder Zwischenaufruf mit demselben Systemprompt gilt oben nicht als fremd, verdrängt bei Modellen mit
+    // Rückspring-Punkten aber trotzdem alles; ist der Platz unbekannt (Modell neu geladen), weiß Forge es nicht.
+    if (input.prevSlot?.tag === input.tag) v.verworfen = true
   }
   return v
+}
+
+// ---- Welle 91: Befund „wahrscheinlich ein bekannter Fehler des Modell-Servers“ (nur aus Zahlen, nie aus Wörtern) ----
+// Modelle mit Rückspring-Punkten (Hybrid, z. B. Qwen 3.5/3.6/3.8) können im Zwischenspeicher nur zu gespeicherten Punkten zurück.
+// Mehrere llama.cpp-Stände verwerfen diese Punkte fälschlich; dann liest der Server bei jeder Nachricht den ganzen Chat neu.
+/** So viele Runden in Folge müssen es sein. */
+export const SERVER_FEHLER_RUNDEN = 3
+/** Erst ab dieser Chat-Größe (Token) ist „fast nichts wiederverwendet“ eine Aussage. */
+export const SERVER_FEHLER_MIN_TOKENS = 4 * CACHE_MISS_MIN_TOKENS
+/** Anfang des Wortlauts (Hinweis im Chat, Grund im Kontext-Fenster, Doktor). */
+export const SERVER_FEHLER_SATZ = 'Wahrscheinlich ein bekannter Fehler des Modell-Servers'
+export const SERVER_FEHLER_GRUND = `${SERVER_FEHLER_SATZ}: Er hat ${SERVER_FEHLER_RUNDEN}-mal hintereinander fast den ganzen Chat neu gelesen, obwohl sich am Anfang nichts geändert hat`
+export const SERVER_FEHLER_TIPP = causeTip('wahrscheinlich nicht Forge und nicht deine Einstellungen, sondern der Modell-Server selbst (er verwirft bei diesem Modelltyp seine Rücksprung-Punkte). Ein neuerer Stand von llama.cpp kann das beheben; Einzelheiten stehen im Doktor.')
+export const SERVER_FEHLER_HINWEIS = `${SERVER_FEHLER_SATZ}: Er liest bei jeder Nachricht fast den ganzen Chat neu, obwohl sich am Anfang nichts geändert hat – deshalb die langen Wartezeiten. Einzelheiten stehen im Doktor. Forge ändert nichts am Server.`
+
+export interface ServerFehlerLage {
+  /** Modell mit Rückspring-Punkten (isHybridModel); unbekannt = false. */
+  hybrid: boolean
+  /** Engine Strata (anderer Zwischenspeicher) - nie ein Befund. */
+  strata?: boolean
+  /** Zeit seit der vorigen gezählten Runde dieses Chats und Entlade-Zeit von llama-swap: nach einer längeren Pause war das Modell
+   *  vielleicht entladen - diese Runde zählt dann nicht. */
+  pauseMs?: number
+  ttlSec?: number
+  /** --ctx-checkpoints laut Startbefehl (fehlt = nicht angegeben). 0 = Rückspring-Punkte abgeschaltet: dann liest der Server bei
+   *  diesem Modelltyp immer alles neu - eine Einstellung, kein Fehler, also nie ein Befund. */
+  ctxCheckpoints?: number
+}
+
+/** Neue Zahl der Runden in Folge, in denen der Server ohne erkennbaren Grund fast nichts wiederverwendet hat. Jede andere Runde
+ *  (Treffer, anderer Grund, keine Messwerte, kleiner Chat, anderer Modelltyp) setzt auf 0. */
+export function serverFehlerFolge(bisher: number, v: CacheVerdict | null, lage: ServerFehlerLage): number {
+  if (!v?.verworfen || !lage.hybrid || lage.strata || lage.ctxCheckpoints === 0) return 0
+  const total = v.cacheTokens + v.promptEvalTokens
+  if (total < SERVER_FEHLER_MIN_TOKENS || v.cacheTokens > total * 0.1) return 0
+  if (lage.ttlSec && lage.pauseMs !== undefined && lage.pauseMs >= lage.ttlSec * 1000) return 0
+  return bisher + 1
+}
+
+/** Großer Treffer in einem großen Chat: der Server verwendet wieder - ein gemerkter Befund gilt nicht mehr. */
+export function serverGesund(v: CacheVerdict | null): boolean {
+  if (!v || v.miss) return false
+  const total = v.cacheTokens + v.promptEvalTokens
+  return total >= SERVER_FEHLER_MIN_TOKENS && v.cacheTokens >= total * 0.5
+}
+
+/** Gemerkter Befund je Server und Modell (nur im Arbeitsspeicher, für die Doktor-Zeile). bau = Server-Stand, bei dem er auftrat. */
+export interface ServerFehlerBefund { at: number; runden: number; bau?: string }
+const serverFehler = new Map<string, ServerFehlerBefund>()
+export function merkeServerFehler(key: string, b: ServerFehlerBefund): void {
+  serverFehler.set(key, b)
+}
+export function serverFehlerFor(key: string): ServerFehlerBefund | undefined {
+  return serverFehler.get(key)
+}
+export function vergissServerFehler(key: string): void {
+  serverFehler.delete(key)
 }
 
 // ---- Welle 72: je Anfrage ein Eintrag "was wurde neu gelesen und warum" (Lauf-Roentgen, Session.runRecords) ----

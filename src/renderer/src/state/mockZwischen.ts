@@ -1,10 +1,10 @@
 // Welle 84 „Zwischendurch antworten“ zum Durchspielen ohne Modell: PC (mockApi.ts) und App (mobile/src/lib/mock.ts) fuehren denselben erfundenen
-// Auftrag. Er beginnt mit „Baue die Exportseite um“, dauert rund eine halbe Minute und haelt sich an die Regeln aus SPEC.md 3.18a: beim
-// Nachdenken und im Zwischentext unterbricht er sich, Werkzeug, Befehl und Schlussantwort laufen zu Ende. Schreiben laesst sich dabei alles;
+// Auftrag. Er beginnt mit „Baue die Exportseite um“, dauert rund eine halbe Minute und haelt sich an die Regeln aus SPEC.md 3.18a (Welle 91):
+// Eine Nachricht bricht nichts ab, sie kommt nach dem laufenden Schritt dran; nur „Jetzt senden“ unterbricht. Schreiben laesst sich dabei alles;
 // „grün“, „Datum“ … werden zu einem Wunsch (mit „PDF“ geht er schief, mit „vielleicht“ sagt am Ende niemand etwas dazu), „Stopp“ beendet ihn.
 import { HARNESS_INTERRUPTED_NOTE, HARNESS_STEER_NOTE, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_WEITER, type ChatImage, type ChatMessage, type RunChanges, type RunEvent, type StepDiff, type ToolCall } from '../../../core/types'
 import type { NachrichtZitate } from '../../../core/zitat'
-import { ZWISCHEN_SAMMELN_MS, type Wartend, type Wunsch } from '../../../core/zwischen'
+import type { Wartend, Wunsch } from '../../../core/zwischen'
 
 export const ZWISCHEN_AUFTRAG = /exportseite/i
 interface Item { id: string; text: string; at: number; zitate?: NachrichtZitate; attachments?: string[]; images?: ChatImage[] }
@@ -91,15 +91,15 @@ export class ZwischenMock {
     const liste = (): Item[] => this.warten.get(runId)!
     const wuensche: Wunsch[] = []
     let ende = false, aufruf = 0, bisher = 'Ich sehe mir gerade an, wie die Seite aufgebaut ist.'
-    /** Darf sich das Modell hier unterbrechen? Es wartet kurz, ob noch eine Nachricht kommt. */
-    const ruft = (): boolean => liste().length > 0 && (this.sofort.has(runId) || (this.o.an() && Date.now() - liste().at(-1)!.at >= ZWISCHEN_SAMMELN_MS * tempo))
+    /** Unterbrochen wird nur fuer „Jetzt senden“ (Welle 91); sonst wartet die Nachricht auf das Ende des Schritts. */
+    const ruft = (): boolean => liste().length > 0 && this.sofort.has(runId)
     /** Text einlaufen lassen. false = fuer eine Nachricht unterbrochen (das Angefangene steht dann schon im Verlauf). */
     const strom = async (text: string, channel: 'content' | 'reasoning', fest = false): Promise<boolean> => {
       let da = ''
       for (const w of text.split(/(?<= )/)) {
         if (weg()) return true
         if (!fest && da && ruft()) {
-          sag(runId, { role: 'assistant', content: `${channel === 'content' ? da : ''}${HARNESS_INTERRUPTED_NOTE}`, createdAt: Date.now(), ...(channel === 'reasoning' ? { reasoning: da } : {}), ...(this.o.an() ? { zwischen: { runId, auf: [], still: true } } : {}) })
+          sag(runId, { role: 'assistant', content: `${channel === 'content' ? da : ''}${HARNESS_INTERRUPTED_NOTE}`, createdAt: Date.now(), ...(channel === 'reasoning' ? { reasoning: da } : {}) })
           return false
         }
         emit({ type: 'token', runId, text: w, channel })

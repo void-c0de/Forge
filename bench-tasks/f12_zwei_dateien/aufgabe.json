@@ -1,0 +1,9 @@
+{
+  "titel": "Fehler über zwei Dateien",
+  "art": "falle",
+  "falle": "Zwei Fehler in zwei Dateien ergeben zusammen das falsche Ergebnis. Wer nur den ersten behebt, sieht weiter Rot.",
+  "auftrag": "gesamt() liefert für die Beispieldaten in test.mjs nicht 5.2. Behebe das.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 100
+}

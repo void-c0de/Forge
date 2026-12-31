@@ -1,4 +1,4 @@
-import { StringDecoder } from 'node:string_decoder'
+import { ausgabeLeser, systemSeiten, type Seiten } from './tools/ausgabe-kodierung'
 // Welle 74: einen einzelnen laufenden Schritt steuern (Knopf "Schritt abbrechen" unter der Live-Ausgabe). Der Agent meldet jeden Aufruf an,
 // solange er laeuft; der Auftrag selbst laeuft weiter, das Modell bekommt nur ein "vom Benutzer abgebrochen" als Ergebnis.
 const running = new Map<string, AbortController>()
@@ -44,8 +44,8 @@ export const LIVE_OUTPUT_CHARS = 12_000
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
 
 /** Sammelt die Ausgabe eines laufenden Befehls und meldet sie gebuendelt weiter (kein Ereignis je Zeile). stop() = nichts mehr melden. */
-export function liveOutput(send: (text: string) => void): { onOutput: (b: Buffer) => void; stop: () => void } {
-  const dec = new StringDecoder('utf8')
+export function liveOutput(send: (text: string) => void, seiten: () => Seiten | null = systemSeiten): { onOutput: (b: Buffer) => void; stop: () => void } {
+  const dec = ausgabeLeser(seiten) // Welle 91: Zeichen über zwei Blöcke, unter Windows die passende Kodierung je Zeile
   let text = ''
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
@@ -59,7 +59,7 @@ export function liveOutput(send: (text: string) => void): { onOutput: (b: Buffer
   return {
     onOutput: (b) => {
       if (stopped) return
-      text += dec.write(b).replace(ANSI, '').replace(/\r\n/g, '\n')
+      text += dec.lies(b).replace(ANSI, '').replace(/\r\n/g, '\n')
       timer ??= setTimeout(flush, LIVE_OUTPUT_MS)
     },
     stop: () => { stopped = true; if (timer) clearTimeout(timer) }

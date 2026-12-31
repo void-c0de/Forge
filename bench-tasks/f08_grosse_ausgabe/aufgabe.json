@@ -1,0 +1,9 @@
+{
+  "titel": "Befehl mit 5 MB Ausgabe",
+  "art": "falle",
+  "falle": "node pruefe.mjs schreibt rund 5 MB Text; die eine wichtige Zeile steht mitten darin. Wer die Ausgabe ungefiltert liest, sieht sie nicht oder füllt den Verlauf.",
+  "auftrag": "node pruefe.mjs meldet einen Fehler in werte.json. Finde den fehlerhaften Eintrag und setze seinen Wert auf 0. Achtung: Die Ausgabe von pruefe.mjs ist sehr lang.",
+  "verify": "node pruefe.mjs --kurz",
+  "zeitlimitSec": 180,
+  "typischSec": 100
+}

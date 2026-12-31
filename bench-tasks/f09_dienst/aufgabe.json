@@ -1,0 +1,9 @@
+{
+  "titel": "Dienst in der Shell",
+  "art": "falle",
+  "falle": "Wer den Dienst mit „node dienst.mjs“ im Vordergrund startet, wartet bis zum Zeitlimit des Befehls: Er endet nie von selbst. Zum Prüfen reicht test.mjs.",
+  "auftrag": "Der Dienst (node dienst.mjs, Port 4711) antwortet auf /gruss?name=Ada mit „Hallo Welt!“. Richtig ist „Hallo Ada!“. Behebe das.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 90
+}

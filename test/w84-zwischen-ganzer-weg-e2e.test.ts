@@ -93,7 +93,7 @@ describe.skipIf(!an)('Antwort zwischendurch: Handy, gebaute App, Mock-Modell', (
     await bis(async () => (await blasen()).length === 1)
     const wartend = await chat()
     expect(fest(wartend).map((z) => z.split(' | ')[0])).toEqual(['msg.user', 'msg.assistant', 'msg.user.wartet'])
-    expect(wartend[2]).toContain('[Forge liest das gleich] Wie weit bist du?')
+    expect(wartend[2]).toContain('[Forge antwortet nach diesem Schritt] Wie weit bist du?')
     expect(await fenster<number>(`return document.querySelectorAll('.steer-item, .queue-item').length`)).toBe(0)
     await bild('1-wartet')
     // Fenster neu geladen, waehrend sie wartet: steht wieder an derselben Stelle
@@ -112,7 +112,7 @@ describe.skipIf(!an)('Antwort zwischendurch: Handy, gebaute App, Mock-Modell', (
     await bis(async () => (await blasen()).length === 2)
     const zwei = await blasen()
     expect(zwei[0]).not.toContain('[')
-    expect(zwei[1]).toContain('[Forge liest das gleich] Und c.txt.')
+    expect(zwei[1]).toContain('[Forge antwortet nach diesem Schritt] Und c.txt.')
     await bild('2-zwei')
     expect(await c.call(CH.RUN_STEER_CANCEL, { runId, id: b.id })).toMatchObject({ ok: true })
     await bis(async () => (await blasen()).length === 1)

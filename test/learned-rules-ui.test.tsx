@@ -16,7 +16,7 @@ const assistant = (content: string, createdAt: number): ChatMessage => ({ role: 
 
 function render(messages: ChatMessage[], patch: Record<string, unknown> = {}): string {
   setStateForTests({
-    settings: DEFAULT_SETTINGS, activeRunId: null, liveText: false, liveDenkt: false, permissions: [], runs: [], toolMeta: {}, compressMarks: [],
+    settings: DEFAULT_SETTINGS, activeRunId: null, liveText: false, liveDenkt: false, permissions: [], runs: [], toolMeta: {}, kuerzend: {},
     memoryNotes: {}, appliedRules: {}, runStartAt: {},
     session: { ...((getState().session ?? {}) as object), id: 's1', title: 't', cwd: 'C:\proj', messages, createdAt: 1, updatedAt: 1, stats: null } as never,
     ...(patch as Record<string, never>)

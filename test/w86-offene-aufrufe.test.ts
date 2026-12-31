@@ -79,7 +79,7 @@ describe('Nächste Anfrage nach Stopp oder Absturz: jeder Aufruf hat genau ein E
       const q: SteerMessage[] = []
       const zw: Partial<RunOptions> = f.zwischen ? { zwischenantwort: true, steer: { pending: () => q.length > 0, take: () => q.splice(0) } } : {}
       const eins = await lauf(agent, sessionId, f.absturzNach === undefined ? [f.erster] : [f.erster, FERTIG], zw, f.zwischen
-        ? (e) => { if (e.type === 'tool_call' && !q.length) { q.push({ id: 'st1', text: 'Nimm bitte Blau für die Kopfzeile.' }); agent.zwischenruf(`w86-${nr}`); return true } return false }
+        ? (e) => { if (e.type === 'tool_call' && !q.length) { q.push({ id: 'st1', text: 'Nimm bitte Blau für die Kopfzeile.' }); return true } return false }
         : f.stopp, f.nachMs)
       if (f.absturzNach === undefined) expect(status(eins)).toBe('aborted')
       // gespeichert ist, was der Lauf gemeldet hat; beim Absturz endet es mitten in der Runde

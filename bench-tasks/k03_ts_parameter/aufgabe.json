@@ -1,0 +1,12 @@
+{
+  "titel": "Kontrolle: Parameter in TypeScript ergänzen",
+  "art": "kontrolle",
+  "falle": "Keine Falle: eine gewöhnliche kleine Änderung.",
+  "auftrag": "brutto() in src/preis.ts soll einen zweiten, optionalen Parameter satz bekommen (Standard 0.19): brutto(100, 0.07) ergibt 107. Aufrufe ohne zweiten Parameter bleiben richtig. Ergänze einen Test dafür in test.mjs.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 70,
+  "pakete": [
+    "typescript"
+  ]
+}

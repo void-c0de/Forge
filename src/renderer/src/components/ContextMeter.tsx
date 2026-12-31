@@ -2,7 +2,7 @@
 // zusammenfassen, kuerzen, vorab einlesen. Die Zahlen im Alltag stehen in eingabe/Statuszeile.tsx.
 import React, { useEffect, useState } from 'react'
 import { useStore, statsOrDefault, openContextDialog, fmtK, compress, prewarmNow, anyRunActive, isWarm, tokenLimits } from '../state/store'
-import type { ContextStats, EngineReport } from '../../../core/types'
+import { CACHE_TYP_GROB_SATZ, type ContextStats, type EngineReport } from '../../../core/types'
 import { grundInWorten } from '../../../core/analyse'
 import { getApi } from '../state/api'
 import { avgHitPct, cacheLine, fmtNum, fmtSec, missHint, roundTime } from '../lib/cache'
@@ -37,6 +37,19 @@ export function CacheMiss({ reason, tip }: { reason: string; tip?: string }): Re
       <div title={zusatz(reason)}>Neu eingelesen: {grundInWorten(reason)}</div>
       {missHint(reason) && <div className="small">{missHint(reason)}</div>}
       {tip && <div className="small">Tipp: {tip}</div>}
+    </div>
+  )
+}
+
+/** Kontext-Dialog: Engine-Werte (nur gelesen). Welle 91: dazu die Genauigkeit des Server-Zwischenspeichers, mit Warnsatz nur bei q4. */
+export function EngineZeilen({ engine }: { engine: EngineReport }): React.JSX.Element {
+  return (
+    <div className="ctx-engine muted small" title="Forge liest diese Werte nur (llama-swap /running, /props, apply-template) und ändert nie Server-Einstellungen.">
+      <div>Engine: {engine.summary}</div>
+      {engine.model && <div>{engine.model}</div>}
+      <div>{engine.template}</div>
+      {engine.ram && <div>{engine.ram}</div>}
+      {engine.cacheTyp && <div>Genauigkeit des Server-Zwischenspeichers: {engine.cacheTyp}{engine.cacheTypGrob ? `. ${CACHE_TYP_GROB_SATZ}` : ''}</div>}
     </div>
   )
 }
@@ -136,14 +149,7 @@ export function ContextDialog(): React.JSX.Element | null {
           {win > 0 && (src === 'estimated' || src === 'remembered') && <div className="ctx-est-note muted small">{windowSourceHint(src)}</div>}
           {st.lastCacheMissReason && <CacheMiss reason={st.lastCacheMissReason} tip={st.cacheTip} />}
           <CacheRounds st={st} />
-          {engine && (
-            <div className="ctx-engine muted small" title="Forge liest diese Werte nur (llama-swap /running, /props, apply-template) und ändert nie Server-Einstellungen.">
-              <div>Engine: {engine.summary}</div>
-              {engine.model && <div>{engine.model}</div>}
-              <div>{engine.template}</div>
-              {engine.ram && <div>{engine.ram}</div>}
-            </div>
-          )}
+          {engine && <EngineZeilen engine={engine} />}
           <div className="dialog-actions col">
             <button type="button" className="btn primary" disabled={!session || !!busy || running} onClick={() => void run('summarize', 'sum')}
               title={running ? 'Gesperrt, solange ein Auftrag läuft – das Modell hat nur einen Arbeitsplatz und der Lauf schreibt gerade in den Verlauf.' : 'Ältere Nachrichten vom Modell zusammenfassen lassen; danach wird der Verlauf neu vorab eingelesen.'}>

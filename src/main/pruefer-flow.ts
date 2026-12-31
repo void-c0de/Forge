@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChatMessage, Mode, PrueferAnswer, PrueferChoice, PrueferQuestion, PrueferState, TrustReport } from '../core/types'
-import { PLAN_IMPLEMENT_TEXT, PRUEFER_AUTO_MIN, PRUEFER_CHOICES, PRUEFER_DIR } from '../core/types'
+import { PLAN_IMPLEMENT_TEXT, PRUEFER_AUTO_MIN, PRUEFER_CHOICES, PRUEFER_DIR, PRUEFER_FIX_PREFIX } from '../core/types'
 import { todosFromPlanNote } from '../core/prompts/plan'
 import { acceptPrueferTest, discardPrueferTest, tamperedTests } from '../core/verify/pruefer-manage'
 import { isNotOwnMessage, visibleUserText } from '../core/prompts/harness-display'
@@ -60,7 +60,7 @@ export interface PrueferManagerDeps {
   now?: () => number
 }
 
-const FIX_PREFIX = 'Der Blind-Tester von Forge hat Fehler im Code gefunden'
+const FIX_PREFIX = PRUEFER_FIX_PREFIX
 const safeId = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120)
 
 /** Ist die Nachricht ein Fix-Auftrag des Pruefers (zaehlt nicht als Aufgabe)? Gestartet wird der Pruefer nur per Knopf oder automatisch. */

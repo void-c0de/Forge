@@ -28,6 +28,8 @@ interface Schreiber { sag: (text: string) => string; weg: () => void; wartet: ()
 const GEDANKE = 'Erst sehe ich mir die Exportseite an, dann baue ich die Tabelle um. '
 const denkt = (n = 40): string => GEDANKE.repeat(n)
 const schreibe = (path: string, content: string, mehr: Partial<MockTurn> = {}): MockTurn => ({ toolCalls: [{ name: 'write_file', arguments: { path, content } }], ...mehr })
+/** Welle 91: Das Modell denkt lange und ruft dann ein Werkzeug auf. Eine Nachricht mittendrin bricht das nicht mehr ab - sie kommt nach dem Aufruf dran. */
+const DENKT_UND_LIEST: MockTurn = { reasoning: denkt(), chunkDelayMs: 4, toolCalls: [{ name: 'read_file', arguments: { path: 'seite.txt' } }] }
 const FERTIG: MockTurn = { content: '## Fertig\n- Geändert: seite.txt' }
 const dateiHat = (wort: string): string => `node -e "process.exit(require('fs').readFileSync('seite.txt','utf8').includes('${wort}')?0:1)"`
 
@@ -42,7 +44,7 @@ async function lauf(turns: MockTurn[], bei: (e: RunEvent, s: Schreiber, ev: RunE
     steer: { pending: () => q.length > 0, take: () => q.splice(0) }, ...over,
     model: { baseUrl: srv.url, apiKey: 'local', model: 'm', contextWindow: 98304, temperature: 0, maxTokens: 512, ...(over.model ?? {}) } as RunOptions['model']
   }
-  const s: Schreiber = { sag: (text) => { const id = `st${++k}`; q.push({ id, text }); agent.zwischenruf(o.runId); return id }, weg: () => { q.length = 0 }, wartet: () => q.length > 0 }
+  const s: Schreiber = { sag: (text) => { const id = `st${++k}`; q.push({ id, text }); return id }, weg: () => { q.length = 0 }, wartet: () => q.length > 0 }
   const ev: RunEvent[] = []
   await agent.startRun(o, (e) => { ev.push(e); bei(e, s, ev) })
   const verlauf = ev.flatMap((e) => (e.type === 'message' ? [e.message] : []))
@@ -65,7 +67,7 @@ const hinweise = (r: Erg): string[] => r.ev.flatMap((e) => (e.type === 'error' ?
 const unterbrochen = (r: Erg): number => r.verlauf.filter((m) => m.role === 'assistant' && m.content.endsWith(HARNESS_INTERRUPTED_NOTE)).length
 const gelesen = (r: Erg): string[] => r.verlauf.flatMap((m) => (m.role === 'user' && m.steerId ? m.steerId.split(' ') : []))
 const wunschFrage = (): ReturnType<typeof einmal> => einmal(denktGerade, (s) => s.sag('Mach noch den Knopf grün.'))
-const mitWunsch = (rest: MockTurn[], zeile = 'Kommt dazu: grüner Knopf'): MockTurn[] => [{ reasoning: denkt(), chunkDelayMs: 4 }, { content: `Gern.\n${zeile}`, ...schreibe('seite.txt', 'x\n') }, ...rest]
+const mitWunsch = (rest: MockTurn[], zeile = 'Kommt dazu: grüner Knopf'): MockTurn[] => [DENKT_UND_LIEST, { content: `Gern.\n${zeile}`, ...schreibe('seite.txt', 'x\n') }, ...rest]
 
 describe('Gegenprobe: der Auftrag endet nicht mit einem Versprechen', () => {
   it('A Arbeitsbitte während der Schlussantwort, das Modell sagt nur „mache ich“ (ohne Zeile): der Auftrag geht weiter', async () => {
@@ -90,7 +92,7 @@ describe('Gegenprobe: nie „Erledigt“, wenn das Modell es nicht gesagt hat', 
   })
   it('C zwei ähnliche Wünsche: nur der genannte wird erledigt', async () => {
     let n = 0
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Gern.\nKommt dazu: Knopf\nKommt dazu: Knopf grün färben', ...schreibe('seite.txt', 'x\n') }, { content: '## Fertig\n- ok\nErledigt: Knopf grün färben' }], (e, s) => { if (denktGerade(e) && !n++) s.sag('Mach noch einen Knopf und färbe ihn grün.') })
+    const r = await lauf([DENKT_UND_LIEST, { content: 'Gern.\nKommt dazu: Knopf\nKommt dazu: Knopf grün färben', ...schreibe('seite.txt', 'x\n') }, { content: '## Fertig\n- ok\nErledigt: Knopf grün färben' }], (e, s) => { if (denktGerade(e) && !n++) s.sag('Mach noch einen Knopf und färbe ihn grün.') })
     expect(wuensche(r).sort()).toEqual(['dazu: Knopf', 'erledigt: Knopf grün färben'])
   })
   it('D Erledigt-Zeile in einem Codeblock oder als Zitat der Aufgabe zählt nicht', async () => {
@@ -120,36 +122,36 @@ describe('Gegenprobe: nie „Erledigt“, wenn das Modell es nicht gesagt hat', 
 
 describe('Gegenprobe: kein endloser Lauf', () => {
   it('G das Modell antwortet immer nur mit Text: höchstens ein paar Runden, dann ist Schluss', async () => {
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, ...Array.from({ length: 30 }, (_, i) => ({ content: `Ich bin dran, Stand ${i}.` }))], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')))
+    const r = await lauf([DENKT_UND_LIEST, ...Array.from({ length: 30 }, (_, i) => ({ content: `Ich bin dran, Stand ${i}.` }))], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')))
     expect(r.bodies.length).toBeLessThanOrEqual(8)
     expect(r.done).toBeTruthy()
     expect(gelesen(r)).toEqual(['st1'])
   })
   it('H das Modell antwortet leer auf die Nachricht', async () => {
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, { content: '' }, { content: '' }, { content: '' }, { content: '' }, { content: '' }, { content: '' }], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')))
+    const r = await lauf([DENKT_UND_LIEST, { content: '' }, { content: '' }, { content: '' }, { content: '' }, { content: '' }, { content: '' }], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')))
     expect(r.bodies.length).toBeLessThanOrEqual(8)
     expect(r.done).toBeTruthy()
     expect(gelesen(r)).toEqual(['st1'])
   })
   it('I das Modell schreibt nur die Zeile „Kommt dazu“ - jede Runde eine neue', async () => {
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, ...Array.from({ length: 30 }, (_, i) => ({ content: `Kommt dazu: Sache Nummer ${i}` }))], einmal(denktGerade, (s) => s.sag('Mach noch den Knopf grün.')))
+    const r = await lauf([DENKT_UND_LIEST, ...Array.from({ length: 30 }, (_, i) => ({ content: `Kommt dazu: Sache Nummer ${i}` }))], einmal(denktGerade, (s) => s.sag('Mach noch den Knopf grün.')))
     expect(r.bodies.length).toBeLessThanOrEqual(8)
     expect(r.done).toBeTruthy()
   })
   it('J das Modell hängt in einer Schleife fest, als die Antwort kommen soll', async () => {
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Ich mache gleich weiter. '.repeat(400) }, { content: 'Ich mache gleich weiter. '.repeat(400) }, { content: 'Ich mache gleich weiter. '.repeat(400) }, { content: 'Ich mache gleich weiter. '.repeat(400) }, { content: 'Ich mache gleich weiter. '.repeat(400) }], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')))
+    const r = await lauf([DENKT_UND_LIEST, { content: 'Ich mache gleich weiter. '.repeat(400) }, { content: 'Ich mache gleich weiter. '.repeat(400) }, { content: 'Ich mache gleich weiter. '.repeat(400) }, { content: 'Ich mache gleich weiter. '.repeat(400) }, { content: 'Ich mache gleich weiter. '.repeat(400) }], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')))
     expect(r.bodies.length).toBeLessThanOrEqual(8)
     expect(r.done).toBeTruthy()
   })
   it('K der Benutzer schreibt bei jedem Zeichen: der Lauf kommt trotzdem ans Ende, jede Nachricht steht genau einmal im Verlauf', async () => {
     let n = 0
-    // Welle 85: zwei leere Antworten nacheinander beenden den Auftrag mit „keine Antwort“ - hier denkt das Modell deshalb nur zweimal ohne Text
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 3 }, { reasoning: denkt(), chunkDelayMs: 3 }, { content: 'Alles klar.', ...schreibe('seite.txt', 'x\n') }, { content: 'Ja.', ...schreibe('b.txt', 'x\n') }, FERTIG, FERTIG, FERTIG],
+    // Welle 91: unterbrochen wird nichts mehr - das Modell denkt, ruft ein Werkzeug auf, danach kommen alle Nachrichten gemeinsam an
+    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 3, toolCalls: [{ name: 'read_file', arguments: { path: 'seite.txt' } }] }, { content: 'Alles klar.', ...schreibe('seite.txt', 'x\n') }, { content: 'Ja.', ...schreibe('b.txt', 'x\n') }, FERTIG, FERTIG, FERTIG],
       (e, s) => { if (e.type === 'token' && n < 25) { n++; s.sag(`Nachricht ${n}`) } })
     const ids = gelesen(r)
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids.length + (r.done ? 0 : 0)).toBe(25)
-    expect(unterbrochen(r)).toBeLessThanOrEqual(2)
+    expect(unterbrochen(r)).toBe(0)
     expect(r.done.status).toBe('success')
   })
 })
@@ -174,7 +176,7 @@ describe('Gegenprobe: keine Nachricht geht verloren', () => {
   })
   it('N Stopp direkt nach der Nachricht: keine weitere Anfrage, der Lauf endet als gestoppt', async () => {
     const agent = new ForgeAgent()
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Ja.' }, FERTIG], einmal(denktGerade, (s) => { s.sag('Wie weit?'); setTimeout(() => agent.abort(`w82-${nr}`), 5) }), {}, agent)
+    const r = await lauf([DENKT_UND_LIEST, { content: 'Ja.' }, FERTIG], einmal(denktGerade, (s) => { s.sag('Wie weit?'); setTimeout(() => agent.abort(`w82-${nr}`), 5) }), {}, agent)
     expect(r.done.status).toBe('aborted')
     expect(r.bodies).toHaveLength(1)
   })
@@ -199,9 +201,9 @@ describe('Gegenprobe: keine Nachricht geht verloren', () => {
     const q: SteerMessage[] = []
     const agent = new ForgeAgent()
     let schon = false
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Ja.', ...schreibe('seite.txt', 'x\n') }, FERTIG], (e) => {
-      if (!schon && denktGerade(e)) { schon = true; q.push({ id: 'a', text: 'alt' }); agent.zwischenruf(e.runId) }
-      if (e.type === 'message' && e.message.content.endsWith(HARNESS_INTERRUPTED_NOTE) && q[0]) q[0] = { ...q[0], text: 'neu' }
+    const r = await lauf([DENKT_UND_LIEST, { content: 'Ja.', ...schreibe('seite.txt', 'x\n') }, FERTIG], (e) => {
+      if (!schon && denktGerade(e)) { schon = true; q.push({ id: 'a', text: 'alt' }) }
+      if (e.type === 'tool_result' && q[0]) q[0] = { ...q[0], text: 'neu' } // Welle 91: geändert, während der Schritt noch läuft
     }, { steer: { pending: () => q.length > 0, take: () => q.splice(0) } }, agent)
     const ich = r.verlauf.filter((m) => m.steerId)
     expect(ich.map((m) => visibleUserText(m.content))).toEqual(['neu'])
@@ -215,8 +217,8 @@ describe('Gegenprobe: halbe Sätze und alte Wünsche', () => {
     const q: SteerMessage[] = []
     let k = 0
     let text = ''
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Gern.\nKommt dazu: grüner Knopf', ...schreibe('seite.txt', 'x\n') }, { content: 'Zwischenstand notiert.\nErledigt: grüner Knopf', hangAfterTokens: true }, { content: 'Ja.', ...schreibe('b.txt', 'x\n') }, FERTIG], (e) => {
-      if (denktGerade(e) && k === 0) { k = 1; q.push({ id: 'a', text: 'Mach noch den Knopf grün.' }); agent.zwischenruf(e.runId) }
+    const r = await lauf([DENKT_UND_LIEST, { content: 'Gern.\nKommt dazu: grüner Knopf', ...schreibe('seite.txt', 'x\n') }, { content: 'Zwischenstand notiert.\nErledigt: grüner Knopf', hangAfterTokens: true }, { content: 'Ja.', ...schreibe('b.txt', 'x\n') }, FERTIG], (e) => {
+      if (denktGerade(e) && k === 0) { k = 1; q.push({ id: 'a', text: 'Mach noch den Knopf grün.' }) }
       if (e.type === 'token' && e.channel === 'content') { text += e.text; if (text.includes('Zwischenstand notiert.') && k === 1) { k = 2; setTimeout(() => { q.push({ id: 'b', text: 'Und wie weit?' }); agent.interrupt(e.runId) }, 150) } }
     }, { steer: { pending: () => q.length > 0, take: () => q.splice(0) } }, agent)
     expect(r.done.status).toBe('success')
@@ -236,11 +238,11 @@ describe('Gegenprobe: halbe Sätze und alte Wünsche', () => {
     expect(assistenten(r).at(-1)!.content).toContain('Erledigt: Tests laufen grün')
   })
   it('Z Forge deutet keine Wörter: „Stopp.“ beendet nichts, solange das Modell nicht abschließt; nach weiterer Arbeit ist „## Fertig“ ein gewöhnlicher Abschluss', async () => {
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Ich bringe erst die Vorschau zu Ende.' }, schreibe('seite.txt', 'Vorschau\n'), FERTIG], einmal(denktGerade, (s) => s.sag('Stopp.')), { verifyCommand: dateiHat('Vorschau') })
+    const r = await lauf([DENKT_UND_LIEST, { content: 'Ich bringe erst die Vorschau zu Ende.' }, schreibe('seite.txt', 'Vorschau\n'), FERTIG], einmal(denktGerade, (s) => s.sag('Stopp.')), { verifyCommand: dateiHat('Vorschau') })
     expect(r.verlauf.filter((m) => m.content === HARNESS_ZWISCHEN_WEITER)).toHaveLength(1)
     expect(await readFile(join(cwd, 'seite.txt'), 'utf8')).toBe('Vorschau\n')
     expect(r.done).toMatchObject({ status: 'success', verifyGreen: true })
-    const r2 = await (async () => { await srv!.close(); srv = null; return lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, schreibe('seite.txt', 'halb\n'), { content: 'Das reicht jetzt.\n\n## Fertig\n- Geändert: seite.txt' }, schreibe('seite.txt', 'Vorschau\n'), FERTIG], einmal(denktGerade, (s) => s.sag('Schluss mit der alten Tabelle, nimm die Vorschau.')), { verifyCommand: dateiHat('Vorschau') }) })()
+    const r2 = await (async () => { await srv!.close(); srv = null; return lauf([DENKT_UND_LIEST, schreibe('seite.txt', 'halb\n'), { content: 'Das reicht jetzt.\n\n## Fertig\n- Geändert: seite.txt' }, schreibe('seite.txt', 'Vorschau\n'), FERTIG], einmal(denktGerade, (s) => s.sag('Schluss mit der alten Tabelle, nimm die Vorschau.')), { verifyCommand: dateiHat('Vorschau') }) })()
     expect(r2.ev.some((e) => e.type === 'tool_call' && e.call.name === 'verify')).toBe(true)
     expect(r2.done).toMatchObject({ status: 'success', verifyGreen: true })
   })
@@ -249,7 +251,7 @@ describe('Gegenprobe: halbe Sätze und alte Wünsche', () => {
 describe('Gegenprobe: das Modell entscheidet, Forge führt aus', () => {
   const etappen: MockTurn = { toolCalls: [{ name: 'set_tasks', arguments: { tasks: [{ title: 'Tabelle', files: ['seite.txt'] }, { title: 'Export', files: ['export.txt'] }] } }] }
   it('T schließt das Modell auf eine Nachricht hin ab, bleiben die übrigen Etappen offen - keine Anfrage mehr', async () => {
-    const r = await lauf([etappen, schreibe('seite.txt', 'x\n'), { reasoning: denkt(), chunkDelayMs: 4 }, { content: 'In Ordnung, ich höre hier auf.\n\n## Fertig\n- Tabelle steht, Export fehlt.' }, schreibe('export.txt', 'x\n'), FERTIG],
+    const r = await lauf([etappen, schreibe('seite.txt', 'x\n'), DENKT_UND_LIEST, { content: 'In Ordnung, ich höre hier auf.\n\n## Fertig\n- Tabelle steht, Export fehlt.' }, schreibe('export.txt', 'x\n'), FERTIG],
       einmal(denktGerade, (s) => s.sag('Lass den Rest bitte sein.')))
     expect(r.done.status).toBe('success')
     expect(r.bodies).toHaveLength(4)
@@ -259,14 +261,14 @@ describe('Gegenprobe: das Modell entscheidet, Forge führt aus', () => {
     expect(gelesen(r)).toEqual(['st1'])
   })
   it('U dieselben Worte ohne Abschluss des Modells: die nächste Etappe läuft wie geplant', async () => {
-    const r = await lauf([etappen, schreibe('seite.txt', 'x\n'), { reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Die Tabelle ist gleich so weit.', ...schreibe('seite.txt', 'y\n') }, { content: '## Fertig\n- Tabelle' }, schreibe('export.txt', 'x\n'), { content: '## Fertig\n- Export' }],
+    const r = await lauf([etappen, schreibe('seite.txt', 'x\n'), DENKT_UND_LIEST, { content: 'Die Tabelle ist gleich so weit.', ...schreibe('seite.txt', 'y\n') }, { content: '## Fertig\n- Tabelle' }, schreibe('export.txt', 'x\n'), { content: '## Fertig\n- Export' }],
       einmal(denktGerade, (s) => s.sag('Stopp, das reicht.')))
     expect(r.done.status).toBe('success')
     expect(await readFile(join(cwd, 'export.txt'), 'utf8')).toBe('x\n')
   })
   it('V Abschluss auf eine Nachricht hin, während schon die nächste wartet: erst wird sie gelesen', async () => {
     let n = 0
-    const r = await lauf([schreibe('seite.txt', 'x\n'), { reasoning: denkt(), chunkDelayMs: 4 }, { content: `Gut.\n\n## Fertig\n${'- Geändert: seite.txt\n'.repeat(60)}`, chunkDelayMs: 5 }, { content: 'Ja, das bleibt so.\n\n## Fertig\n- Geändert: seite.txt' }],
+    const r = await lauf([schreibe('seite.txt', 'x\n'), DENKT_UND_LIEST, { content: `Gut.\n\n## Fertig\n${'- Geändert: seite.txt\n'.repeat(60)}`, chunkDelayMs: 5 }, { content: 'Ja, das bleibt so.\n\n## Fertig\n- Geändert: seite.txt' }],
       (e, s) => { if (denktGerade(e) && n === 0) { n = 1; s.sag('Reicht mir so.') } else if (schreibtText(e) && n === 1) { n = 2; s.sag('Bleibt die Tabelle so?') } })
     expect(gelesen(r)).toEqual(['st1', 'st2'])
     expect(r.done.status).toBe('success')
@@ -274,7 +276,7 @@ describe('Gegenprobe: das Modell entscheidet, Forge führt aus', () => {
   })
   it('W Komprimieren, solange die Nachricht unbeantwortet ist: sie steht weiter im Verlauf und wird genau einmal beantwortet', async () => {
     const viel = Array.from({ length: 220 }, (_, i) => `Erfundener Punkt ${i * 7919}: Spalte ${i} der Exportseite ist ohne Bedeutung.`).join('\n')
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, schreibe('b.txt', viel), { content: 'Ziel: Exportseite. Stand: Tabelle steht.' }, { content: 'Die Tabelle steht schon.', ...schreibe('seite.txt', 'x\n') }, FERTIG],
+    const r = await lauf([DENKT_UND_LIEST, schreibe('b.txt', viel), { content: 'Ziel: Exportseite. Stand: Tabelle steht.' }, { content: 'Die Tabelle steht schon.', ...schreibe('seite.txt', 'x\n') }, FERTIG],
       einmal(denktGerade, (s) => s.sag('Wie weit bist du?')), { komprimiert: true, compressThresholdPct: 45, model: { contextWindow: 20000 } as RunOptions['model'] })
     expect(r.ev.some((e) => e.type === 'compressed')).toBe(true)
     expect(gelesen(r)).toEqual(['st1'])
@@ -283,7 +285,7 @@ describe('Gegenprobe: das Modell entscheidet, Forge führt aus', () => {
     expect(r.done.status).toBe('success')
   })
   it('X falsche Form: die Antwort steht nur im Denkteil, dann als JSON - der Lauf endet, die Nachricht ist gelesen', async () => {
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 4 }, { reasoning: 'Ich antworte: bin bei der Tabelle.' }, { content: '{"antwort": "bin bei der Tabelle"}' }, schreibe('seite.txt', 'x\n'), FERTIG, FERTIG], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')))
+    const r = await lauf([DENKT_UND_LIEST, { reasoning: 'Ich antworte: bin bei der Tabelle.' }, { content: '{"antwort": "bin bei der Tabelle"}' }, schreibe('seite.txt', 'x\n'), FERTIG, FERTIG], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')))
     expect(gelesen(r)).toEqual(['st1'])
     expect(r.done).toBeTruthy()
     expect(r.bodies.length).toBeLessThanOrEqual(7)

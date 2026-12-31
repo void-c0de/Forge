@@ -15,7 +15,8 @@ import { execFile } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
-import { GIT_KEEP_REFS, GIT_REF_PREFIX, GIT_TIMEOUT_MS, type GitFileChange, type GitRunInfo } from '../types'
+import { ABLAGE_MAX_MS, GIT_KEEP_REFS, GIT_REF_PREFIX, GIT_TIMEOUT_MS, type GitFileChange, type GitRunInfo, type KeinStandGrund } from '../types'
+import { ABLAGE_GRENZEN, ablageAnlegen, ablageBaum, ablageEnv, ablageOrt, ablagePflegen, ausgelassenZusammen, echt, ortErlaubt, pauseLesen, pauseMerken, pauseVergessen, vorherAus, type AblageLauf, type Grenzen, type Vorher } from './ablage'
 
 export interface GitResult {
   code: number // -1 = git nicht startbar (nicht installiert) oder Zeitlimit
@@ -68,7 +69,7 @@ export function gitExecutable(platform: string = process.platform, env: Record<s
 }
 
 /** git-Aufruf ohne Shell, ohne Rueckfragen (kein Passwort-/Editor-Prompt). Wirft nie. */
-export function git(cwd: string, args: string[], opts: { env?: Record<string, string>; timeoutMs?: number } = {}): Promise<GitResult> {
+export function git(cwd: string, args: string[], opts: { env?: Record<string, string>; timeoutMs?: number; input?: string } = {}): Promise<GitResult> {
   return new Promise((done) => {
     const file = gitExecutable()
     if (!file) {
@@ -76,7 +77,7 @@ export function git(cwd: string, args: string[], opts: { env?: Record<string, st
       return
     }
     try {
-      execFile(
+      const child = execFile(
         file,
         // core.fsmonitor nennt ein Programm, das git bei fast jedem Aufruf startet - auch aus der .git/config eines fremden Ordners
         ['-c', 'core.fsmonitor=false', ...args],
@@ -94,11 +95,23 @@ export function git(cwd: string, args: string[], opts: { env?: Record<string, st
           done({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') || (e && typeof e.code !== 'number' ? e.message : '') })
         }
       )
+      // Welle 91: Eingabe (Dateiliste für update-index --stdin); endet git vorher, ist der Schreibfehler egal
+      if (opts.input !== undefined) {
+        child.stdin?.on('error', () => undefined)
+        child.stdin?.end(opts.input)
+      }
     } catch (e) {
       done({ code: -1, stdout: '', stderr: (e as Error).message })
     }
   })
 }
+
+/**
+ * Welle 91: git-Aufrufe für einen Stand. Mit ablage (Ordner ohne eigenes Repository) laufen sie gegen die Ablage im
+ * Forge-Datenordner, der Projektordner ist nur Arbeitsordner; sonst wie bisher im Repository des Benutzers.
+ */
+const lauf = (wo: { root: string; ablage?: string }): AblageLauf => (args, opts = {}) =>
+  git(wo.root, args, wo.ablage ? { ...opts, env: { ...ablageEnv(wo.ablage, wo.root), ...(opts.env ?? {}) } } : opts)
 
 /** Pfad als git-Pfadangabe ohne Muster-Auswertung (Sternchen, Klammern im Dateinamen bleiben woertlich). */
 const literal = (p: string): string => `:(literal)${p}`
@@ -162,8 +175,8 @@ export async function snapshotTree(root: string, message: string, parents: strin
 }
 
 /** Unterschied zweier Schnappschuesse (ohne Umbenennungs-Erkennung: alt = geloescht, neu = angelegt). */
-export async function diffFiles(root: string, from: string, to: string): Promise<GitFileChange[]> {
-  const r = await git(root, ['diff', '--name-status', '-z', '--no-renames', from, to])
+export async function diffFiles(root: string, from: string, to: string, ablage?: string): Promise<GitFileChange[]> {
+  const r = await lauf({ root, ablage })(['diff', '--name-status', '-z', '--no-renames', from, to])
   if (r.code !== 0) return []
   const parts = r.stdout.split('\0').filter((x) => x !== '')
   const out: GitFileChange[] = []
@@ -176,11 +189,12 @@ export async function diffFiles(root: string, from: string, to: string): Promise
 }
 
 /** Nur die neuesten keep Forge-Refs behalten (keep = aktueller Lauf bleibt immer). Fehler sind egal. */
-async function pruneRefs(root: string, current: string, keep = GIT_KEEP_REFS): Promise<void> {
-  const r = await git(root, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)', GIT_REF_PREFIX])
+async function pruneRefs(root: string, current: string, keep = GIT_KEEP_REFS, ablage?: string): Promise<void> {
+  const g = lauf({ root, ablage })
+  const r = await g(['for-each-ref', '--sort=-committerdate', '--format=%(refname)', GIT_REF_PREFIX])
   if (r.code !== 0) return
   const refs = r.stdout.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
-  for (const ref of refs.slice(keep)) if (ref !== current) await git(root, ['update-ref', '-d', ref])
+  for (const ref of refs.slice(keep)) if (ref !== current) await g(['update-ref', '-d', ref])
 }
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,100}$/
@@ -202,6 +216,92 @@ export async function beginCheckpoint(cwd: string, runId: string): Promise<GitRu
   return { root, branch, head, before, files: [] }
 }
 
+/** Gegenprobe Welle 91: In der Nachricht des Stands vor dem Auftrag steht alles, was er ausließ (eine Zeile, ohne Obergrenze). */
+const AUS_ZEILE = 'forge-ausgelassen: '
+
+/** Gegenprobe Welle 91: was der Stand vor dem Auftrag enthielt und ausließ (aus der Ablage gelesen - geht auch nach einem Neustart). */
+async function vorherLesen(wo: { root: string; ablage: string }, before: string): Promise<Vorher | undefined> {
+  const g = lauf(wo)
+  const drin = await g(['ls-tree', '-r', '-z', '--name-only', before])
+  const text = await g(['show', '-s', '--format=%B', before])
+  if (drin.code !== 0 || text.code !== 0) return undefined
+  let aus: NonNullable<GitRunInfo['ausgelassen']> = []
+  try {
+    const zeile = text.stdout.split(/\r?\n/).find((z) => z.startsWith(AUS_ZEILE))
+    if (zeile) aus = JSON.parse(zeile.slice(AUS_ZEILE.length)) as typeof aus
+  } catch { /* Zeile nicht lesbar: wie ohne */ }
+  return vorherAus(drin.stdout.split('\0').filter(Boolean), Array.isArray(aus) ? aus : [])
+}
+
+/** Welle 91: Commit-Objekt in der Ablage aus dem Ordner, wie er jetzt ist. */
+async function ablageStand(wo: { root: string; ablage: string }, message: string, parents: string[], grenzen: Grenzen = ABLAGE_GRENZEN, vorher?: Vorher, nurVorher = false): Promise<{ commit: string; ausgelassen: NonNullable<GitRunInfo['ausgelassen']>; mehr: number } | { kein: KeinStandGrund; weiter?: true }> {
+  const g = lauf(wo)
+  const b = await ablageBaum(g, wo.root, Date.now() + ABLAGE_MAX_MS, grenzen, vorher, nurVorher)
+  if ('kein' in b) return b
+  // Nachricht über die Standardeingabe: die Liste des Ausgelassenen passt nicht immer in eine Befehlszeile
+  const text = parents.length ? message : `${message}\n\n${AUS_ZEILE}${JSON.stringify(b.alle)}`
+  const c = await g(['commit-tree', b.baum, ...parents.flatMap((p) => ['-p', p]), '-F', '-'], { env: SNAPSHOT_IDENTITY, input: text + '\n' })
+  if (c.code !== 0 || !/^[0-9a-f]{40,64}$/.test(c.stdout.trim())) return { kein: 'fehler' }
+  return { commit: c.stdout.trim(), ausgelassen: b.ausgelassen, mehr: b.mehr }
+}
+
+/**
+ * Welle 91: Vor dem Lauf in einem Ordner OHNE eigenes Repository (auch: Ordner, den ein größeres Repository per .gitignore ausschließt).
+ * Der Stand liegt in <daten>/schnappschuesse/…, im Projektordner entsteht nichts. { kein } = es gibt keinen Stand, mit Grund (neuAb: er stammt von einem früheren Auftrag, ab dann wird neu versucht) für das
+ * Fenster „Änderungen“. null = der Ordner hat ein eigenes Repository (dann gilt beginCheckpoint; scheitert der, bleibt es still wie bisher).
+ */
+export async function beginOhneRepo(cwd: string, runId: string, daten: string, grenzen: Grenzen = ABLAGE_GRENZEN, jetzt = Date.now()): Promise<GitRunInfo | { kein: KeinStandGrund; neuAb?: number } | null> {
+  if (!RUN_ID_RE.test(runId) || !cwd || !existsSync(cwd)) return null
+  const drin = await git(cwd, ['rev-parse', '--is-inside-work-tree'])
+  if (drin.code === -1) return { kein: 'git-fehlt' }
+  if (drin.code === 0 && drin.stdout.trim() === 'true' && (await git(cwd, ['check-ignore', '-q', '--', '.'])).code !== 0) return null
+  const root = echt(resolve(cwd))
+  if (!ortErlaubt(root, daten)) return { kein: 'ort' }
+  const ablage = ablageOrt(daten, root)
+  // Hat dieser Ordner zuletzt die Grenzen gerissen oder zu lange gebraucht, geht Forge ihn in der Frist nicht noch einmal durch
+  const pause = pauseLesen(ablage, jetzt)
+  if (pause) return { kein: pause.grund, neuAb: pause.neuAb }
+  if (!(await ablageAnlegen(git, ablage, root))) return { kein: 'fehler' }
+  const s = await ablageStand({ root, ablage }, `Forge: Schnappschuss vor Lauf ${runId}`, [], grenzen)
+  if ('kein' in s) {
+    pauseMerken(ablage, s.kein, !!s.weiter, jetzt)
+    return { kein: s.kein }
+  }
+  pauseVergessen(ablage)
+  const ref = GIT_REF_PREFIX + runId
+  if ((await lauf({ root, ablage })(['update-ref', ref, s.commit])).code !== 0) return { kein: 'fehler' }
+  await pruneRefs(root, ref, GIT_KEEP_REFS, ablage)
+  return { root, branch: null, head: null, before: s.commit, files: [], ablage, ...(s.ausgelassen.length ? { ausgelassen: s.ausgelassen, ausgelassenMehr: s.mehr } : {}) }
+}
+
+/** Welle 92: Kennung des Dateibaums eines Stands (zwei Staende mit gleichem Inhalt haben dieselbe). null = nicht lesbar. */
+export async function standBaum(wo: { root: string; ablage?: string }, commit: string): Promise<string | null> {
+  const r = await lauf(wo)(['rev-parse', '--verify', '-q', `${commit}^{tree}`])
+  return r.code === 0 && /^[0-9a-f]{40,64}$/.test(r.stdout.trim()) ? r.stdout.trim() : null
+}
+
+/**
+ * Welle 92: einen Stand in einen leeren Ordner auspacken (Wegwerf-Kopie). Laeuft ueber einen eigenen, temporaeren Index -
+ * Arbeitsordner, Index und Zweig des Benutzers bleiben unberuehrt. false = ging nicht (dann gibt es keine Kopie).
+ */
+export async function standAuspacken(wo: { root: string; ablage?: string }, commit: string, ziel: string): Promise<boolean> {
+  const tmp = mkdtempSync(join(tmpdir(), 'forge-git-'))
+  try {
+    const env = { GIT_INDEX_FILE: join(tmp, 'index') }
+    const g = lauf(wo)
+    if ((await g(['read-tree', commit], { env })).code !== 0) return false
+    const vor = ziel.replace(/\\/g, '/').replace(/\/*$/, '/')
+    return (await g(['checkout-index', '-a', '-f', `--prefix=${vor}`], { env, timeoutMs: 4 * GIT_TIMEOUT_MS })).code === 0
+  } finally {
+    try { rmSync(tmp, { recursive: true, force: true }) } catch { /* harmlos */ }
+  }
+}
+
+/** Welle 91: nach einem Auftrag Platz in der Ablage freigeben (selten, siehe ablagePflegen). Wirft nie. */
+export function pflegeAblage(info: GitRunInfo): Promise<boolean> {
+  return info.ablage ? ablagePflegen(lauf(info), info.ablage).catch(() => false) : Promise.resolve(false)
+}
+
 /** Erste Zeile der Aufgabe als Betreff (hoechstens 60 Zeichen), Dateiliste im Text. Keine Modellantwort noetig. */
 export function commitMessage(task: string, files: GitFileChange[]): string {
   const first = (task.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith('/')) ?? '').replace(/\s+/g, ' ')
@@ -213,7 +313,25 @@ export function commitMessage(task: string, files: GitFileChange[]): string {
 }
 
 /** Beim Laufende: zweiter Schnappschuss, Aenderungsliste, Commit-Vorschlag (nur gruen + Aenderungen). Wirft nie. */
-export async function finishCheckpoint(info: GitRunInfo, o: { runId: string; green: boolean; task: string }): Promise<GitRunInfo> {
+export async function finishCheckpoint(info: GitRunInfo, o: { runId: string; green: boolean; task: string }, grenzen: Grenzen = ABLAGE_GRENZEN): Promise<GitRunInfo> {
+  if (info.ablage) {
+    // Welle 91: Ordner ohne eigenes Repository - zweiter Stand in der Ablage, kein Commit-Vorschlag (es gibt nichts zu committen)
+    if (!existsSync(join(info.ablage, 'HEAD'))) return info
+    const wo = { root: info.root, ablage: info.ablage }
+    const nachricht = `Forge: Stand nach Lauf ${o.runId}`
+    // Gegenprobe: Der Stand danach hält sich an den Stand davor (was draußen war, bleibt draußen; was drin war, bleibt drin)
+    const vorher = await vorherLesen(wo, info.before)
+    let s = await ablageStand(wo, nachricht, [info.before], grenzen, vorher)
+    // Hat der Auftrag mehr angelegt, als ein Stand fassen darf: nur die Dateien von vorher vergleichen. Gelöschtes und Überschriebenes
+    // lässt sich so trotzdem zurückholen; neu Angelegtes steht dann nicht in der Liste (nurVorher sagt es im Fenster „Änderungen“).
+    const nurVorher = 'kein' in s && (s.kein === 'zu-viele' || s.kein === 'zu-gross') && !!vorher
+    if (nurVorher) s = await ablageStand(wo, nachricht, [info.before], grenzen, vorher, true)
+    if ('kein' in s) return info
+    if (RUN_ID_RE.test(o.runId)) await lauf(info)(['update-ref', GIT_REF_PREFIX + o.runId, s.commit])
+    const files = await diffFiles(info.root, info.before, s.commit, info.ablage)
+    const aus = ausgelassenZusammen(info, s)
+    return { ...info, after: s.commit, files, ...(aus.ausgelassen.length ? aus : {}), ...(nurVorher ? { nurVorher: true } : {}) }
+  }
   const after = await snapshotTree(info.root, `Forge: Stand nach Lauf ${o.runId}`, [info.before])
   if (!after) return info
   if (RUN_ID_RE.test(o.runId)) await git(info.root, ['update-ref', GIT_REF_PREFIX + o.runId, after]) // haelt beide Schnappschuesse
@@ -221,16 +339,33 @@ export async function finishCheckpoint(info: GitRunInfo, o: { runId: string; gre
   return { ...info, after, files, suggestion: o.green && files.length ? commitMessage(o.task, files) : undefined }
 }
 
+/**
+ * Gegenprobe Welle 91: Pfade in Teile, die in eine Befehlszeile passen (Windows: 32.767 Zeichen). Löscht ein Befehl einen Ordner
+ * mit Tausenden Dateien, ließ sich git sonst gar nicht starten - und nichts davon kam zurück.
+ */
+export function inTeilen(pfade: string[], max = 20_000): string[][] {
+  const teile: string[][] = [[]]
+  let n = 0
+  for (const p of pfade) {
+    if (n + p.length + 16 > max && teile[teile.length - 1]!.length) { teile.push([]); n = 0 }
+    teile[teile.length - 1]!.push(p)
+    n += p.length + 16
+  }
+  return teile
+}
+
 /** Aktueller Inhalt weicht vom Stand beim Laufende ab (= danach geaendert)? Markiert die Eintraege mit conflict. */
 export async function markConflicts(info: GitRunInfo): Promise<GitFileChange[]> {
   if (!info.after || !info.files.length) return info.files.map((f) => ({ ...f, conflict: false }))
   const paths = info.files.map((f) => f.path)
-  const tree = await git(info.root, ['ls-tree', '-z', info.after, '--', ...paths.map(literal)])
   const afterHash = new Map<string, string>()
-  for (const line of tree.stdout.split('\0').filter(Boolean)) {
-    const tab = line.indexOf('\t')
-    const meta = line.slice(0, tab).split(' ')
-    if (meta[1] === 'blob') afterHash.set(line.slice(tab + 1), meta[2])
+  for (const teil of inTeilen(paths)) {
+    const tree = await lauf(info)(['ls-tree', '-z', info.after, '--', ...teil.map(literal)])
+    for (const line of tree.stdout.split('\0').filter(Boolean)) {
+      const tab = line.indexOf('\t')
+      const meta = line.slice(0, tab).split(' ')
+      if (meta[1] === 'blob') afterHash.set(line.slice(tab + 1), meta[2])
+    }
   }
   const present = paths.filter((p) => {
     try {
@@ -240,10 +375,10 @@ export async function markConflicts(info: GitRunInfo): Promise<GitFileChange[]> 
     }
   })
   const nowHash = new Map<string, string>()
-  if (present.length) {
-    const h = await git(info.root, ['hash-object', '--', ...present])
+  for (const teil of present.length ? inTeilen(present) : []) {
+    const h = await lauf(info)(['hash-object', '--', ...teil])
     const hashes = h.stdout.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
-    if (h.code === 0 && hashes.length === present.length) present.forEach((p, i) => nowHash.set(p, hashes[i]))
+    if (h.code === 0 && hashes.length === teil.length) teil.forEach((p, i) => nowHash.set(p, hashes[i]))
   }
   return info.files.map((f) => {
     const now = nowHash.get(f.path)
@@ -282,12 +417,13 @@ export async function undoCheckpoint(info: GitRunInfo): Promise<GitRunInfo> {
   if (info.undone) return info
   if (info.committed) throw new Error('Die Änderungen sind schon committet. Zurücknehmen dann mit git revert (Forge pusht nie).')
   if (!info.after) throw new Error('Zu diesem Auftrag fehlt der Stand danach. Über git lässt sich deshalb nichts zurücksetzen.')
+  if (info.ablage && !existsSync(join(info.ablage, 'HEAD'))) throw new Error('Der gemerkte Stand ist nicht mehr da. Forge räumt Stände auf, die lange nicht gebraucht wurden.')
   const files = await markConflicts(info)
   const todo = files.filter((f) => !f.conflict)
   if (!todo.length) throw new Error('Nichts zurückgesetzt: Alle Dateien wurden seit dem Lauf noch einmal geändert (Konflikt).')
   const restore = todo.filter((f) => f.kind !== 'created').map((f) => f.path)
-  if (restore.length) {
-    const r = await git(info.root, ['restore', `--source=${info.before}`, '--worktree', '--', ...restore.map(literal)])
+  for (const teil of restore.length ? inTeilen(restore) : []) {
+    const r = await lauf(info)(['restore', `--source=${info.before}`, '--worktree', '--', ...teil.map(literal)])
     if (r.code !== 0) throw new Error(`git restore fehlgeschlagen: ${gitErrorText(r.stderr)}`)
   }
   const failed: string[] = []
@@ -310,6 +446,7 @@ export async function undoCheckpoint(info: GitRunInfo): Promise<GitRunInfo> {
 /** Commit-Vorschlag annehmen: NUR die Dateien des Laufs stagen und committen (andere gestagte Dateien bleiben, wie sie sind). Nie push. */
 export async function commitCheckpoint(info: GitRunInfo, message: string): Promise<GitRunInfo> {
   if (info.committed) return info
+  if (info.ablage) throw new Error('Dieser Ordner hat kein eigenes git-Repository – hier gibt es nichts zu committen.')
   if (info.undone) throw new Error('Dieser Lauf wurde schon zurückgesetzt – nichts zu committen.')
   const msg = message.trim()
   if (!msg) throw new Error('Die Commit-Nachricht ist leer.')

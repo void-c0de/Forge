@@ -1,6 +1,7 @@
 // Eingabefeld (Vorlage: eingabe() in docs/design/quelle/handy/logik.js): Karte ueber dem Text mit Bildern, Text, "+", Modell-Pille und
-// Senden bzw. Stopp. Waechst bis zu einem Drittel, ab vier Zeilen Pfeil zum Verkleinern. Darueber: eingereihte Nachrichten, Etappen, Karten.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+// Senden bzw. Stopp. Waechst bis zu einem Drittel, ab vier Zeilen Pfeil zum Verkleinern. Darueber: Karten, eingereihte Nachrichten und - direkt
+// am Feld - die Etappen-Karte (Welle 91).
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { applyEmoji, emojiQueryAt, emojifyOutsideCode, searchEmoji } from '../../../src/core/emoji'
 import { Icon } from '../components/Icon'
 import { berechtigungFenster, aufwandName, modellFenster, modellName, modusName, useTune } from '../blatt/Modell'
@@ -13,10 +14,9 @@ import { useBild } from '../lib/bilder'
 import { appendDraft, draftOf, onDraft, setDraft } from '../lib/entwurf'
 import { fotoDatei, kannFotos, type Foto } from '../lib/fotos'
 import { MAX_MOBILE_IMAGES, prepareMobileImage } from '../lib/image-upload'
-import { ticken } from '../lib/native'
+import { reducedMotion, ticken } from '../lib/native'
 import { filterMobileCommands, slashQueryOf } from '../lib/slash-commands'
-import { etappenSatz } from '../lib/stuecke'
-import type { ChatImage, RunTask } from '../lib/types'
+import type { ChatImage } from '../lib/types'
 import { setzeWeiterbau, useWeiterbau } from '../state/weiterbau'
 import { abortRun, beigabenVon, getState, insFeld, NUR_BILD, queueLater, removeQueued, send, sendQueued, set, steerCancel, steerNow, uploadImage, useStore } from '../state/store'
 import { bgVerschieben, dateiHoch, einstellung } from '../state/taten'
@@ -25,8 +25,11 @@ import { ZitatKarten, ZitatZeichen } from '../components/ZitatKarten'
 import { eigenerText, zitatZeile, type Zitat } from '../../../src/core/zitat'
 import { beigabenZu, nimmZitate, nimmZitatWeg, useZitate, zitateZu } from '../lib/zitat'
 import { befehl, type SendeExtra } from '../ui/befehle'
-import { Knopf, Punkte } from '../ui/Teile'
+import { Punkte } from '../ui/Teile'
 import { Text } from '../ui/Text'
+import { seit } from '../../../src/renderer/src/lib/dauer'
+import { BALKEN_MAX, ZEICHEN_WORT, dateienSatz, etappenStand, zeichenVon, zeigLaufende } from '../../../src/renderer/src/lib/etappen'
+import { langsamAn } from '../../../src/renderer/src/lib/takt'
 
 // ---- Anhaenge (lib/anhang.ts) ----------------------------------------------------------------------------------------------------------------
 function dateienDazu(id: string, l: FileList | File[] | null): void {
@@ -182,9 +185,9 @@ function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.J
   return (
     <>
       <Karte />
-      <Etappen />
       <Wartende id={id} />
       <Getrennt />
+      <Etappen />
       <div className={`bx${zu ? ' kl' : ''}`}>
         {mass}
         <Vorschlaege id={id} text={text} marke={marke} setze={schreib} />
@@ -244,23 +247,66 @@ function Wartende({ id }: { id: string }): React.JSX.Element | null {
   )
 }
 
-/** Etappen des laufenden Auftrags als eine schmale Zeile; Antippen zeigt die ganze Liste und die Notizen. */
-const useEtappen = (): { runId: string | null; tasks: RunTask[] | undefined } => ({ runId: useStore((s) => s.activeRunId), tasks: useStore((s) => (s.activeRunId ? s.tasks[s.activeRunId] : undefined)) })
-function Etappen(): React.JSX.Element | null {
-  const { tasks } = useEtappen()
-  if (!tasks?.length) return null
-  return <button type="button" className="wt" onClick={() => fenster({ name: 'Etappen', inhalt: <EtappenListe /> })}><span className="cut">{etappenSatz(tasks)}</span><Icon name="right" /></button>
+/** Uhr ohne React: schreibt einmal je Sekunde den Text, und nur, solange man die App sieht (lib/takt.ts des PCs). */
+function Uhr({ von }: { von: number }): React.JSX.Element {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const zeig = (): void => { if (ref.current) ref.current.textContent = seit(Date.now() - von) }
+    zeig()
+    return langsamAn(zeig, 1000)
+  }, [von])
+  return <span ref={ref}>{seit(Date.now() - von)}</span>
 }
-function EtappenListe(): React.JSX.Element {
-  const { runId, tasks } = useEtappen()
-  const notiz = useStore((s) => (s.activeRunId ? s.notes[s.activeRunId] : ''))
-  if (!runId || !tasks) return <p className="leer">Der Auftrag ist fertig.</p>
+/** Ring der laufenden Etappe: alle halbe Sekunde eine Vierteldrehung (data-v am Kasten, styles/app.css .ek). Kein Dauerlauf, keiner im Hintergrund. */
+function useViertel(ref: React.RefObject<HTMLElement | null>, an: boolean): void {
+  useEffect(() => {
+    if (!an || reducedMotion()) return
+    let v = 0
+    const ab = langsamAn(() => { if (ref.current) ref.current.dataset['v'] = String((v = (v + 1) % 4)) })
+    return () => { ab(); if (ref.current) delete ref.current.dataset['v'] }
+  }, [an, ref])
+}
+/** Welle 91: Etappen-Karte am oberen Rand des Eingabefelds, dieselbe wie am PC (components/eingabe/Etappen.tsx). Kopf: je Etappe ein Balken, Titel der
+ *  laufenden Etappe, „2 von 4“, Pfeil. Aufgeklappt: Liste mit Haken, Ring, Kreis, Kreuz; darunter „Arbeitet seit …“, „In den Hintergrund“, „Anhalten“. */
+function Etappen(): React.JSX.Element | null {
+  const runId = useStore((s) => s.activeRunId)
+  const tasks = useStore((s) => (s.activeRunId ? s.tasks[s.activeRunId] : undefined))
+  const notiz = useStore((s) => (s.activeRunId ? s.notes[s.activeRunId] : ''))?.trim()
+  const start = useStore((s) => s.runs.find((r) => r.runId === s.activeRunId)?.startedAt ?? null)
+  // wartet auf dich oder steht in der Schlange: dann gilt keine Etappe als laufend und nichts dreht sich
+  const wartet = useStore((s) => !!s.activeRunId && [...s.permissions, ...s.asks].some((p) => p.runId === s.activeRunId))
+  const schlange = useStore((s) => s.runs.some((r) => r.runId === s.activeRunId && r.status === 'queued'))
+  const [auf, setAuf] = useState(false)
+  const kasten = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const liste = useRef<HTMLOListElement>(null)
+  useEffect(() => setAuf(false), [runId])
+  useLayoutEffect(() => { if (auf) zeigLaufende(liste.current) }, [auf])
+  const ruht = wartet || schlange
+  const st = tasks?.length ? etappenStand(tasks, ruht) : null
+  useViertel(kasten, auf && !ruht && !!st && st.laufend >= 0)
+  if (!runId || !tasks || !st) return null
   return (
-    <>
-      <ol className="etappen">{tasks.map((t) => <li key={t.id} data-stand={t.status}>{t.title}{t.summary && <small>{t.summary}</small>}</li>)}</ol>
-      {notiz?.trim() && <><div className="h3">Notizen</div><Text text={notiz} /></>}
-      <div className="acts"><Knopf text="In den Hintergrund" onClick={() => { fensterZu(); void bgVerschieben(runId) }} /><Knopf text="Anhalten" onClick={() => { fensterZu(); void abortRun() }} /></div>
-    </>
+    <div ref={kasten} className="ek">
+      <button type="button" className="ek-k" aria-expanded={auf} aria-controls={id} aria-label={`Etappe ${st.nr} von ${st.von}: ${st.titel}`} onClick={() => { ticken(); setAuf(!auf) }}>
+        {st.von <= BALKEN_MAX && <span className={`ek-b${st.von > 6 ? ' viele' : ''}`} aria-hidden="true">{tasks.map((t, i) => <i key={t.id} className={zeichenVon(t, i === st.laufend)} />)}</span>}
+        <span className="ek-t cut">{auf ? 'Etappen' : st.titel}</span><span className="ek-n">{st.nr} von {st.von}</span><Icon name="down" />
+      </button>
+      <div className={`ek-f${auf ? ' auf' : ''}`} id={id}>
+        <div>
+          <ol className="ek-l" ref={liste}>{tasks.map((t, i) => {
+            const z = zeichenVon(t, i === st.laufend)
+            return <li key={t.id} className={`${z}${z === 'on' && ruht ? ' steht' : ''}`}><span className="ek-m" role="img" aria-label={ZEICHEN_WORT[z]} /><span className="ek-s">{t.title}{t.summary && <small>{t.summary}</small>}</span>{t.files.length > 0 && <small>{dateienSatz(t.files.length)}</small>}</li>
+          })}</ol>
+          {notiz && <button type="button" className="ek-z" onClick={() => { ticken(); fenster({ name: 'Notizen des Modells', inhalt: <Text text={notiz} /> }) }}><Icon name="note" /><span>Notizen des Modells</span><Icon name="right" /></button>}
+          <div className="ek-u">
+            <span>{wartet ? 'Wartet auf dich' : schlange ? 'Wartet, bis ein anderer Auftrag fertig ist' : auf && start !== null ? <>Arbeitet seit&nbsp;<Uhr von={start} /></> : null}</span>
+            <button type="button" onClick={() => { ticken(); void bgVerschieben(runId) }}>In den Hintergrund</button>
+            <button type="button" onClick={() => { ticken(true); void abortRun() }}>Anhalten</button>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }
 

@@ -74,7 +74,7 @@ describe('die eigene Nachricht steht sofort im Chat', () => {
   it('als Blase am Ende, mit Angabe darunter, nicht über dem Eingabefeld; Eingereihtes bleibt dort', async () => {
     await ev(wartet('s1', FRAGE))
     expect(blasen()).toEqual([FRAGE])
-    expect($('.wartet .liest')!.textContent).toBe('Forge liest das gleich')
+    expect($('.wartet .liest')!.textContent).toBe('Forge antwortet nach diesem Schritt')
     expect($('.steer-list')).toBeNull()
     await tut(() => enqueue(sid, 'Danach noch die Anleitung'))
     expect($('.wartend.queue')!.textContent).toContain('Danach noch die Anleitung')
@@ -124,13 +124,14 @@ describe('die eigene Nachricht steht sofort im Chat', () => {
     expect($$('.liest')).toHaveLength(1)
     expect($$('.wartet')[1]!.querySelector('.liest')).not.toBeNull()
   })
-  it('sagt, worauf sie wartet: auf einen längeren Schritt oder den eigenen Auftrag', async () => {
+  it('sagt, wann sie drankommt (Welle 91): immer derselbe Satz, ob Forge denkt oder ein Schritt lange läuft - nichts springt; nur in der Schlange anders', async () => {
     const call = { id: 'c1', name: 'run_command', arguments: { command: 'npm run build' } }
-    await tut(() => setStateForTests({ session: { ...getState().session!, messages: [START, { role: 'assistant', content: '', createdAt: 6, toolCalls: [call] }] }, toolMeta: { c1: { status: 'running', at: Date.now() } } }))
     await ev(wartet('s1', FRAGE))
-    expect($('.liest')!.textContent).toBe('Forge liest das gleich')
+    expect($('.liest')!.textContent).toBe('Forge antwortet nach diesem Schritt')
+    await tut(() => setStateForTests({ session: { ...getState().session!, messages: [START, { role: 'assistant', content: '', createdAt: 6, toolCalls: [call] }] }, toolMeta: { c1: { status: 'running', at: Date.now() } } }))
+    expect($('.liest')!.textContent).toBe('Forge antwortet nach diesem Schritt')
     await tut(() => setStateForTests({ toolMeta: { c1: { status: 'running', at: Date.now() - 5000 } } }))
-    expect($('.liest')!.textContent).toBe('Forge liest das nach diesem Schritt')
+    expect($('.liest')!.textContent).toBe('Forge antwortet nach diesem Schritt')
     await tut(() => setStateForTests({ session: { ...getState().session!, messages: [START] }, runs: [lauf('r1', 'queued')] }))
     expect($('.liest')!.textContent).toBe('Forge liest das, sobald der Auftrag dran ist')
   })
@@ -262,7 +263,7 @@ describe('Vorleser', () => {
     const satz = (): string => $('.chat > [role=status]')!.textContent!
     expect(satz()).toBe('')
     await ev(wartet('s1', FRAGE))
-    expect(satz()).toBe('Nachricht wartet. Forge liest das gleich.')
+    expect(satz()).toBe('Nachricht wartet. Forge antwortet nach diesem Schritt.')
     await ev(gelesen('s1', FRAGE), drin('s1', FRAGE), { type: 'message', runId: 'r1', message: { role: 'assistant', content: 'Ja, **gleich**.', createdAt: 31, zwischen: { runId: 'r1', auf: ['s1'], wuensche: [{ id: 'w1', text: 'grüner Knopf', stand: 'offen' }] } } })
     expect(satz()).toBe('Ja, gleich. Kommt gleich dazu: grüner Knopf.')
     await ev({ type: 'wunsch', runId: 'r1', id: 'w1', text: 'grüner Knopf', stand: 'erledigt' })
@@ -277,7 +278,7 @@ describe('Rechnung ohne Fenster (core/zwischen.ts)', () => {
     expect(wartendeBlasen(n, [{ steerId: 'x c' }]).map((x) => x.id)).toEqual(['a'])
   })
   it('Sätze', () => {
-    expect([liestSatz({}), liestSatz({ schritt: true }), liestSatz({ schlange: true, schritt: true })]).toEqual(['Forge liest das gleich', 'Forge liest das nach diesem Schritt', 'Forge liest das, sobald der Auftrag dran ist'])
+    expect([liestSatz({}), liestSatz({ schlange: true })]).toEqual(['Forge antwortet nach diesem Schritt', 'Forge liest das, sobald der Auftrag dran ist'])
     expect(vorleseSatz([], null, 2, 'Satz')).toBe('2 Nachrichten warten. Satz.')
     // eine Antwort aus einem früheren Auftrag wird nicht noch einmal vorgelesen
     expect(vorleseSatz([{ role: 'assistant', content: 'Alt', createdAt: 1, zwischen: { runId: 'r0', auf: ['x'] } }, { ...START }], 'r1', 0, '')).toBe('')

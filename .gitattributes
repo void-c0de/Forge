@@ -1,2 +1,4 @@
 # Welle 88: Der Prompt-Anfang liegt hier Byte für Byte (test/w88-prompt-oberflaeche.test.ts) - Git darf die Zeilenenden nie umwandeln.
 test/fixtures/prompt-oberflaeche/** -text
+# Welle 92: Messaufgaben - Zeilenenden und Kodierung (CRLF, Latin-1) gehören zur Aufgabe; Git darf sie nie umwandeln.
+bench-tasks/** -text

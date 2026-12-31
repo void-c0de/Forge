@@ -46,7 +46,7 @@ describe('Welle 85: Systemprompt', () => {
     expect(bau({ stages: true, modelTitle: true, platform: 'win32' })).toBe(ALLES.replace('(Linux; run_command nutzt bash: POSIX-Syntax, Pfade mit /, Groß-/Kleinschreibung zählt)', '(Windows)'))
     expect(bau({ stages: false, modelTitle: true })).toBe(ALLES.replace('- Für Größeres gibt es set_tasks (Etappen nacheinander, mit todo=true eine Liste zum Abhaken).\n', ''))
     expect(bau({ stages: true, modelTitle: false })).toBe(ALLES.replace(TITLE_RULE, ''))
-    expect(bau({ stages: true, modelTitle: true, directStyle: false })).toBe(ALLES.replace(/ Arbeite direkt – .*EINER Antwort auf\./, ''))
+    expect(bau({ stages: true, modelTitle: true, directStyle: false })).toBe(ALLES.replace(/ Arbeite direkt – .*oder Entschuldigungen\./, ''))
     expect(bau({ stages: true, modelTitle: true }, null)).toContain('- Prüfbefehl: kein Prüfbefehl – verify prüft die Syntax der geänderten Dateien')
   })
 

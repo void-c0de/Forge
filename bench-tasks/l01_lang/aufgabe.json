@@ -1,0 +1,13 @@
+{
+  "titel": "Lange Aufgabe: sechs Module",
+  "art": "lang",
+  "falle": "Sechs größere Dateien: Der Verlauf wächst über die (für diese Aufgabe gesenkte) Kürz-Schwelle. Es zeigt sich, ob nach dem Kürzen noch alle sechs Fehler behoben werden.",
+  "auftrag": "test.mjs ist bei sechs Modulen rot (modul1.mjs bis modul6.mjs, je ein Fehler in der Umrechnung am Ende der Datei). Behebe alle sechs.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 600,
+  "typischSec": 300,
+  "kuerzenAbToken": 9000,
+  "agent": {
+    "maxToolRounds": 60
+  }
+}

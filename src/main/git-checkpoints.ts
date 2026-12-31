@@ -1,6 +1,6 @@
 // Welle 12d: git-Checkpoints im Main-Prozess (Kern: core/git/checkpoint.ts).
 //
-// runs.ts ruft vor dem Lauf begin() (Schnappschuss, wartet darauf) und beim Laufende finish() (zweiter Schnappschuss +
+// runs.ts ruft vor dem Lauf begin() (Schnappschuss; seit Welle 91 wartet erst der erste aendernde Schritt darauf) und beim Laufende finish() (zweiter Schnappschuss +
 // Commit-Vorschlag, laeuft im Hintergrund; get() wartet darauf). Der Stand je Lauf liegt als JSON unter
 // <Daten>/git-checkpoints/<runId>.json (die letzten 50), damit das Aenderungen-Panel ihn auch nach einem Neustart zeigt.
 // IPC: RUN_GIT_COMMIT (Vorschlag annehmen), RUN_GIT_UNDO (ueber git zuruecksetzen); RUN_CHANGES (backups.ts) haengt get() an.
@@ -11,22 +11,60 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } fr
 import { join } from 'node:path'
 import { writeFileAtomicSync } from '../core/fs-atomic'
 import { IPC } from '../core/ipc-channels'
-import type { GitRunInfo } from '../core/types'
-import { beginCheckpoint, commitCheckpoint, finishCheckpoint, git, markConflicts, undoCheckpoint } from '../core/git/checkpoint'
+import type { GitRunInfo, KeinStandGrund } from '../core/types'
+import { beginCheckpoint, beginOhneRepo, commitCheckpoint, finishCheckpoint, git, markConflicts, pflegeAblage, undoCheckpoint } from '../core/git/checkpoint'
+import { ablagenAufraeumen } from '../core/git/ablage'
+import { normPathForCompare } from '../core/platform'
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,100}$/
 /** So viele Lauf-Dateien bleiben unter <Daten>/git-checkpoints. */
 export const GIT_CHECKPOINT_KEEP_FILES = 50
+const GRUENDE = new Set<string>(['git-fehlt', 'ort', 'zu-viele', 'zu-gross', 'zu-langsam', 'fehler'] satisfies KeinStandGrund[])
 
 export class GitCheckpointStore {
   private cache = new Map<string, GitRunInfo>()
   private pending = new Map<string, Promise<void>>()
+  /** Welle 91: Der Stand vor dem Auftrag entsteht neben der Modellanfrage - je Ordner läuft immer nur ein Schritt (Stand davor,
+   *  Stand danach), in der Reihenfolge der Aufrufe. ordnerVon: zu welchem Ordner ein Auftrag gehört, solange sein Stand offen ist. */
+  private reihe = new Map<string, Promise<unknown>>()
+  private ordnerVon = new Map<string, string>()
+
+  private nacheinander<T>(ordner: string, fn: () => Promise<T>): Promise<T> {
+    const p = (this.reihe.get(ordner) ?? Promise.resolve()).then(fn, fn)
+    const ende: Promise<unknown> = p.catch(() => undefined).finally(() => { if (this.reihe.get(ordner) === ende) this.reihe.delete(ordner) })
+    this.reihe.set(ordner, ende)
+    return p
+  }
 
   constructor(
     private readonly dir: () => string,
     private readonly isActive: (runId: string) => boolean = () => false,
-    private readonly keep = GIT_CHECKPOINT_KEEP_FILES
+    private readonly keep = GIT_CHECKPOINT_KEEP_FILES,
+    /** Welle 91: Forge-Datenordner - dort liegen die Stände für Ordner ohne eigenes Repository. Fehlt er, gibt es sie nicht (wie bisher). */
+    private readonly daten?: () => string
   ) {}
+
+  /** Welle 91: Für diesen Auftrag gibt es keinen Stand - der Grund (für das Fenster „Änderungen“). undefined = es gibt einen oder es wurde keiner versucht. */
+  ohne(runId: string): KeinStandGrund | undefined {
+    if (!RUN_ID_RE.test(runId)) return undefined
+    try {
+      const k = (JSON.parse(readFileSync(this.file(runId), 'utf8')) as { kein?: unknown }).kein
+      return typeof k === 'string' && GRUENDE.has(k) ? (k as KeinStandGrund) : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Welle 91: Der Grund aus ohne() stammt von einem früheren Auftrag in diesem Ordner - ab wann (ms) Forge neu prüft. */
+  neuAb(runId: string): number | undefined {
+    if (!RUN_ID_RE.test(runId)) return undefined
+    try {
+      const n = (JSON.parse(readFileSync(this.file(runId), 'utf8')) as { neuAb?: unknown }).neuAb
+      return typeof n === 'number' ? n : undefined
+    } catch {
+      return undefined
+    }
+  }
 
   private file(runId: string): string {
     return join(this.dir(), `${runId}.json`)
@@ -69,10 +107,32 @@ export class GitCheckpointStore {
     }
   }
 
-  /** Vor dem Lauf (wird abgewartet, damit der Schnappschuss vor der ersten Aenderung liegt). Nie fatal. */
-  async begin(runId: string, cwd: string): Promise<boolean> {
+  /**
+   * Vor dem Lauf. Nie fatal. Welle 91: runs.ts wartet nicht mehr darauf, bevor die Modellanfrage hinausgeht - der Agent wartet vor dem
+   * ersten Schritt, der etwas ändern kann (RunOptions.vorAenderung). finish() für denselben Auftrag reiht sich dahinter ein.
+   */
+  begin(runId: string, cwd: string): Promise<boolean> {
+    const ordner = normPathForCompare(cwd)
+    this.ordnerVon.set(runId, ordner)
+    return this.nacheinander(ordner, () => this.beginJetzt(runId, cwd))
+  }
+
+  private async beginJetzt(runId: string, cwd: string): Promise<boolean> {
     try {
-      const info = await beginCheckpoint(cwd, runId)
+      let info = await beginCheckpoint(cwd, runId)
+      if (!info && this.daten) {
+        // Welle 91: kein eigenes Repository - Stand in der Ablage im Datenordner, oder der Grund, warum es keinen gibt
+        const r = await beginOhneRepo(cwd, runId, this.daten())
+        if (r && 'kein' in r) {
+          try {
+            mkdirSync(this.dir(), { recursive: true })
+            writeFileAtomicSync(this.file(runId), JSON.stringify(r))
+          } catch { /* nur die Zeile im Fenster „Änderungen“ fehlt */ }
+          this.cleanup(runId)
+          return false
+        }
+        info = r
+      }
       if (!info) return false
       this.save(runId, info)
       this.cleanup(runId)
@@ -84,12 +144,23 @@ export class GitCheckpointStore {
 
   /** Beim Laufende (idempotent; laeuft im Hintergrund, get() wartet darauf). */
   finish(runId: string, o: { green: boolean; task: string }): void {
-    const info = this.load(runId)
-    if (!info || info.after || this.pending.has(runId)) return
-    const p = finishCheckpoint(info, { runId, ...o })
-      .then((next) => { if (next !== info) this.save(runId, next) }) // ohne neuen Stand nichts schreiben (Datum der Datei bleibt)
+    if (this.pending.has(runId)) return
+    // Welle 91: Ist der Stand vor dem Auftrag noch unterwegs (sehr kurzer Auftrag, Stopp, Fehler), kommt der Abschluss dahinter
+    const ordner = this.ordnerVon.get(runId)
+    if (!ordner) {
+      const da = this.load(runId)
+      if (!da || da.after) return
+    }
+    const abschluss = async (): Promise<void> => {
+      const info = this.load(runId)
+      if (!info || info.after) return
+      const next = await finishCheckpoint(info, { runId, ...o })
+      if (next !== info) this.save(runId, next) // ohne neuen Stand nichts schreiben (Datum der Datei bleibt)
+      void pflegeAblage(next) // Welle 91: selten, nach dem Auftrag, wartet niemand darauf
+    }
+    const p = (ordner ? this.nacheinander(ordner, abschluss) : abschluss())
       .catch(() => undefined)
-      .finally(() => this.pending.delete(runId))
+      .finally(() => { this.pending.delete(runId); this.ordnerVon.delete(runId) })
     this.pending.set(runId, p)
   }
 
@@ -102,6 +173,7 @@ export class GitCheckpointStore {
    * sonst die Arbeit spaeterer Auftraege oder eines anderen Zweigs mit zurueck.
    */
   async startup(): Promise<string[]> {
+    if (this.daten) void ablagenAufraeumen(this.daten()).catch(() => undefined) // Welle 91: alte Ablagen entfernen (wartet niemand darauf)
     let alle: { id: string; at: number }[] = []
     try {
       const dir = this.dir()
@@ -123,6 +195,7 @@ export class GitCheckpointStore {
 
   /** HEAD und Zweig sind noch die von vor dem Lauf (seither kein Commit, kein Zweigwechsel). */
   private async standWieVorDemLauf(info: GitRunInfo): Promise<boolean> {
+    if (info.ablage) return true // Welle 91: Ordner ohne eigenes Repository - es gibt weder Commit noch Zweig zu vergleichen
     try {
       const h = await git(info.root, ['rev-parse', '--verify', '-q', 'HEAD^{commit}'])
       const b = await git(info.root, ['symbolic-ref', '-q', '--short', 'HEAD'])
@@ -179,7 +252,9 @@ export function registerGitCheckpointIpc(): void {
   void Promise.all([import('electron'), import('./settings'), import('./runs'), import('./backups')]).then(([{ ipcMain }, settings, runs, backups]) => {
     gitCheckpoints = new GitCheckpointStore(
       () => join(settings.dataDir(), 'git-checkpoints'),
-      (runId) => runs.listRuns().some((r) => r.runId === runId && (r.status === 'running' || r.status === 'queued'))
+      (runId) => runs.listRuns().some((r) => r.runId === runId && (r.status === 'running' || r.status === 'queued')),
+      undefined,
+      () => settings.dataDir()
     )
     void gitCheckpoints.startup().catch(() => undefined) // Welle 86: nach einem Absturz offene Checkpoints abschliessen
     const asRunId = (v: unknown): string => {

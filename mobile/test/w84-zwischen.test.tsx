@@ -64,7 +64,7 @@ describe('wartende Nachricht', () => {
     await laeuft()
     await ereignis(wartet('m1', FRAGE))
     expect(teile()).toEqual(['ich: Baue die Exportseite um.', `wartet: ${FRAGE}`, 'zeile: Denkt nach'])
-    expect(q('.liest')!.textContent).toBe('Forge liest das gleich')
+    expect(q('.liest')!.textContent).toBe('Forge antwortet nach diesem Schritt')
     expect(alle('.cp .wt')).toHaveLength(0)
     await ereignis({ type: 'tool_pending', runId: 'rx', index: 0, name: 'write_file', path: 'a.ts' })
     expect(teile()).toEqual(['ich: Baue die Exportseite um.', 'zeile: Schreibt a.ts', `wartet: ${FRAGE}`])

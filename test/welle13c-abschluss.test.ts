@@ -457,14 +457,15 @@ describe('Kontinuitaet (Punkt 9)', () => {
     const big = 'x'.repeat(3000)
     const r = { toolCalls: [{ name: 'read_file', arguments: { path: 'a.txt' } }] }
     // Zusammenfassung erst ab mehr als 6 Nachrichten hinter dem Systemprompt: vor Runde 3 (Anfrage 3 = Zusammenfassung)
-    // Welle 27 Punkt 14: erst als Fortsetzung des Verlaufs, dann (Rueckfall) mit eigenem Prompt - beide scheitern
-    const ev = await run([r, r, { status: 400 }, { status: 400 }, F('gelesen')], {
+    // Welle 91: nur noch EIN Aufruf (als Fortsetzung des Verlaufs) - scheitert er, folgt kein zweiter mit eigenem Prompt
+    const ev = await run([r, r, { status: 400 }, F('gelesen')], {
       loopGuard: false, compressThresholdPct: 40, verifyCommand: GREEN,
       model: { contextWindow: 1200, maxTokens: 256 } as RunOptions['model'], messages: [{ role: 'user', content: big, createdAt: 1 }, { role: 'assistant', content: 'ok', createdAt: 2 }]
     })
     expect(ev.some((e) => e.type === 'error' && !e.fatal && e.message.includes('Zusammenfassung fehlgeschlagen'))).toBe(true)
     expect(ev.some((e) => e.type === 'compressed' && e.method === 'drop_tool_outputs')).toBe(true)
     expect(doneEv(ev)?.status).toBe('success')
+    expect(srv!.remaining()).toBe(0)
   })
 
   it('Kompression behaelt den Auftrag woertlich und fragt nach erledigt/offen/naechster Schritt', async () => {

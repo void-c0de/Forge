@@ -10,6 +10,7 @@ import { isWindows, windowsCmdExe } from '../platform'
 import { killTree, posixShell, projectToolEnv, utf8Env } from './run_command'
 import { orte, resolveForWrite } from './paths'
 import { trimOutput } from './output'
+import { ausgabeLeser, pythonUmgebung } from './ausgabe-kodierung'
 
 // eslint-disable-next-line no-control-regex
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g
@@ -87,6 +88,8 @@ export class BackgroundRegistry implements BackgroundApi {
     const win = isWindows(this.platform)
     const sh = win ? null : posixShell()
     const proj = projectToolEnv(cwd, process.env, win)
+    // Welle 91: wie run_command - UTF-8-Vorgabe für Python, wenn der Benutzer nichts Eigenes gesetzt hat
+    const winEnv = win ? pythonUmgebung(proj ? proj.env : process.env, true) : process.env
     const posixCmd = !win && proj?.bins.length ? `export PATH="$FORGE_TOOLCHAIN_PATH:$PATH"; ${command}` : command
     const child = win
       ? // Pruefung Welle 15: cmd.exe mit vollem Pfad (Node durchsucht unter Windows zuerst den Projektordner = cwd)
@@ -95,7 +98,7 @@ export class BackgroundRegistry implements BackgroundApi {
           windowsHide: true,
           windowsVerbatimArguments: true,
           stdio: ['ignore', 'pipe', 'pipe'],
-          ...(proj ? { env: proj.env } : {})
+          ...(winEnv !== process.env ? { env: winEnv } : {})
         })
       : // eigene Prozessgruppe (detached), damit stop_process auch Enkel (npm -> node) beendet
         spawn(sh!.file, sh!.args(posixCmd), {
@@ -145,10 +148,13 @@ export class BackgroundRegistry implements BackgroundApi {
       this.o.onOutput?.(id, t)
       poke()
     }
-    child.stdout?.setEncoding('utf8')
-    child.stderr?.setEncoding('utf8')
-    child.stdout?.on('data', (d: string) => append(d))
-    child.stderr?.on('data', (d: string) => append(d))
+    // Welle 91: Bytes selbst lesen (je Leitung ein Leser: Zeichen über zwei Blöcke, unter Windows die passende Kodierung je Zeile)
+    for (const leitung of [child.stdout, child.stderr]) {
+      if (!leitung) continue
+      const leser = ausgabeLeser()
+      leitung.on('data', (d: Buffer | string) => append(typeof d === 'string' ? d : leser.lies(d)))
+      leitung.on('end', () => append(leser.ende()))
+    }
     child.on('exit', (code) => { if (info.exitCode === null) info.exitCode = code })
     let done = false
     const finish = (code: number | null): void => {

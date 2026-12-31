@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { kuerzungenJeItem, kuerzungenVon, type Kuerzung } from '../../../core/kuerzung'
 import type { ChatMessage } from '../../../preload/api'
 import { HARNESS_VERIFY_ID, type ContextStats, type MemoryRef, type StepExtra } from '../../../core/types'
 import { cacheLine, nochEinmal, pendingLine, warumGelesen } from '../lib/cache'
@@ -10,7 +11,7 @@ import { isHarnessMessage, isLocalNotice, splitUserContent, wieAngezeigt, LOCAL_
 import { useStore, clearJump, editFailed, openSession, toast, type WaitProgress } from '../state/store'
 import { LoopNotes } from './TaskList'
 import { useOrdnerNeu } from '../state/ordner'
-import { BenutzerBilder, Endzeile, ErinnertZeile, EtappenZeile, GemerktZeile, HookZeilen, Nachgedacht, ohneFertig, OrdnerZeilen, pruefungVon, Schritte, SyntaxZeilen, ZusammengefasstZeile, type Pruefung } from './schritte'
+import { BenutzerBilder, Endzeile, ErinnertZeile, EtappenZeile, GemerktZeile, HookZeilen, Nachgedacht, ohneFertig, OrdnerZeilen, pruefungVon, Schritte, SyntaxZeilen, ZusammengefasstZeile, KuerzungZeile, type Pruefung } from './schritte'
 import { LiveAntwort, LiveArbeit, auswahlUebernehmen } from './LiveAntwort'
 import { Halt } from '../lib/halt'
 import { useSekunden } from '../lib/takt'
@@ -114,6 +115,8 @@ function UserBubble({ msg, wartet = false }: { msg: ChatMessage; wartet?: boolea
 }
 
 const wartendeBlase = (m: ChatMessage): React.JSX.Element => <UserBubble msg={m} wartet />
+
+const KEINE_KUERZUNG = new Map<number, Kuerzung[]>()
 
 interface Item {
   key: string
@@ -464,7 +467,7 @@ export default function ChatView(): React.JSX.Element {
   const runs = useStore((s) => s.runs)
   const memoryNotes = useStore((s) => s.memoryNotes)
   const runStartAt = useStore((s) => s.runStartAt)
-  const compressMarks = useStore((s) => s.compressMarks)
+  const kuerzend = useStore((s) => (s.session ? s.kuerzend[s.session.id] : undefined))
   const tasksByRun = useStore((s) => s.tasks)
   const loopNotes = useStore((s) => s.loopNotes)
   const runNotes = useStore((s) => s.runNotes) // Welle 12b: Notizblock je Lauf
@@ -667,7 +670,9 @@ export default function ChatView(): React.JSX.Element {
     )
   }
 
-  const dropMark = compressMarks.filter((c) => c.sessionId === session.id && c.method === 'drop_tool_outputs').at(-1)
+  // Welle 91: Zeilen zum Zusammenfassen stehen hinter der Nachricht, nach der der Befehl kam (gespeicherte und die eigene laufende)
+  const kuerzZeilen = kuerzungenVon(session.kuerzungen, kuerzend, session.messages.length)
+  const kuerzNach = kuerzZeilen.length ? kuerzungenJeItem(kuerzZeilen, items.map((it) => it.index)) : KEINE_KUERZUNG
   const myPermissions = permissions.filter((p) => p.runId === activeRunId || runs.find((r) => r.runId === p.runId)?.sessionId === session.id)
   const pendingIds = new Set(myPermissions.map((p) => p.call.id))
   // Welle 74: auch die Fragen der Hintergrund-Aufgaben dieses Chats (runId = Kennung der Aufgabe)
@@ -704,9 +709,7 @@ export default function ChatView(): React.JSX.Element {
         {items.length === 0 && !activeRunId && !hasLive && (
           <Welcome />
         )}
-        {dropMark && (
-          <ZusammengefasstZeile weniger={dropMark.removedTokens} />
-        )}
+        {kuerzNach.get(-1)?.map((k) => <KuerzungZeile key={k.id} k={k} />)}
         {start > 0 && (
           <button type="button" className="btn small chat-older" onClick={() => aeltere(CHAT_WINDOW)} title={`Ältere Nachrichten kommen beim Hochscrollen von selbst dazu. Klick lädt bis zu ${CHAT_WINDOW} auf einmal. Die Suche springt auch zu ausgeblendeten Nachrichten.`}>
             Ältere Nachrichten anzeigen ({start.toLocaleString('de-DE')} weitere)
@@ -727,6 +730,7 @@ export default function ChatView(): React.JSX.Element {
               rememberTitles={rememberTitles} lastRunBad={isLast && lastRunBad}
             />
             {cards?.map((c) => <div key={c.key} data-stage-card={c.key}><EtappenZeile card={c} /></div>)}
+            {kuerzNach.get(idx)?.map((k) => <KuerzungZeile key={k.id} k={k} />)}
             </React.Fragment>
           )
         })}

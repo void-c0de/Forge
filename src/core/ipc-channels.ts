@@ -34,6 +34,7 @@ export const IPC = {
   ASK_PENDING: 'ask:pending', // Welle 21: invoke() -> { runId, askId, questions }[] (offene Rueckfragen, z. B. nach Neuladen)
   RUN_GPU_YIELD: 'run:gpuYield', // Welle 30 Punkt 2: invoke({ runId, pause, remember? }) -> boolean (Halter des GPU-Slots vorziehen bzw. Pruefung pausieren)
   CONTEXT_COMPRESS: 'context:compress',
+  CONTEXT_COMPRESS_ABORT: 'context:compress-abort', // Welle 91: invoke({ sessionId }) -> boolean; laufendes Zusammenfassen dieses Chats abbrechen (der Verlauf bleibt, wie er war)
   FILE_READ: 'file:read',
   FILE_OPEN_EXTERNAL: 'file:openExternal',
   RUN_EVENT: 'run:event',
@@ -90,6 +91,7 @@ export const IPC = {
   SKILLS_LIST: 'skills:list', // invoke({ cwd?: string }) -> SkillInfo[]
   SKILLS_OPEN_FOLDER: 'skills:openFolder', // invoke({ scope: 'global'|'project', cwd?: string }) -> void (legt Ordner + Beispiel an)
   SKILLS_READ: 'skills:read', // invoke({ name, cwd?: string }) -> string | null
+  SKILLS_ZURUECK: 'skills:zurueck', // Welle 92: invoke({ name, scope, cwd?, version }) -> { gesichert: string | null } (frühere Fassung der SKILL.md zurückholen; jetziger Stand bleibt als Fassung)
   FILES_PICK: 'files:pick', // invoke() -> string[] (Datei-Dialog, Mehrfachauswahl, absolute Pfade)
   // ---- Welle 31: Bilder (nur bei Modellen mit Bildverstaendnis) ----
   ATTACH_VISION: 'attachments:vision', // invoke({ model? }) -> boolean (versteht das aktuelle Modell Bilder? Einstellung + Server)

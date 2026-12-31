@@ -2,9 +2,29 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w91",
+      "welle": "91",
+      "datum": "2026-12-31",
+      "titel": "Neue Etappen-Karte, Mitteilungen am PC, Rückgängig ohne git",
+      "punkte": [
+        "Die Etappen sitzen jetzt als Karte am Eingabefeld, am PC und am Handy. Die laufende Etappe ist immer hervorgehoben.",
+        "Ist Forge nicht vorn, zeigt der PC den aktuellen Stand als Mitteilung, ohne Ton. Ausschalten: Einstellungen, Allgemein, „Zwischenstände melden“.",
+        "Schreibst du, während Forge arbeitet, denkt das Modell zu Ende, antwortet dir dann kurz und macht weiter.",
+        "„/komprimieren“ zeigt, dass es läuft und wie viel kürzer der Verlauf danach ist. Deine Vorgaben bleiben beim Zusammenfassen wörtlich erhalten.",
+        "Rückgängig geht auch in Ordnern ohne git, selbst wenn ein Befehl Dateien gelöscht hat. Sehr große Ordner sind ausgenommen, das steht dann unter „Änderungen“.",
+        "Umlaute in der Ausgabe von Windows-Befehlen kommen richtig an.",
+        "Tests, die schon vor dem Auftrag rot waren, zählen nicht mehr gegen ihn. Und das Modell kann eigene Skills schreiben, jede Fassung lässt sich zurückholen.",
+        "Der Doktor zeigt, ob die eingebaute Beschleunigung deines Modells an ist, und erkennt einen bekannten Server-Fehler, der Chats ständig neu einliest."
+      ]
+    },
+    {
       "id": "w89",
       "welle": "89",
       "datum": "2026-12-31",
+      "build": 120,
+      "hotfix": 4,
+      "app": 82,
+      "appHotfix": 3,
       "titel": "Arbeitskopien, Skills und MCP laufen rund",
       "punkte": [
         "Aufträge in einer Arbeitskopie können dort jetzt Dateien lesen und ändern. Vorher waren die Datei-Werkzeuge in der Kopie gesperrt.",

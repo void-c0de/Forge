@@ -93,7 +93,8 @@ describe('Anzeige PC und App', () => {
     expect(renderToStaticMarkup(<Etappen />)).toBe('')
     setStateForTests({ activeRunId: 'r-erfunden', tasks: { 'r-erfunden': [task(0, 'done'), task(1, 'running'), task(2, 'open')] } })
     html = renderToStaticMarkup(<Etappen />)
-    expect(html).toContain('<b>Etappe 2 von 3</b>')
+    expect(html).toContain('aria-label="Etappe 2 von 3: Lexer anpassen"') // Welle 91: Karte am Eingabefeld
+    expect(html).toContain('<span class="stg-zahl">2 von 3</span>')
     expect(html).toContain('Lexer anpassen')
     setStateForTests({ activeRunId: null, tasks: {} })
   })

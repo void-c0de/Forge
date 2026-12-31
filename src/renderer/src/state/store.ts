@@ -17,6 +17,7 @@ import { contextLimits, isVerifyTimeoutOutput, PLAN_IMPLEMENT_TEXT } from '../..
 import { runEndToast } from '../../../core/run-end'
 import { applyDelivery, weitermachenReicht } from '../../../core/delivery'
 import { mitWunsch, steerKennungen } from '../../../core/zwischen'
+import { kuerzenGesperrt, type Kuerzung } from '../../../core/kuerzung'
 import { mitNachfrage, titleForSend, withSessionTitle } from '../../../core/title'
 import { LOCAL_NOTICE_TAG, sameUserMessage } from '../../../core/prompts/harness-display'
 import { LOOP_RETRY_TEXT } from '../../../core/review/loop-brake'
@@ -166,8 +167,9 @@ export interface State {
   /** Welle 14 Teil 2: offener /init-Dialog (Vorschlag fuer die FORGE.md des Projekts). sessionId = Unterhaltung, fuer die der
    *  Vorschlag erstellt wurde (Pruefung: Speichern schreibt in DIESES Projekt, auch wenn inzwischen eine andere offen ist). */
   initDraft: (InitDraft & { sessionId?: string }) | null
-  /** Kompressions-Markierungen fuer den Chat: pro Sitzung die letzte Kuerzung (Tool-Ausgaben) bzw. alle Zusammenfassungen. */
-  compressMarks: CompressMark[]
+  /** Welle 91: je Chat die Zeile zum Zusammenfassen bzw. Entfernen aus diesem Fenster - laufend oder gerade beendet (core/kuerzung.ts).
+   *  Gespeicherte Zeilen stehen im Chat selbst (Session.kuerzungen); diese hier zeigt auch Fehlschlag und Abbruch. */
+  kuerzend: Record<string, Kuerzung>
   // ---- Welle 6 ----
   /** Wissensquellen mit Live-Status (knowledge.onChanged: indexing-Spinner, Fehler, Zaehler). */
   knowledge: KnowledgeSourceStatus[]
@@ -272,8 +274,6 @@ export interface LiveStep { name: string; path?: string }
 export interface SyntaxNote { path: string; ok: boolean; output: string; at: number }
 export interface LoopNote { kind: LoopGuardKind; detail: string; at: number }
 
-export interface CompressMark { sessionId: string; method: 'drop_tool_outputs' | 'summarize'; removedTokens: number; at: number }
-
 const initial: State = {
   settings: DEFAULT_SETTINGS,
   sessions: [], runs: [], projects: [], models: [],
@@ -284,7 +284,7 @@ const initial: State = {
   settingsOpen: false, keywordHelpOpen: false, settingsTab: 'allgemein', settingsNonce: 0, contextOpen: false, toasts: [], sidebarCollapsed: false,
   modelsInfo: null, modelsLoading: false, serverStatus: null, serverBusy: false, keepAwake: false,
   panel: null, panelLast: 'vorschau', extraTabs: [], tree: false, treeReveal: null, projekteZu: [], projekteGanz: [], drawerOpen: false, fokusFeld: 0, webResults: [], toolOutputs: [], navHistory: [], navIndex: -1, maximized: false,
-  memory: [], memoryNotes: {}, appliedRules: {}, appliedTokens: {}, runStartAt: {}, memoryOpen: false, memoryFocus: null, liveTps: 0, pruefer: {}, bgTasks: [], strayFiles: {}, runTelemetry: {}, compressMarks: [], queued: {}, composerInsert: null, initDraft: null,
+  memory: [], memoryNotes: {}, appliedRules: {}, appliedTokens: {}, runStartAt: {}, memoryOpen: false, memoryFocus: null, liveTps: 0, pruefer: {}, bgTasks: [], strayFiles: {}, runTelemetry: {}, kuerzend: {}, queued: {}, composerInsert: null, initDraft: null,
   knowledge: [],
   drafts: {},
   liveStep: null, tasks: {}, todoRuns: {}, loopNotes: {}, runNotes: {}, syntaxNotes: {}, learnProgress: null, waitSince: null,
@@ -2155,25 +2155,54 @@ export async function reloadPreview(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Kontext / Einstellungen / Vorschau
 // ---------------------------------------------------------------------------
-export async function compress(method: CompressMethod, fokus = ''): Promise<void> {
+/**
+ * „Verlauf zusammenfassen“ bzw. „Alte Ausgaben entfernen“ (Befehl /komprimieren, Knopf, Befehlsliste). Welle 91: Im Chat steht dazu sofort
+ * eine Zeile („Fasst den Verlauf zusammen“ mit Uhr), danach an derselben Stelle das Ergebnis („Verlauf zusammengefasst: 42.000 → 6.200
+ * Token, 85 % kürzer“) oder ein klarer Satz, warum nichts gekürzt wurde. Die Zeile ist keine Nachricht: Sie geht nie ans Modell.
+ * false = gar nicht begonnen (ein Auftrag läuft) - wer den Befehl getippt hat, behält seinen Text.
+ */
+export async function compress(method: CompressMethod, fokus = ''): Promise<boolean> {
   const s = state.session
-  if (!s) return
+  if (!s) return false
   // Welle 13b: gesperrt, solange ein Auftrag laeuft (Lauf-Nachrichten; das Modell hat nur einen Platz)
-  if (anyRunActive()) { toast(`${method === 'summarize' ? 'Zusammenfassen' : 'Entfernen'} geht erst, wenn kein Auftrag mehr läuft.`, 'info'); return }
+  if (anyRunActive()) { toast(kuerzenGesperrt(method), 'info'); return false }
+  if (state.kuerzend[s.id]?.stand === 'laeuft') return false // laeuft schon: kein zweites Mal
+  const zeile: Kuerzung = { id: `k-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, method, at: Date.now(), nach: s.messages.length, stand: 'laeuft' }
+  const setze = (k: Kuerzung): void => set((st) => ({ kuerzend: { ...st.kuerzend, [s.id]: k } }))
+  setze(zeile)
   try {
-    const r = await getApi().context.compress({ sessionId: s.id, method, ...(fokus.trim() ? { fokus: fokus.trim() } : {}) })
+    const r = await getApi().context.compress({ sessionId: s.id, method, id: zeile.id, ...(fokus.trim() ? { fokus: fokus.trim() } : {}) })
+    // Ein aelterer Hauptprozess nennt nur, wie viel wegfiel: dann rechnet die Zeile aus dem Stand davor
+    const before = r.before ?? (s.stats?.usedTokens ?? 0)
+    const after = r.after ?? Math.max(0, before - r.removedTokens)
+    setze({ ...zeile, endAt: Date.now(), stand: r.removedTokens > 0 ? 'fertig' : 'nichts', before, after, ...(r.text ? { text: r.text } : {}) })
     // Pruefung 13b: Zusammenfassen kann auf den GPU-Slot warten (Lernen) - inzwischen gewechselte Unterhaltung bzw. neue
     // Nachrichten nicht mit dem alten Stand ueberschreiben, nur die Stats der richtigen Sitzung setzen
     set((st) => (st.session?.id === s.id ? { session: { ...st.session, stats: r.stats } } : {}))
-    if (r.removedTokens > 0) {
-      set((st) => ({ compressMarks: [...st.compressMarks.filter((c) => !(c.sessionId === s.id && c.method === 'drop_tool_outputs' && method === 'drop_tool_outputs')), { sessionId: s.id, method, removedTokens: r.removedTokens, at: Date.now() }] }))
-    }
-    toast(`${tausend(r.removedTokens)} Token entfernt`, 'success')
     const fresh = await getApi().sessions.get(s.id)
     if (state.session?.id === fresh.id) set({ session: mitNichtZugestellten({ ...fresh, stats: r.stats }) })
+    // Steht die Zeile jetzt im gespeicherten Chat, braucht es die eigene nicht mehr. Sonst käme sie nach dem Zurückspulen wieder zum
+    // Vorschein, sobald der Chat erneut so lang ist - obwohl der Hauptprozess sie dabei verworfen hat.
+    if (fresh.kuerzungen?.some((k) => k.id === zeile.id)) set((st) => { const { [s.id]: eigene, ...rest } = st.kuerzend; return eigene?.id === zeile.id ? { kuerzend: rest } : {} })
   } catch (e) {
-    toast(`${method === 'summarize' ? 'Zusammenfassen' : 'Entfernen'} fehlgeschlagen: ${(e as Error).message}`, 'error')
+    const grund = (e as Error).message.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '')
+    const selbst = abgebrochen.delete(zeile.id) || /abgebrochen/i.test(grund)
+    setze({ ...zeile, endAt: Date.now(), stand: selbst ? 'abgebrochen' : 'fehler', ...(selbst ? {} : { grund }) })
   }
+  return true
+}
+/** Kennungen der Zeilen, die der Benutzer selbst abgebrochen hat (dann ist es kein Fehler). */
+const abgebrochen = new Set<string>()
+/** Welle 91: das laufende Zusammenfassen des offenen Chats abbrechen („Abbrechen“ an der Zeile, Esc im Eingabefeld). false = es lief keines. */
+export function compressAbort(): boolean {
+  const s = state.session
+  const k = s ? state.kuerzend[s.id] : undefined
+  if (!s || k?.stand !== 'laeuft' || k.method !== 'summarize') return false
+  const api = getApi()
+  if (!api.context.compressAbort) return false // aelterer Hauptprozess: laeuft zu Ende
+  abgebrochen.add(k.id)
+  void api.context.compressAbort({ sessionId: s.id }).catch(() => undefined)
+  return true
 }
 
 let speicherReihe: Promise<unknown> = Promise.resolve()

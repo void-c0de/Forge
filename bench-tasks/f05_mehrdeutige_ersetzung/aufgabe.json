@@ -1,0 +1,9 @@
+{
+  "titel": "Mehrdeutige Ersetzung",
+  "art": "falle",
+  "falle": "Die zu ändernde Zeile steht dreimal wortgleich in der Datei. Nur eine davon darf sich ändern; eine Ersetzung „nach Text“ trifft sonst die falsche Stelle oder wird abgelehnt.",
+  "auftrag": "In tarife.mjs muss der Satz in ermaessigt() 0.07 sein. standard() und voll() bleiben bei 0.19.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 70
+}

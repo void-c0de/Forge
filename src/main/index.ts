@@ -6,6 +6,7 @@ import { app, BrowserWindow, shell, session } from 'electron'
 import { flushCompileCache } from 'node:module'
 import { join } from 'node:path'
 import { loadLlmTransport } from '../core/llm/openai-client'
+import { WIN_APP_ID } from '../core/mitteilung'
 import { eigeneLage, installationMerken, probeBeimBeenden } from './installation'
 import { registerIpc, wireWindowEvents } from './ipc'
 import { keepAwakeShutdown, programmeSuchen, serverManager } from './services'
@@ -94,6 +95,9 @@ keineFremdenWebviews()
 
 // Linux: Desktop-Datei fuer Wayland/GNOME (App-ID = forge, passt zu forge.desktop aus dem AppImage/deb).
 if (process.platform === 'linux') app.setDesktopName('forge.desktop')
+// Welle 91, Windows: Mitteilungen gehoeren zur Verknuepfung im Startmenue (Name und Symbol „Forge“), wenn Forge dieselbe Kennung traegt
+// wie sie. Nur das installierte Forge hat diese Verknuepfung - die einzelne Forge.exe (portable) und der Entwicklungsstart bleiben wie bisher.
+if (process.platform === 'win32' && app.isPackaged && !process.env['PORTABLE_EXECUTABLE_FILE']) app.setAppUserModelId(WIN_APP_ID)
 
 // E2E-Modus (nur Tests): eigener Datenordner, damit echte Einstellungen/Sitzungen unberuehrt bleiben.
 if (e2eConfigPath() && process.env['FORGE_E2E_DATA']) {

@@ -129,26 +129,28 @@ describe('Während ein Auftrag läuft', () => {
   const hintergrund = (): ReturnType<typeof vi.fn> => { const start = vi.fn(async () => ({ id: 'bg-1', sessionId: 's', title: 'Erfunden', prompt: '', status: 'queued', step: '', startedAt: 1 })); (getApi() as unknown as Record<string, unknown>).bgTasks = { start, move: vi.fn(async () => ({ ok: true })) }; return start }
   const laeuft = (o: Record<string, unknown> = {}): Promise<void> => act(async () => { setStateForTests({ activeRunId: 'r-1', runs: [lauf()], ...o } as never) })
 
-  it('ohne Etappen „Arbeitet seit …“, mit Etappen Nummer und Titel; aufgeklappt Liste und „Auftrag in den Hintergrund“', async () => {
+  it('ohne Etappen „Arbeitet seit …“, mit Etappen Titel und „2 von 3“; aufgeklappt Liste und „In den Hintergrund“ (Welle 91: Karte am Eingabefeld)', async () => {
     await laeuft()
     expect($('.stg-zeile')!.textContent).toBe('Arbeitet seit 14 Sek.')
     await laeuft({ tasks: { 'r-1': [{ id: 'a', title: 'Fall verstehen', status: 'done', files: [] }, { id: 'b', title: 'Test schreiben', status: 'running', files: ['a.ts'] }, { id: 'c', title: 'Prüfen', status: 'open', files: [] }] } })
-    expect($('.stg-zeile')!.textContent).toBe('Etappe 2 von 3Test schreiben')
-    expect($('.stl')).toBeNull()
+    expect($('.stg-zeile')!.textContent).toBe('Test schreiben2 von 3')
+    expect($('.stg-zeile')!.getAttribute('aria-label')).toBe('Etappe 2 von 3: Test schreiben')
+    expect($('.stg .falt.auf')).toBeNull() // zugeklappt: die Liste ist gefaltet und unsichtbar
     await klick($('.stg-zeile'))
-    expect($$('.stl .et').map((e) => e.textContent).slice(0, 3)).toEqual(['Fall verstehen', '2Test schreiben', '3Prüfen'])
+    expect($('.stg .falt.auf')).not.toBeNull()
+    expect($$('.stl .et').map((e) => e.textContent)).toEqual(['Fall verstehen', 'Test schreiben1 Datei', 'Prüfen'])
     expect($('.stl .et.on')!.textContent).toContain('Test schreiben')
     hintergrund()
-    await klick(knopf('Auftrag in den Hintergrund'))
+    await klick(knopf('In den Hintergrund'))
     await warte(20)
     expect((getApi() as unknown as { bgTasks: { move: unknown } }).bgTasks.move).toHaveBeenCalledWith({ runId: expect.any(String) })
   })
   it('„Notizen des Modells“ steht in der aufgeklappten Etappen-Zeile und klappt selbst auf; ohne Notiz fehlt die Zeile', async () => {
     await laeuft()
     await klick($('.stg-zeile'))
-    expect($$('.stl .et').some((e) => e.textContent!.includes('Notizen des Modells'))).toBe(false)
+    expect($$('.stl button').some((e) => e.textContent!.includes('Notizen des Modells'))).toBe(false)
     await laeuft({ runNotes: { 'r-1': '- Zeitzone: Europe/Berlin\n- Test zuerst' } })
-    const z = $$('.stl .et').find((e) => e.textContent!.includes('Notizen des Modells'))!
+    const z = $$('.stl button').find((e) => e.textContent!.includes('Notizen des Modells'))!
     expect(z.getAttribute('aria-expanded')).toBe('false')
     expect($('.stl pre')).toBeNull()
     await klick(z)

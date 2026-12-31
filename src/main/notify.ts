@@ -1,6 +1,6 @@
 // Welle 7 (Agent SYS-D): Benachrichtigungen (Electron Notification + flashFrame, nur wenn Fenster nicht fokussiert),
 // Fenstergroesse/-position merken (<dataDir>/window.json), IPC NOTIFY_TEST. Wird von runs.ts bei done/permission_request aufgerufen.
-import { BrowserWindow, ipcMain, Notification, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, Notification, screen } from 'electron'
 import type { Rectangle } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { IPC } from '../core/ipc-channels'
 import { dataDir, loadSettings, writeJsonAtomic } from './settings'
 import { forgeFenster } from './forge-fenster'
 import type { AppCommand } from '../core/types'
+import { zwischenKennung, zwischenTakt, zwischenText } from '../core/mitteilung'
 
 // ---------------------------------------------------------------------------
 // Benachrichtigung
@@ -39,9 +40,14 @@ function flashUntilFocus(win: BrowserWindow): void {
 /** Zeigt die Benachrichtigung; liefert true, wenn sie angezeigt wurde. silent = ohne System-Ton (Welle 18: eigener leiser Ton).
  *  sessionId (Welle 79): der Klick oeffnet auch gleich diesen Chat. */
 function show(title: string, body: string, win: BrowserWindow | null, silent = false, sessionId?: string): boolean {
+  return !!erzeuge(title, body, win, silent, sessionId)
+}
+
+/** Wie show, liefert aber die Mitteilung selbst (zum spaeteren Schliessen) oder null. kennung (Welle 91): gleiche Kennung = ersetzt die vorige. */
+function erzeuge(title: string, body: string, win: BrowserWindow | null, silent: boolean, sessionId?: string, kennung?: string): Notification | null {
   try {
-    if (!Notification.isSupported()) return false
-    const n = new Notification({ title, body, silent })
+    if (!Notification.isSupported()) return null
+    const n = new Notification({ title, body, silent, ...(kennung && process.platform !== 'linux' ? { id: kennung, groupId: ZW_GRUPPE } : {}) })
     live.add(n)
     n.on('click', () => {
       const w = win && !win.isDestroyed() ? win : firstWindow() // das Fenster von damals kann laengst zu sein
@@ -51,14 +57,102 @@ function show(title: string, body: string, win: BrowserWindow | null, silent = f
     n.on('close', () => live.delete(n))
     n.on('failed', () => live.delete(n))
     n.show()
-    return true
+    return n
   } catch {
-    return false
+    return null
   }
 }
 
-export function notifyRunEvent(kind: 'done' | 'permission' | 'error', title: string, body: string, sessionId?: string): void {
+// ---------------------------------------------------------------------------
+// Welle 91: Zwischenstand - der Satz, den das Modell zwischen seinen Schritten schreibt
+// ---------------------------------------------------------------------------
+
+const ZW_GRUPPE = 'forge-zwischenstand'
+/** Je Chat: die sichtbare Mitteilung, wann sie kam, und der neueste Satz, der noch auf seinen Takt wartet. */
+interface Zwischen { n: Notification | null; zuletzt: number; wartet: { title: string; body: string } | null; timer: ReturnType<typeof setTimeout> | null }
+const zwischen = new Map<string, Zwischen>()
+let fokusHoert = false
+
+/** Der Zwischenstand dieses Chats verschwindet (fertig, wartet auf dich, Fehler) und ein wartender Satz wird verworfen. */
+function zwischenWeg(sessionId: string): void {
+  const z = zwischen.get(sessionId)
+  if (!z) return
+  zwischen.delete(sessionId)
+  if (z.timer) clearTimeout(z.timer)
+  schliesse(z.n, sessionId)
+}
+
+function schliesse(n: Notification | null, sessionId: string): void {
+  try { if (n) { live.delete(n); n.close() } } catch { /* schon zu */ }
+  // Windows/macOS: auch aus der Mitteilungszentrale nehmen (dort bleibt sie sonst liegen)
+  try { if (n && process.platform !== 'linux' && typeof Notification.remove === 'function') Notification.remove(zwischenKennung(sessionId)) } catch { /* nur Komfort */ }
+}
+
+/** Holt der Benutzer Forge nach vorn, sieht er den Stand im Chat: alle Zwischenstaende verschwinden. Einmal anmelden, kein Zeitgeber. */
+function fokusBeachten(): void {
+  if (fokusHoert) return
+  fokusHoert = true
   try {
+    app.on('browser-window-focus', (_e, win) => {
+      try { if (forgeFenster().includes(win)) for (const id of [...zwischen.keys()]) zwischenWeg(id) } catch { /* nur Komfort */ }
+    })
+    // Forge wird beendet: ein Zwischenstand, den niemand mehr abloest, bliebe in der Mitteilungszentrale liegen
+    app.on('before-quit', () => {
+      try { for (const id of [...zwischen.keys()]) zwischenWeg(id) } catch { /* nur Komfort */ }
+    })
+  } catch { /* Test ohne App */ }
+}
+
+const zwischenAn = (): boolean => { const ui = loadSettings().ui; return !!ui.notifications && ui.notifyProgress !== false }
+const zwischenErlaubt = (): boolean => {
+  if (!zwischenAn()) return false
+  const wins = forgeFenster()
+  return wins.length > 0 && !wins.some((w) => w.isFocused()) // Du schaust ja schon hin
+}
+
+function zwischenZeigen(sessionId: string, z: Zwischen, m: { title: string; body: string }): void {
+  schliesse(z.n, sessionId) // die vorige weicht: je Chat steht nur eine da
+  z.wartet = null
+  z.zuletzt = Date.now()
+  // ohne Ton und ohne Blinken der Taskleiste: ein Zwischenstand soll nur da sein, nicht rufen
+  z.n = erzeuge(m.title, m.body, forgeFenster()[0] ?? null, true, sessionId, zwischenKennung(sessionId))
+  fokusBeachten()
+}
+
+function zwischenstand(title: string, roh: string, sessionId: string): void {
+  if (!zwischenAn()) { zwischenWeg(sessionId); return } // mitten im Lauf ausgeschaltet: was noch dasteht oder wartet, geht mit
+  if (!zwischenErlaubt()) return
+  const body = zwischenText(roh)
+  if (!body) return
+  let z = zwischen.get(sessionId)
+  if (!z) zwischen.set(sessionId, (z = { n: null, zuletzt: 0, wartet: null, timer: null }))
+  const takt = zwischenTakt(z.zuletzt, Date.now())
+  if (takt.jetzt) { zwischenZeigen(sessionId, z, { title, body }); return }
+  // Zu dicht: der neueste Satz zaehlt. EIN einmaliger Zeitgeber bis zum Ende des Abstands, kein dauernder
+  z.wartet = { title, body }
+  if (z.timer) return
+  const ich = z
+  z.timer = setTimeout(() => {
+    ich.timer = null
+    try {
+      const m = ich.wartet
+      if (!m || zwischen.get(sessionId) !== ich) return // inzwischen fertig oder Forge ist vorn
+      if (zwischenErlaubt()) zwischenZeigen(sessionId, ich, m)
+      else ich.wartet = null
+    } catch { /* nur Komfort */ }
+  }, takt.warteMs)
+  z.timer.unref?.() // haelt Forge beim Beenden nicht auf
+}
+
+/**
+ * kind 'zwischen' (Welle 91): body ist der rohe Text der Modell-Antwort, er wird hier aufbereitet. 'ruhe': nur den Zwischenstand
+ * dieses Chats wegnehmen (Lauf mit Fehler zu Ende). Jede andere Meldung zu einem Chat nimmt seinen Zwischenstand mit weg.
+ */
+export function notifyRunEvent(kind: 'done' | 'permission' | 'error' | 'zwischen' | 'ruhe', title: string, body: string, sessionId?: string): void {
+  try {
+    if (kind === 'zwischen') { if (sessionId) zwischenstand(title, body, sessionId); return }
+    if (sessionId) zwischenWeg(sessionId)
+    if (kind === 'ruhe') return
     const ui = loadSettings().ui
     if (!ui.notifications) return
     const wins = forgeFenster()

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { isUtf8 } from 'node:buffer'
 import { posix, win32 } from 'node:path'
 import { isWindows, windowsCmdExe, windowsSystemTool } from '../platform'
 import type { BackgroundInfo, ToolDefinition, ToolContext } from '../types'
@@ -8,6 +9,7 @@ import { orte, resolveForWrite } from './paths'
 import { MAX_OUTPUT_CHARS, RUN_COMMAND_MAX_CHARS, trimOutput, exceedsLimit, cleanOutput, spillOutputLog, logNote, UI_FULL_MAX_CHARS } from './output'
 import type { KuerzArt } from '../werkzeug-zahlen'
 import { stepScope, type ShellUebergabe } from '../step-background'
+import { dekodiere, offenesEnde, pythonUmgebung, systemSeiten } from './ausgabe-kodierung'
 
 export interface CommandResult {
   code: number | null
@@ -59,8 +61,15 @@ function ausgabeSammler(): { dazu: (b: Buffer) => void; text: () => string } {
       let e = Buffer.concat(ende.slice(ab))
       let fehlt = weg
       if (e.length > AUSGABE_ENDE_BYTES) { fehlt += e.length - AUSGABE_ENDE_BYTES; e = e.subarray(e.length - AUSGABE_ENDE_BYTES) }
-      const k = Buffer.concat(kopf).toString('utf8')
-      return fehlt ? `${k}\n[… ${fehlt.toLocaleString('de-DE')} Bytes Ausgabe ausgelassen …]\n${e.toString('utf8')}` : k + e.toString('utf8')
+      // Welle 91: unter Windows je Zeile die passende Kodierung (ausgabe-kodierung.ts); gefragt wird der Rechner erst, wenn es kein UTF-8 ist
+      const seiten = isUtf8(e) && kopf.every((b) => isUtf8(b)) ? null : systemSeiten()
+      if (!fehlt) return dekodiere(Buffer.concat([...kopf, e]), seiten)
+      // an den Schnittstellen kein halbes Zeichen stehen lassen (sonst gälte die ganze Zeile als alte Kodierung)
+      let k = Buffer.concat(kopf)
+      k = k.subarray(0, k.length - offenesEnde(k))
+      let i = 0
+      while (i < 3 && i < e.length && (e[i]! & 0xc0) === 0x80) i++
+      return `${dekodiere(k, seiten)}\n[… ${fehlt.toLocaleString('de-DE')} Bytes Ausgabe ausgelassen …]\n${dekodiere(e.subarray(i), seiten)}`
     }
   }
 }
@@ -176,7 +185,9 @@ export function runShell(command: string, cwd: string, timeoutSec: number, signa
     const sh = isWin ? null : posixShell()
     const baseEnv = env ? { ...process.env, ...env } : process.env
     const proj = projectToolEnv(cwd, baseEnv, isWin, rootCwd)
-    const mergedEnv = proj ? proj.env : (env ? baseEnv : undefined)
+    // Welle 91: unter Windows die UTF-8-Vorgabe für Python mitgeben, wenn der Benutzer nichts Eigenes gesetzt hat
+    const winEnv = isWin ? pythonUmgebung(proj ? proj.env : baseEnv) : null
+    const mergedEnv = winEnv && winEnv !== process.env ? winEnv : proj ? proj.env : (env ? baseEnv : undefined)
     // Unter Linux/macOS startet bash -lc /etc/profile (kann /usr/bin vor PATH schieben) -> Projekt-Bins nach dem Profil vorn halten
     const posixCmd = !isWin && proj?.bins.length ? `export PATH="$FORGE_TOOLCHAIN_PATH:$PATH"; ${command}` : command
     const posixEnv = !isWin

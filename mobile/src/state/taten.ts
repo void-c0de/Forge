@@ -2,6 +2,7 @@
 // Gedaechtnis; Ordner und Dateien; einzelne Einstellungen des PCs. Kennt ein aelterer PC etwas nicht, sagt die App das in einem Satz.
 import type { ChatFolders, FolderAction, TreeList } from '../../../src/core/ordner-types'
 import type { RunFileDiff } from '../../../src/core/types'
+import type { Kuerzung } from '../../../src/core/kuerzung'
 import { vergissChats } from '../lib/offen'
 import { CH, type BgTaskInfo, type MemoryPoint, type Session, type SessionSummary } from '../lib/types'
 import { ausgabeNeu } from './laufend'
@@ -64,12 +65,28 @@ export async function abzweigen(id: string, index: number): Promise<void> {
   await openSession(r.session.id)
   melde('Neuer Chat ab hier')
 }
+/**
+ * „Kontext verkleinern“ und /komprimieren. Welle 91: Im Chat steht sofort die Zeile „Fasst den Verlauf zusammen“, danach an derselben Stelle
+ * das Ergebnis („Verlauf zusammengefasst: 42.000 → 6.200 Token, 85 % kürzer“) oder ein klarer Satz, warum nichts gekürzt wurde - dieselben
+ * Worte wie am PC (src/core/kuerzung.ts). Die Zeile ist keine Nachricht und geht nie ans Modell.
+ */
 export async function verkleinern(id: string, fokus = ''): Promise<void> {
-  melde('Fasst den Verlauf zusammen …')
-  const ok = await versuch(async () => { await call(CH.CONTEXT_COMPRESS, { sessionId: id, method: 'summarize', ...(fokus.trim() ? { fokus: fokus.trim() } : {}) }); return true }, 'Ging nicht')
-  if (!ok) return
-  await openSession(id)
-  melde('Zusammengefasst')
+  if (getState().kuerzend[id]?.stand === 'laeuft') return
+  const offen = getState().session
+  const zeile: Kuerzung = { id: `k-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, method: 'summarize', at: Date.now(), nach: offen?.id === id ? offen.messages.length : Number.MAX_SAFE_INTEGER, stand: 'laeuft' }
+  const setze = (k: Kuerzung): void => set((s) => ({ kuerzend: { ...s.kuerzend, [id]: k } }))
+  setze(zeile)
+  try {
+    const r = await call<{ removedTokens?: number; before?: number; after?: number; text?: string } | null>(CH.CONTEXT_COMPRESS, { sessionId: id, method: 'summarize', id: zeile.id, ...(fokus.trim() ? { fokus: fokus.trim() } : {}) })
+    // ein aelterer PC nennt keine Zahlen: dann steht nur „Verlauf zusammengefasst“ da
+    const fertig: Kuerzung = { ...zeile, endAt: Date.now(), stand: r && r.removedTokens === 0 ? 'nichts' : 'fertig', ...(r?.before !== undefined && r.after !== undefined ? { before: r.before, after: r.after } : {}), ...(r?.text ? { text: r.text } : {}) }
+    setze(fertig)
+    await openSession(id)
+    // steht die Zeile jetzt im gespeicherten Chat, braucht es die eigene nicht mehr (sonst käme sie nach dem Zurückspulen wieder zum Vorschein)
+    if (getState().session?.id === id && getState().session?.kuerzungen?.some((k) => k.id === zeile.id)) set((s) => { const { [id]: eigene, ...rest } = s.kuerzend; return eigene?.id === zeile.id ? { kuerzend: rest } : {} })
+  } catch (e) {
+    setze({ ...zeile, endAt: Date.now(), stand: 'fehler', grund: klartext(e) })
+  }
 }
 export async function schrittAbbrechen(runId: string, callId: string): Promise<void> {
   const ok = await versuch(() => call<boolean>(CH.STEP_ABORT, { runId, callId }), 'Abbrechen ging nicht')

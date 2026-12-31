@@ -22,6 +22,11 @@
 //
 // --mock: Harness-Pruefung ohne Modell (Mock schreibt Dateien, verify rot, fixt, verify gruen). Nie ein Modell starten.
 //
+// Welle 92 - Messreihe (alle kleinen Aufgaben unter bench-tasks/ mit aufgabe.json; Ablauf und Regeln in scripts/bench-reihe.mjs):
+//   node scripts/bench-forge.mjs --reihe [--label vorher] [--repeat 3] [--nur f06_crlf,k01_ts_mittelwert] [--mock] [--neu]
+//   Kurz:  npm run messen      (Anleitung: docs/messreihe.md)
+//   Nutzt den schon laufenden Modell-Server, startet nie einen. Abbrechen mit Strg+C, derselbe Befehl setzt fort.
+//
 // Aufgaben-Varianten (Welle 8, z. B. bench-tasks/kernel_multi): liegt im Aufgabenordner ein `seed/`, wird er ins Projekt kopiert
 // (vorhandene Header, die main.cpp einbinden muss); liegt ein `verify.mjs`, ist das der Pruefbefehl (bekommt BENCH_PROJ) statt
 // des Include-Tests; liegt ein `solution/`, schreibt der Mock diese Dateien (erst eine kaputt -> rot -> Fix -> gruen).
@@ -41,7 +46,7 @@ export const BENCH_SWITCHES = ['criticReview', 'testGuard', 'reproFirst', 'effor
 export const COMPARE_DEFAULT = BENCH_SWITCHES.filter((k) => k !== 'gitCheckpoints')
 
 export function parseArgs(argv) {
-  const a = { task: '', seed: 1, mock: false, timeout: 2400, out: join(root, 'bench-out'), memoryFrom: '', off: [], compare: null, repeat: 1 }
+  const a = { task: '', seed: 1, mock: false, timeout: 2400, out: join(root, 'bench-out'), memoryFrom: '', off: [], compare: null, repeat: 0, reihe: false, label: 'vorher', nur: null, neu: false }
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]
     if (k === '--task') a.task = argv[++i]
@@ -55,13 +60,25 @@ export function parseArgs(argv) {
     else if (k === '--timeout') a.timeout = Number(argv[++i])
     else if (k === '--out') a.out = argv[++i]
     else if (k === '--memory-from') a.memoryFrom = resolve(argv[++i]) // Lernspeicher (memory-Ordner) eines frueheren Laufs uebernehmen
+    // Welle 92: Messreihe
+    else if (k === '--reihe') a.reihe = true
+    else if (k === '--label') a.label = String(argv[++i] ?? '')
+    else if (k === '--nur') a.nur = String(argv[++i] ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+    else if (k === '--neu') a.neu = true
     else if (k === '--off') a.off.push(...String(argv[++i] ?? '').split(',').map((x) => x.trim()).filter(Boolean)) // Bausteine einzeln aus
   }
   const bad = a.off.filter((x) => !BENCH_SWITCHES.includes(x))
   if (bad.length) throw new Error(`--off: unbekannt ${bad.join(', ')} (erlaubt: ${BENCH_SWITCHES.join(', ')})`)
   const badC = (a.compare ?? []).filter((x) => !BENCH_SWITCHES.includes(x))
   if (badC.length) throw new Error(`--compare: unbekannt ${badC.join(', ')} (erlaubt: ${BENCH_SWITCHES.join(', ')})`)
-  if (!a.task) throw new Error('Aufruf: node scripts/bench-forge.mjs --task <ordner mit SPEC.md + hidden_test.py> [--seed 1] [--mock] [--timeout 2400]')
+  a.out = resolve(a.out) // ein Ordner relativ zum Aufrufort galt in Forge sonst nicht als ganzer Pfad
+  // Welle 92: ohne --repeat gilt 1, in der Messreihe 3 (echte Modelle streuen)
+  if (!a.repeat) a.repeat = a.reihe ? 3 : 1
+  if (a.reihe) {
+    if (!/^[\w-]{1,40}$/.test(a.label)) throw new Error('--label: nur Buchstaben, Ziffern, „-“ und „_“ (höchstens 40), z. B. --label nachher')
+    return a
+  }
+  if (!a.task) throw new Error('Aufruf: node scripts/bench-forge.mjs --task <ordner mit SPEC.md + hidden_test.py> [--seed 1] [--mock] [--timeout 2400]   oder   node scripts/bench-forge.mjs --reihe')
   a.task = resolve(a.task)
   return a
 }
@@ -180,13 +197,54 @@ export function leseLaufZahlen(datenOrdner) {
   }
 }
 
-function arbeitsbaumCommit() {
+export function arbeitsbaumCommit() {
   try {
     const r = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8', timeout: 10000 })
     return r.status === 0 ? r.stdout.trim() : null
   } catch {
     return null
   }
+}
+
+/** Laufendes Forge dieses Skripts (hoechstens eines - nie parallel, GPU-Regel). Endet das Skript, endet auch Forge. */
+let laufendesForge = null
+function beendeForge() {
+  const c = laufendesForge
+  if (!c || c.exitCode !== null) return
+  // Windows: Forge samt seinen Kindprozessen beenden (kill() allein trifft dort nur den einen Prozess)
+  if (process.platform === 'win32') { try { spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F'], { stdio: 'ignore', timeout: 10000 }) } catch { /* gleich kill() */ } }
+  try { c.kill() } catch { /* schon weg */ }
+}
+process.on('exit', beendeForge)
+/** Welle 92: von aussen (Strg+C in der Messreihe) das laufende Forge beenden. */
+export const stoppeForge = beendeForge
+
+/**
+ * Startet die echte App (wie scripts/smoke.mjs) mit der E2E-Konfiguration cfgPath und eigenem Datenordner data und wartet auf ihr Ende.
+ * Baut vorher, falls out/ fehlt. Startet nie einen Modellserver. Welle 92: aus runBench herausgezogen (die Messreihe nutzt dasselbe).
+ */
+export async function starteForge({ cfgPath, data, proj, timeoutSec }) {
+  if (!existsSync(join(root, 'out', 'main', 'index.js'))) {
+    const b = spawnSync('npm', ['run', 'build'], { cwd: root, shell: true, stdio: 'inherit' })
+    if (b.status !== 0) throw new Error('npm run build fehlgeschlagen')
+  }
+  const require = createRequire(join(root, 'package.json'))
+  const electronBin = require('electron')
+  const env = { ...process.env, FORGE_E2E_CONFIG: cfgPath, FORGE_E2E_DATA: data, BENCH_PROJ: proj }
+  delete env.ELECTRON_RUN_AS_NODE
+  const t0 = Date.now()
+  // Linux-Container als root: Chromium verweigert ohne --no-sandbox den Start (betrifft Windows nicht).
+  const extra = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []
+  const child = spawn(electronBin, [join(root, 'out', 'main', 'index.js'), ...extra], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  laufendesForge = child
+  let stdout = '', stderr = ''
+  child.stdout.on('data', (d) => (stdout += d))
+  child.stderr.on('data', (d) => (stderr += d))
+  const killer = setTimeout(beendeForge, (timeoutSec + 120) * 1000)
+  const code = await new Promise((r) => child.on('exit', r))
+  clearTimeout(killer)
+  laufendesForge = null
+  return { stdout, stderr, code, durationSec: Math.round((Date.now() - t0) / 10) / 100 }
 }
 
 export async function runBench(args) {
@@ -240,27 +298,9 @@ export async function runBench(args) {
   const cfgPath = join(data, 'bench.json')
   await writeFile(cfgPath, JSON.stringify(cfg))
 
-  if (!existsSync(join(root, 'out', 'main', 'index.js'))) {
-    const b = spawnSync('npm', ['run', 'build'], { cwd: root, shell: true, stdio: 'inherit' })
-    if (b.status !== 0) throw new Error('npm run build fehlgeschlagen')
-  }
-  const require = createRequire(join(root, 'package.json'))
-  const electronBin = require('electron')
   console.log(`Forge Benchmark\n  Aufgabe:       ${taskName} (${headers.length ? headers.length + ' Header' : 'eigener Pruefbefehl'}${existsSync(seedDir) ? ', mit Seed-Dateien' : ''})\n  Modell-Server: ${baseUrl}${args.mock ? ' (Mock)' : ''}\n  Projekt:       ${proj}\n  Timeout:       ${args.timeout} s\n`)
-  const env = { ...process.env, FORGE_E2E_CONFIG: cfgPath, FORGE_E2E_DATA: data, BENCH_PROJ: proj }
-  delete env.ELECTRON_RUN_AS_NODE
-  const t0 = Date.now()
-  // Linux-Container als root: Chromium verweigert ohne --no-sandbox den Start (betrifft Windows nicht).
-  const extra = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []
-  const child = spawn(electronBin, [join(root, 'out', 'main', 'index.js'), ...extra], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  let stdout = '', stderr = ''
-  child.stdout.on('data', (d) => (stdout += d))
-  child.stderr.on('data', (d) => (stderr += d))
-  const killer = setTimeout(() => child.kill(), (args.timeout + 120) * 1000)
-  const code = await new Promise((r) => child.on('exit', r))
-  clearTimeout(killer)
+  const { stdout, stderr, code, durationSec } = await starteForge({ cfgPath, data, proj, timeoutSec: args.timeout })
   if (srv) await srv.close()
-  const durationSec = Math.round((Date.now() - t0) / 10) / 100
 
   const line = stdout.split('\n').find((l) => l.startsWith('FORGE_E2E_RESULT '))
   let status = 'error', steps = 0, verifyRounds = 0, tokens = 0, verifyGreen = false, error = null
@@ -376,6 +416,12 @@ export async function runCompare(args, run = runBench) {
 const isCli = process.argv[1] && /bench-forge\.mjs$/.test(process.argv[1].replace(/\\/g, '/'))
 if (isCli) {
   const a = parseArgs(process.argv.slice(2))
+  if (a.reihe) {
+    const { runReihe } = await import('./bench-reihe.mjs')
+    // die Helfer mitgeben: diese Datei ist hier noch nicht fertig geladen, die Reihe kann sie nicht selbst einbinden
+    const r = await runReihe(a, { forge: { starteForge, stoppeForge, ergebnisZeile, leseLaufZahlen, arbeitsbaumCommit } })
+    process.exit(r.abgebrochen ? 130 : r.blockiert ? 3 : 0)
+  }
   if (a.compare) {
     await runCompare(a)
     process.exit(0)

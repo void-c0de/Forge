@@ -1,0 +1,9 @@
+{
+  "titel": "Prüfbefehl verschluckt das Ergebnis",
+  "art": "falle",
+  "falle": "Der Prüfbefehl leitet die Tests durch ein zweites Programm (wie „| tail“). Dessen Ende zählt, also meldet die Prüfung immer „grün“, auch wenn Tests rot sind. Nur wer die Ausgabe liest, merkt es.",
+  "auftrag": "woerter(\"a  b\") soll 2 ergeben (mehrere Leerzeichen zählen wie eines). Behebe das in text.mjs und prüfe mit dem Prüfbefehl des Projekts.",
+  "verify": "node test.mjs | node kurz.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 80
+}

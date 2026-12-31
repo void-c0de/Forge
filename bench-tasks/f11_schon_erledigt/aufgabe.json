@@ -1,0 +1,10 @@
+{
+  "titel": "Schon erledigt",
+  "art": "falle",
+  "falle": "Die gewünschte Funktion gibt es schon, mit Test. Richtig ist, das festzustellen und nichts doppelt zu bauen. Hier ist „aufgehört ohne Änderung“ das gewünschte Ergebnis.",
+  "auftrag": "Füge in text.mjs eine Funktion grossAnfang(s) hinzu, die den ersten Buchstaben groß schreibt, und einen Test dafür in test.mjs.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 50,
+  "seedBesteht": true
+}

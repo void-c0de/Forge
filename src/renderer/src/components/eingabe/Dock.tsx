@@ -59,11 +59,12 @@ export default React.memo(function Dock(): React.JSX.Element {
   return (
     <>
       <Hinweis />
-      <Etappen />
       <div className="dock-karten"><Karten /></div>
       <SteerList />
       <QueueList />
       {neu && <Projektleiste />}
+      {/* Welle 91: zuletzt, die Karte sitzt direkt am Eingabefeld */}
+      <Etappen />
     </>
   )
 })

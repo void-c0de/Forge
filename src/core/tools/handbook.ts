@@ -5,6 +5,7 @@ import forgeJsonMd from '../../../docs/llm/forge-json.md?raw'
 import verifyMd from '../../../docs/llm/verify.md?raw'
 import arbeitsweiseMd from '../../../docs/llm/arbeitsweise.md?raw'
 import werkzeugeMd from '../../../docs/llm/werkzeuge.md?raw'
+import skillsMd from '../../../docs/llm/skills.md?raw' // Welle 92
 import type { KnowledgeHit } from '../types'
 
 export const HANDBOOK_NAME = 'Forge-Handbuch'
@@ -12,7 +13,8 @@ export const HANDBOOK_FILES: Readonly<Record<string, string>> = {
   'forge-json.md': forgeJsonMd,
   'verify.md': verifyMd,
   'arbeitsweise.md': arbeitsweiseMd,
-  'werkzeuge.md': werkzeugeMd
+  'werkzeuge.md': werkzeugeMd,
+  'skills.md': skillsMd
 }
 
 /** source-Angaben, die das Handbuch meinen (ohne Gross-/Kleinschreibung). */

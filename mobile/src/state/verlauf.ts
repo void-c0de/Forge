@@ -3,6 +3,7 @@ import { geradeSatz, stuecke, type Gerade, type Stueck } from '../lib/stuecke'
 import type { WaitState } from '../../../src/renderer/src/lib/waitphases'
 import { haeltAuf } from '../../../src/renderer/src/lib/warteschlange'
 import { fehlerKurz } from '../../../src/core/llm/fehlertext'
+import { kuerzungenVon } from '../../../src/core/kuerzung'
 import { loopNoteText, loopNoteTone, type State } from './reducer'
 import { basename, fmtK } from '../lib/format'
 import { einstellung } from './taten'
@@ -11,9 +12,9 @@ let vor: { teile: unknown[]; raus: Stueck[] } | null = null
 export function verlaufVon(s: State): Stueck[] {
   const m = s.session?.messages
   if (!m) return LEER
-  const teile = [m, s.session?.runRecords, s.activeRunId, s.toolMeta, s.activeRunId ? s.erinnert[s.activeRunId] : null, s.activeRunId ? s.loopNotes[s.activeRunId] : null, s.activeRunId ? s.syntaxNotes[s.activeRunId] : null, zeigtHinweise(s)]
+  const teile = [m, s.session?.runRecords, s.activeRunId, s.toolMeta, s.activeRunId ? s.erinnert[s.activeRunId] : null, s.activeRunId ? s.loopNotes[s.activeRunId] : null, s.activeRunId ? s.syntaxNotes[s.activeRunId] : null, zeigtHinweise(s), s.session?.kuerzungen, s.session ? s.kuerzend[s.session.id] : undefined]
   if (vor && teile.every((t, i) => t === vor!.teile[i])) return vor.raus
-  const neu = stuecke({ messages: m, records: s.session?.runRecords, laufId: s.activeRunId, meta: s.toolMeta, erinnert: s.activeRunId ? s.erinnert[s.activeRunId] ?? null : null, hinweise: s.activeRunId ? hinweiseVon(s, s.activeRunId) : [] })
+  const neu = stuecke({ messages: m, records: s.session?.runRecords, laufId: s.activeRunId, meta: s.toolMeta, erinnert: s.activeRunId ? s.erinnert[s.activeRunId] ?? null : null, hinweise: s.activeRunId ? hinweiseVon(s, s.activeRunId) : [], kuerzungen: kuerzungenVon(s.session?.kuerzungen, s.session ? s.kuerzend[s.session.id] : undefined, m.length) })
   // Unveraenderte Stuecke behalten ihre Identitaet: React zeichnet nur neu, was sich wirklich geaendert hat
   const alt = new Map((vor?.raus ?? []).map((x) => [x.key, x]))
   const raus = neu.map((x) => { const a = alt.get(x.key); return a && gleich(a, x) ? a : x })

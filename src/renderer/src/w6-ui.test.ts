@@ -16,7 +16,7 @@ const visibleText = (html: string): string => html.replace(/<[^>]+>/g, ' ').repl
 
 function renderChat(messages: ChatMessage[]): string {
   setStateForTests({
-    settings: DEFAULT_SETTINGS, activeRunId: null, liveText: false, liveDenkt: false, permissions: [], runs: [], toolMeta: {}, compressMarks: [],
+    settings: DEFAULT_SETTINGS, activeRunId: null, liveText: false, liveDenkt: false, permissions: [], runs: [], toolMeta: {}, kuerzend: {},
     memoryNotes: {}, appliedRules: {}, runStartAt: {}, knowledge: [],
     session: { id: 's1', title: 't', cwd: 'C:\\proj', mode: 'auto', model: 'm', messages, createdAt: 1, updatedAt: 1, stats: null }
   })

@@ -150,7 +150,10 @@ export interface ForgeApi {
     onResolved(cb: (p: { runId: string; askId: string }) => void): () => void
   }
   context: {
-    compress(o: { sessionId: string; method: CompressMethod; /** Welle 87: Text hinter „/komprimieren“ */ fokus?: string }): Promise<{ removedTokens: number; stats: ContextStats }>
+    /** Welle 91: id = Kennung der Zeile im Chat; before/after = Token vorher/nachher, text = die Zusammenfassung, wie das Modell sie bekommt (fehlen bei einem aelteren Hauptprozess). */
+    compress(o: { sessionId: string; method: CompressMethod; /** Welle 87: Text hinter „/komprimieren“ */ fokus?: string; id?: string }): Promise<{ removedTokens: number; stats: ContextStats; before?: number; after?: number; text?: string }>
+    /** Welle 91: laufendes Zusammenfassen dieses Chats abbrechen (fehlt bei einem aelteren Hauptprozess). */
+    compressAbort?(o: { sessionId: string }): Promise<boolean>
   }
   files: {
     read(o: { sessionId: string; path: string }): Promise<{ path: string; content: string; language: string }>
@@ -223,6 +226,8 @@ export interface ForgeApi {
     list(o?: { cwd?: string }): Promise<SkillInfo[]>
     openFolder(o: { scope: 'global' | 'project'; cwd?: string }): Promise<void>
     read(o: { name: string; cwd?: string }): Promise<string | null>
+    /** Welle 92: frühere Fassung der SKILL.md zurückholen (nur auf Klick). gesichert = Fassung mit dem Stand von eben (zum Rückgängigmachen). Optional (App). */
+    zurueck?(o: { name: string; scope: 'global' | 'project'; cwd?: string; version: string }): Promise<{ gesichert: string | null }>
   }
   files2: {
     pick(): Promise<string[]>

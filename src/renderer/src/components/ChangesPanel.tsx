@@ -9,6 +9,7 @@ import { visibleControls, encodeRaw } from '../lib/exact'
 import { CopyRawButton } from './ExactText'
 import type { EditPreview, RunChanges, RunEvent, RunFileDiff, RunFileCompare, DiffHunk } from '../../../preload/api'
 import { computeHunks, diffLines, hunkLabel } from '../../../core/diff/hunks'
+import { ABLAGE_MAX_BYTES, ABLAGE_MAX_DATEIEN, ABLAGE_MAX_DATEI_BYTES, ABLAGE_MAX_MS } from '../../../core/types'
 import { getApi } from '../state/api'
 import { openPanel, toast, errText } from '../state/store'
 import { Chevron, Icon } from './ui/Icon'
@@ -410,6 +411,35 @@ export function CompareView({ cmp }: { cmp: RunFileCompare }): React.JSX.Element
 // ---------------------------------------------------------------------------
 
 type GitInfo = NonNullable<RunChanges['git']>
+
+/** Welle 91: Satz im Fenster „Änderungen“, wenn es für einen Auftrag keinen Stand vor dem Auftrag gibt (Ordner ohne eigenes git). */
+export function ohneStandText(grund: NonNullable<RunChanges['ohneStand']>, neuAb?: number): string {
+  const mb = Math.round(ABLAGE_MAX_BYTES / (1024 * 1024))
+  const warum = grund === 'git-fehlt' ? 'Auf diesem PC fehlt das Programm git (der Doktor zeigt, wie du es einrichtest).'
+    : grund === 'ort' ? 'Dieser Ordner ist ein ganzes Laufwerk, dein Benutzerordner oder der Datenordner von Forge.'
+    : grund === 'zu-viele' ? `In diesem Ordner liegen mehr als ${ABLAGE_MAX_DATEIEN.toLocaleString('de-DE')} Dateien.`
+    : grund === 'zu-gross' ? `Die Dateien in diesem Ordner sind zusammen größer als ${mb} MB.`
+    : grund === 'zu-langsam' ? `Den Stand dieses Ordners zu merken hat länger als ${Math.round(ABLAGE_MAX_MS / 1000)} Sekunden gedauert.`
+    : 'Den Stand dieses Ordners konnte Forge nicht merken.'
+  // Der Grund stammt von einem früheren Auftrag (Forge geht einen zu großen Ordner nicht vor jedem Auftrag neu durch)
+  const frueher = neuAb ? ` Das hat Forge bei einem früheren Auftrag in diesem Ordner festgestellt und prüft es ab ${new Date(neuAb).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr neu.` : ''
+  return `${warum}${frueher} Deshalb hat Forge sich vor diesem Auftrag keinen Stand des ganzen Ordners gemerkt: Was ein Befehl hier gelöscht oder überschrieben hat, kann Forge nicht zurückholen. Dateien, die Forge selbst geändert hat, lassen sich wie immer zurücksetzen.`
+}
+
+/** Welle 91: was ein Stand nicht enthält, als ein Satz (Ordner, zu große Dateien, Verknüpfungen, nicht lesbare Dateien). '' = nichts ausgelassen. */
+export function ausgelassenText(git: Pick<GitInfo, 'ausgelassen' | 'ausgelassenMehr'>): string {
+  const a = git.ausgelassen ?? []
+  if (!a.length) return ''
+  const von = (art: string): string[] => a.filter((x) => x.art === art).map((x) => x.pfad)
+  const teil = (titel: string, pfade: string[]): string => (pfade.length ? `${titel}: ${pfade.join(', ')}` : '')
+  const teile = [
+    teil('Ordner', von('ordner')),
+    teil(`Dateien über ${Math.round(ABLAGE_MAX_DATEI_BYTES / (1024 * 1024))} MB`, von('gross')),
+    teil('Verknüpfungen', von('link')),
+    teil('nicht lesbar', von('gesperrt'))
+  ].filter(Boolean)
+  return `Nicht im gemerkten Stand, Forge kann sie nicht zurückholen: ${teile.join(' · ')}${git.ausgelassenMehr ? ` · und ${git.ausgelassenMehr} weitere` : ''}.`
+}
 const shortId = (id: string | null | undefined): string => (id ? id.slice(0, 7) : '')
 
 /** Welle 12d: Abschnitt "git-Checkpoint" im Panel: Commit-Vorschlag annehmen oder ueber git zuruecksetzen. */
@@ -421,6 +451,7 @@ export function GitSection({ runId, git, active }: { runId: string; git: GitInfo
   const conflicts = git.files.filter((f) => f.conflict)
   const undoable = git.files.filter((f) => !f.conflict)
   const where = git.branch || 'ohne Zweig'
+  const eigen = !!git.ablage // Welle 91: Ordner ohne eigenes git - Forge hält den Stand in seinem Datenordner, es gibt nichts zu committen
   const commit = async (): Promise<void> => {
     setBusy(true)
     try {
@@ -437,26 +468,28 @@ export function GitSection({ runId, git, active }: { runId: string; git: GitInfo
     try {
       const r = await gitUndoRun(runId)
       const skipped = r.git?.files.filter((f) => f.conflict).length ?? 0
-      toast(`Über git zurückgesetzt${skipped ? `, ${skipped} Datei(en) mit Konflikt unverändert gelassen` : ''}.`, 'success')
+      toast(`${eigen ? 'Zurückgesetzt' : 'Über git zurückgesetzt'}${skipped ? `, ${skipped} Datei(en) mit Konflikt unverändert gelassen` : ''}.`, 'success')
     } catch (e) {
-      toast(`git-Zurücksetzen fehlgeschlagen: ${errText(e)}`, 'error')
+      toast(`${eigen ? 'Zurücksetzen' : 'git-Zurücksetzen'} fehlgeschlagen: ${errText(e)}`, 'error')
     } finally {
       setBusy(false)
       setConfirm(false)
     }
   }
   return (
-    <div className="w12-git" aria-label="Änderungen dieses Auftrags festhalten">
+    <div className="w12-git" aria-label={eigen ? 'Stand des Ordners vor diesem Auftrag' : 'Änderungen dieses Auftrags festhalten'}>
       <div className="w12-git-head">
-        <b>Änderungen festhalten (Commit)</b>
-        <span className="muted small"> · Stand vor dem Auftrag: {where}{git.head ? ` (${shortId(git.head)})` : ' (noch kein Commit)'}</span>
+        {eigen ? <b>Stand vor dem Auftrag</b> : <b>Änderungen festhalten (Commit)</b>}
+        {!eigen && <span className="muted small"> · Stand vor dem Auftrag: {where}{git.head ? ` (${shortId(git.head)})` : ' (noch kein Commit)'}</span>}
       </div>
       {!git.after && (active
         ? <div className="muted small">Der Auftrag läuft noch. Danach siehst du hier, was sich geändert hat.</div>
-        : <div className="muted small">Der Stand nach dem Auftrag fehlt (git war zu langsam oder nicht erreichbar). Nimm oben „Alles zurücksetzen“.</div>)}
+        : <div className="muted small">{eigen ? 'Der Stand nach dem Auftrag fehlt (das Merken war zu langsam oder ist fehlgeschlagen). Was Forge selbst geändert hat, nimmt „Alles zurücksetzen“ zurück.' : 'Der Stand nach dem Auftrag fehlt (git war zu langsam oder nicht erreichbar). Nimm oben „Alles zurücksetzen“.'}</div>)}
       {git.after && (
         <div className="small">
-          {git.files.length === 0 ? 'Laut git hat sich im Projekt nichts geändert.' : `Laut git ${git.files.length === 1 ? '1 Datei' : `${git.files.length} Dateien`} geändert`}
+          {eigen
+            ? (git.files.length === 0 ? 'Im Ordner hat sich nichts geändert.' : `${git.files.length === 1 ? '1 Datei' : `${git.files.length} Dateien`} im Ordner geändert`)
+            : (git.files.length === 0 ? 'Laut git hat sich im Projekt nichts geändert.' : `Laut git ${git.files.length === 1 ? '1 Datei' : `${git.files.length} Dateien`} geändert`)}
           {git.files.length > 0 && <span className="muted"> (auch Änderungen durch Befehle oder von Hand während des Auftrags)</span>}
         </div>
       )}
@@ -469,7 +502,9 @@ export function GitSection({ runId, git, active }: { runId: string; git: GitInfo
         </ul>
       )}
       {git.committed && <div className="small">Festgehalten als Commit <span className="mono">{shortId(git.committed)}</span>, nur auf diesem PC. Hochgeladen wird nie.</div>}
-      {git.undone && <div className="small">Über git auf den Stand vor dem Auftrag zurückgesetzt{conflicts.length ? '; Dateien mit Konflikt blieben unverändert' : ''}.</div>}
+      {eigen && ausgelassenText(git) && <div className="muted small">{ausgelassenText(git)}</div>}
+      {git.nurVorher && <div className="muted small">Der Auftrag hat mehr Dateien angelegt, als Forge sich merkt. Die neu angelegten stehen deshalb nicht in dieser Liste und bleiben beim Zurücksetzen liegen; Gelöschtes und Überschriebenes holt Forge zurück.</div>}
+      {git.undone && <div className="small">{eigen ? 'Auf' : 'Über git auf'} den Stand vor dem Auftrag zurückgesetzt{conflicts.length ? '; Dateien mit Konflikt blieben unverändert' : ''}.</div>}
       {git.after && !git.committed && !git.undone && git.files.length > 0 && (
         <>
           {git.suggestion !== undefined && (
@@ -485,18 +520,18 @@ export function GitSection({ runId, git, active }: { runId: string; git: GitInfo
           )}
           {!confirm ? (
             <button type="button" className="btn" disabled={busy || active || undoable.length === 0} onClick={() => setConfirm(true)}
-              title={undoable.length ? 'Dateien über git auf den Stand vor dem Auftrag zurücksetzen (auch Änderungen durch Befehle)' : 'Alle Dateien wurden seit dem Auftrag noch einmal geändert – nichts zum Zurücksetzen'}>
-              Über git zurücksetzen …
+              title={undoable.length ? (eigen ? 'Dateien auf den Stand vor dem Auftrag zurücksetzen (auch was Befehle gelöscht oder überschrieben haben)' : 'Dateien über git auf den Stand vor dem Auftrag zurücksetzen (auch Änderungen durch Befehle)') : 'Alle Dateien wurden seit dem Auftrag noch einmal geändert – nichts zum Zurücksetzen'}>
+              {eigen ? 'Auf den Stand vor dem Auftrag zurücksetzen …' : 'Über git zurücksetzen …'}
             </button>
           ) : (
-            <div className="w7-confirm" role="alertdialog" aria-label="Zurücksetzen über git bestätigen">
+            <div className="w7-confirm" role="alertdialog" aria-label={eigen ? 'Zurücksetzen bestätigen' : 'Zurücksetzen über git bestätigen'}>
               <div>
-                {undoable.length === 1 ? 'Die Datei' : `Alle ${undoable.length} Dateien`} über git auf den Stand vor dem Auftrag zurücksetzen?
+                {undoable.length === 1 ? 'Die Datei' : `Alle ${undoable.length} Dateien`} {eigen ? '' : 'über git '}auf den Stand vor dem Auftrag zurücksetzen?
                 {undoable.some((f) => f.kind === 'created') && ' Neu angelegte Dateien werden gelöscht.'}
                 {conflicts.length > 0 && ` ${conflicts.length} Datei(en) mit Konflikt bleiben unverändert.`}
               </div>
               <div className="w7-confirm-actions">
-                <button type="button" className="btn danger" disabled={busy} onClick={() => void undo()} title="Jetzt zurücksetzen (deine Commits und Vormerkungen bleiben unberührt)">{busy ? 'Setzt zurück …' : 'Ja, zurücksetzen'}</button>
+                <button type="button" className="btn danger" disabled={busy} onClick={() => void undo()} title={eigen ? 'Jetzt zurücksetzen' : 'Jetzt zurücksetzen (deine Commits und Vormerkungen bleiben unberührt)'}>{busy ? 'Setzt zurück …' : 'Ja, zurücksetzen'}</button>
                 <button type="button" className="btn" disabled={busy} onClick={() => setConfirm(false)} title="Nichts ändern">Abbrechen</button>
               </div>
             </div>
@@ -504,8 +539,9 @@ export function GitSection({ runId, git, active }: { runId: string; git: GitInfo
         </>
       )}
       <div className="muted small w7-help">
-        In einem git-Projekt merkt sich Forge vor jedem Auftrag den Stand. Deine eigenen Commits und Vormerkungen bleiben unberührt.
-        Festgehalten wird erst auf Knopfdruck, hochgeladen nie.
+        {eigen
+          ? 'Dieser Ordner hat kein eigenes git. Forge merkt sich deshalb vor jedem Auftrag den Stand in seinem eigenen Datenordner – in deinem Ordner wird dafür nichts angelegt. Was du nach dem Auftrag selbst geändert hast, bleibt beim Zurücksetzen unberührt.'
+          : 'In einem git-Projekt merkt sich Forge vor jedem Auftrag den Stand. Deine eigenen Commits und Vormerkungen bleiben unberührt. Festgehalten wird erst auf Knopfdruck, hochgeladen nie.'}
       </div>
     </div>
   )

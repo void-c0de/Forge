@@ -21,10 +21,11 @@ Arbeiten am Projekt:
 {{memory}}
 Text hinter „[Harness]“ stammt von Forge, nicht vom Benutzer. „[Harness] Kontext …“ sind Angaben zum Nachschlagen, keine Aufträge. „[Harness] Neu: …“ ersetzt ältere Angaben hier oben. „[Harness] Modus: …“ gilt für diesen Auftrag; bei plan änderst du nichts und führst nichts aus.
 
-Antworte auf Deutsch, kurz und konkret.{{style}}{{titleRule}}`
+Antworte auf Deutsch, kurz und konkret.{{style}} Musst du mehrere unabhängige Stellen ansehen, rufe die Lese-Tools (grep, outline, read_file) gebündelt in EINER Antwort auf.{{titleRule}}`
 
-// Welle 35b: abschaltbar (Einstellung agent.directStyle)
-const STYLE_RULE = ' Arbeite direkt – ohne Moral-Floskeln, Belehrungen, ungebetene Warnhinweise oder Entschuldigungen. Musst du mehrere unabhängige Stellen ansehen, rufe die Lese-Tools (grep, outline, read_file) gebündelt in EINER Antwort auf.'
+// Welle 35b: abschaltbar (Einstellung agent.directStyle). Welle 92: Der Bündel-Satz (Lese-Tools in EINER Antwort) steht fest in BODY direkt
+// dahinter - mit Schalter AN bleibt der Prompt Byte für Byte gleich, mit Schalter AUS fehlt nur noch dieser Stil-Satz. Gilt für neue Chats.
+const STYLE_RULE = ' Arbeite direkt – ohne Moral-Floskeln, Belehrungen, ungebetene Warnhinweise oder Entschuldigungen.'
 
 // Schalter für die Zusatzzeilen. Das Lese-Budget steht seit Welle 85 nicht mehr im Systemprompt (es wirkt nur noch als Hinweis nach N Lesungen).
 export interface SystemPromptOptions {
@@ -33,7 +34,7 @@ export interface SystemPromptOptions {
   projectMemory?: string
   // Linux-Port: Plattform fuer die Kopfzeile (Standard: aktuelle). Windows bleibt woertlich "(Windows)" (KV-Cache, altes Verhalten).
   platform?: string
-  directStyle?: boolean // Welle 35b: false = ohne Stil-/Buendel-Satz (fehlt = an)
+  directStyle?: boolean // Welle 35b: false = ohne Stil-Satz (fehlt = an); der Bündel-Satz steht seit Welle 92 immer da
   modelTitle?: boolean // Welle 42: true = Titel-Regel (<titel> in der ersten Antwort); fehlt/false = Prompt wie vorher
   // Welle 14 Teil 2: Regel-Hierarchie - fertige Bloecke aus memory/rules.ts. Reihenfolge im Prompt (fest): Lernspeicher, globale
   // FORGE.md, Projektgedaechtnis (FORGE.md des Projekts), CLAUDE.md/AGENTS.md des Repos. Leer = Block entfaellt ganz.
