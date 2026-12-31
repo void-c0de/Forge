@@ -126,3 +126,30 @@ function zweigNurAnzeigen(c: string): boolean {
   const suche = w.some((x) => /^(-l|--list|--(no-)?contains|--(no-)?merged|--points-at)(=|$)/.test(x))
   return w.every((x) => /^(-[arvlqi]+|--(all|remotes|verbose|list|show-current|ignore-case|(no-)?color|(no-)?column|(no-)?abbrev|sort|format|(no-)?contains|(no-)?merged|points-at)(=.*)?)$/.test(x) || (suche && !x.startsWith('-')))
 }
+
+/** Welle 88: nur anzeigend, aber mit Netzabruf (npm view/outdated/audit, cargo metadata, pip list --outdated) oder mit eigenem Lauf im Projekt (tsc). */
+const FRAGT_DOCH_RE = /^(npm\s+(view|outdated|audit)|tsc|cargo\s+metadata)(\s|$)|^pip3?\s+list\s(.*\s)?(-[a-z]*[ou][a-z]*|--outdated|--uptodate)(\s|=|$)/i
+/** Programme der Eingabeaufforderung, deren Schalter mit / beginnen (dir /s /b). */
+const CMD_SCHALTER_RE = /^(dir|findstr|tree|where)$/i
+/**
+ * Welle 88: Befehl, der in keinem Modus eine Frage braucht und auch im Modus plan laufen darf: Er zeigt nur an (isReadOnlyCommand), geht
+ * nicht ins Netz und bleibt im Projekt. Jedes Argument, das hinausfuehren koennte, macht ihn wieder zu einem gewoehnlichen Befehl:
+ * absoluter Pfad, Laufwerk, ~, „..“ als Pfadteil, Variablen ($x, %x%), Maskierung (\ ausserhalb von Windows, ^), geschweifte Klammern
+ * und Muster, die auf „..“ passen koennen (.*). win = der Befehl laeuft unter Windows.
+ */
+export function fragtNieBefehl(command: string, win: boolean): boolean {
+  const c = normalizeCommand(command)
+  if (!isReadOnlyCommand(c) || FRAGT_DOCH_RE.test(c)) return false
+  if (/[$^{}]|%[^%\s]+%/.test(c) || (!win && c.includes('\\'))) return false
+  const [programm, ...worte] = c.split(' ')
+  const schalter = win && CMD_SCHALTER_RE.test(programm!)
+  for (const roh of worte) {
+    const w = roh.replace(/["']/g, '')
+    if (/(^|[^\w.])\.\.|\.\.($|[^\w.])/.test(w) || /(^|[\\/=:,;])\.[*?[]/.test(w) || /(^|[=,;:])[A-Za-z]:/.test(w)) return false
+    for (const teil of w.split(/[=:,;]/)) {
+      if (/^[\\~]/.test(teil)) return false
+      if (teil.startsWith('/') && !(schalter && /^\/[a-z?][a-z-]?$/i.test(teil))) return false
+    }
+  }
+  return true
+}

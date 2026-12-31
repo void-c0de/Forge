@@ -1,0 +1,1083 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "read_file",
+      "description": "Liest Zeilen (Std 120, max 300), ein Symbol (symbol), mehrere Dateien (files) oder git_diff=true. NNN|inhalt + hash. >200 Z ohne Bereich: Umriss.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "relativ (\".\" bei git_diff)"
+          },
+          "start_line": {
+            "type": "integer",
+            "description": "ab 1"
+          },
+          "end_line": {
+            "type": "integer",
+            "description": "Std start+119"
+          },
+          "symbol": {
+            "type": "string",
+            "description": "Symbolname"
+          },
+          "git_diff": {
+            "type": "boolean",
+            "description": "git diff"
+          },
+          "files": {
+            "type": "array",
+            "description": "bis 5 [{path,start_line?,end_line?,symbol?}]"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_files",
+      "description": "Dateibaum (ohne node_modules, .git, out, dist, target, __pycache__, .venv).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Standard ."
+          },
+          "depth": {
+            "type": "integer",
+            "description": "Standard 2, max 4"
+          },
+          "glob": {
+            "type": "string",
+            "description": "z. B. *.ts"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "grep",
+      "description": "Sucht RegEx in Dateien. Ausgabe: pfad:zeile: text (Zeilen auf 200 Zeichen gekuerzt); mit context: Kontextzeilen als pfad-zeile- text, Gruppen durch -- getrennt.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Regulaerer Ausdruck"
+          },
+          "path": {
+            "type": "string",
+            "description": "Standard ."
+          },
+          "glob": {
+            "type": "string",
+            "description": "z. B. *.ts"
+          },
+          "max_results": {
+            "type": "integer",
+            "description": "Standard 50"
+          },
+          "context": {
+            "type": "integer",
+            "description": "Kontextzeilen vor/nach jedem Treffer (wie grep -C), Standard 0, max 5"
+          }
+        },
+        "required": [
+          "pattern"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write_file",
+      "description": "Schreibt eine Datei komplett (UTF-8), legt Ordner an. Fuer kleine Aenderungen edit_file verwenden.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "relativ zum Projekt"
+          },
+          "content": {
+            "type": "string",
+            "description": "ganzer Inhalt"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "edit_file",
+      "description": "Bearbeitet Datei per old_text, symbol=\"Name\" (ersetzt ganzen Block) oder start_line..end_line. Antwort zeigt +-3 Zeilen mit hash.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "start_line": {
+            "type": "integer"
+          },
+          "end_line": {
+            "type": "integer"
+          },
+          "old_text": {
+            "type": "string",
+            "description": "eindeutiger alter Block"
+          },
+          "symbol": {
+            "type": "string",
+            "description": "Funktions-/Klassenname"
+          },
+          "expected_hash": {
+            "type": "string",
+            "description": "optional, aus read_file"
+          },
+          "new_content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "new_content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_command",
+      "description": "Fuehrt einen Shell-Befehl im Projekt aus (sh unter Linux). Ausgabe gekuerzt.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "timeout_sec": {
+            "type": "integer",
+            "description": "Sekunden"
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Unterordner"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_background",
+      "description": "Startet einen Befehl im Hintergrund (Dev-Server, Watcher, lange Builds). Liefert id (bg1 …) und erste Ausgabe; weiter mit read_output, beenden mit stop_process. Dev-Server laufen danach weiter.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Unterordner"
+          },
+          "wait_sec": {
+            "type": "integer",
+            "description": "auf erste Ausgabe warten (Standard 3, max. 120)"
+          },
+          "wait_for": {
+            "type": "string",
+            "description": "z. B. \"listening\""
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_output",
+      "description": "Neue Ausgabe eines Hintergrund-Prozesses seit dem letzten Lesen; wait_sec wartet aufs Ende, wait_for auf einen Text.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "z. B. bg1"
+          },
+          "wait_sec": {
+            "type": "integer",
+            "description": "max. 120"
+          },
+          "wait_for": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "stop_process",
+      "description": "Beendet einen Hintergrund-Prozess (run_background) samt Kindprozessen und liefert die letzte Ausgabe. id \"alle\" beendet alle.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "z. B. bg1 oder \"alle\""
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "verify",
+      "description": "Fuehrt den Pruefbefehl aus (VERIFY GRÜN/ROT). Mit target=\"<befehl>\" einzelner Nachweis (VERIFY ZIEL GRÜN/ROT; ersetzt nicht volles verify).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Befehl, der genau den Fehler zeigt (vor dem Fix rot, danach grün)"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web_search",
+      "description": "Web-Suche (Doku, GitHub, Reddit, Foren). Bei Fehlern/APIs nutzen; fetch_top=1 liest Treffer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Suchbegriffe"
+          },
+          "max_results": {
+            "type": "integer",
+            "description": "max. 20"
+          },
+          "fetch_top": {
+            "type": "integer",
+            "description": "Top 1-2 lesen"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "web_fetch",
+      "description": "Lädt eine Webseite (http/https) als Text, gekürzt. Nur leere JavaScript-Hülle? Erneut mit reader=\"reader\" (falls erlaubt).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "http(s)-URL"
+          },
+          "reader": {
+            "type": "string",
+            "enum": [
+              "lokal",
+              "reader"
+            ],
+            "description": "lokal (Standard) oder reader (Reader-Dienst)"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "remember",
+      "description": "Hält etwas für spätere Chats fest: eine Eigenheit des Projekts, wie es weitergeht, einen Wunsch des Benutzers. Gleicher Titel im selben Projekt ersetzt den Eintrag. Keine Dateiinhalte.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Eine Zeile: was es ist und wann es hilft"
+          },
+          "body": {
+            "type": "string",
+            "description": "Kurz: was, wo (Pfade), wie starten, was offen ist (max. 1500 Zeichen)"
+          },
+          "immer": {
+            "type": "boolean",
+            "description": "true = Wunsch des Benutzers, der ab jetzt in jedem Chat gelten soll"
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_docs",
+      "description": "Durchsucht die angehängten Wissensquellen (Doku, SDK-Header, Referenzen); liefert Abschnitte mit Fundstelle. source=\"gedächtnis\": Gebautes und Gemerktes aus früheren Chats, query = Kennung aus dem Überblick oder Suchwörter. source=\"forge\": Forge-Handbuch (forge.json, verify, Werkzeuge).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Suchbegriffe"
+          },
+          "max_results": {
+            "type": "integer",
+            "description": "Anzahl Abschnitte"
+          },
+          "source": {
+            "type": "string",
+            "description": "Optional: nur diese Quelle"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "use_skill",
+      "description": "Lädt die Schritt-Anleitung eines Skills aus der Liste im Systemprompt.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Skill-Name"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "outline",
+      "description": "Umriss einer Datei: Zeilennummern + Signaturen (Funktionen, Klassen, Typen, #include). Billig – vor read_file nutzen.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "relativ zum Projekt"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "set_tasks",
+      "description": "Teilt Größeres in Etappen, die Forge nacheinander aufruft (max. 12). Mit todo=true eine Liste zum Abhaken (status=done).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Schritt-Titel"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "running",
+                    "done"
+                  ]
+                }
+              },
+              "required": [
+                "title"
+              ]
+            }
+          },
+          "todo": {
+            "type": "boolean",
+            "description": "true = Todo-Liste statt Etappen"
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "save_page",
+      "description": "Speichert eine Webseite als Markdown (Standard docs/web). register=true: als Wissensquelle (search_docs). Ganze Bereiche: crawl_site.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "http(s)-URL"
+          },
+          "dir": {
+            "type": "string",
+            "description": "Zielordner, leer = Standard"
+          },
+          "name": {
+            "type": "string",
+            "description": "Dateiname ohne Endung"
+          },
+          "reader": {
+            "type": "string",
+            "enum": [
+              "lokal",
+              "reader"
+            ]
+          },
+          "register": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "crawl_site",
+      "description": "Speichert einen Doku-Bereich (Links derselben Domain ab url) als Markdown unter <Speicherordner>/<domain>/ und registriert ihn als Wissensquelle (search_docs). Beachtet robots.txt.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Start-URL"
+          },
+          "dir": {
+            "type": "string",
+            "description": "Zielordner, leer = Standard"
+          },
+          "depth": {
+            "type": "integer",
+            "description": "Link-Tiefe, 0 = nur Startseite"
+          },
+          "max_pages": {
+            "type": "integer",
+            "description": "max. 500"
+          },
+          "same_path_only": {
+            "type": "boolean",
+            "description": "nur unter dem Startpfad (Standard)"
+          },
+          "include": {
+            "type": "string",
+            "description": "Teilstring"
+          },
+          "exclude": {
+            "type": "string",
+            "description": "Teilstring"
+          },
+          "register": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "github_search",
+      "description": "Sucht auf GitHub: code (Standard, braucht Token – sonst automatisch repos), repos oder issues.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "z. B. \"Window::create language:cpp\""
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "code",
+              "repos",
+              "issues"
+            ],
+            "description": "Standard code"
+          },
+          "max": {
+            "type": "number",
+            "description": "Standard 8, max. 30"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Optional: owner/repo"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "github_read",
+      "description": "Liest ein GitHub-Repo online: ohne path README + Dateibaum; mit path Datei oder Ordner (große Dateien: Umriss, dann start_line/end_line).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "owner/repo oder GitHub-URL"
+          },
+          "path": {
+            "type": "string",
+            "description": "Optional: Pfad im Repo"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Optional: Branch/Tag/Commit"
+          },
+          "start_line": {
+            "type": "number",
+            "description": "ab 1"
+          },
+          "end_line": {
+            "type": "number",
+            "description": "letzte Zeile"
+          }
+        },
+        "required": [
+          "repo"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "github_fetch_repo",
+      "description": "Lädt ein GitHub-Repo (ohne Verlauf) nach docs/web/<owner>-<repo> als Wissensquelle \"owner/repo\" (search_docs).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "owner/repo oder GitHub-URL"
+          },
+          "dir": {
+            "type": "string",
+            "description": "Optional: Zielordner"
+          },
+          "subdir": {
+            "type": "string",
+            "description": "Optional: nur diesen Unterordner behalten"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Optional: Branch/Tag"
+          },
+          "register": {
+            "type": "boolean"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Zielordner ersetzen"
+          }
+        },
+        "required": [
+          "repo"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "http_request",
+      "description": "HTTP-Anfrage für APIs: Status, Header-Auszug, Body (JSON formatiert, gekürzt). Webseiten: web_fetch.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "http(s)-URL"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "HEAD",
+              "OPTIONS"
+            ],
+            "description": "Standard GET"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "body": {
+            "type": "string"
+          },
+          "json": {
+            "type": "object",
+            "description": "statt body",
+            "additionalProperties": true
+          },
+          "timeout_sec": {
+            "type": "integer",
+            "description": "Sekunden"
+          },
+          "max_chars": {
+            "type": "integer",
+            "description": "Antwort kürzen auf"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "learn_from_file",
+      "description": "Lernt dauerhaft Regeln, Fakten und Links aus einer Datei oder einem Ordner. Nur wenn der Benutzer es will („lerne aus <datei>“).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Datei oder Ordner (nicht rekursiv, max. 20 Dateien)"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "beides",
+              "regeln",
+              "fakten"
+            ]
+          },
+          "follow_urls": {
+            "type": "boolean",
+            "description": "verlinkte URLs mitlernen"
+          },
+          "max_points": {
+            "type": "integer",
+            "description": "Standard 40"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "keyword_rules",
+      "description": "Stichwörter: Muster in Benutzer-Nachrichten (Text, * = beliebig, oder regex) -> Hinweis note + effect an dich. Aktionen: list, test (sentence), add (pattern, note, name?, effect?, regex?), update (id + Felder), remove (id). add NUR auf Bitte des Benutzers („leg ein Stichwort an“), vorher list/test.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "test",
+              "add",
+              "update",
+              "remove"
+            ]
+          },
+          "sentence": {
+            "type": "string",
+            "description": "test: Beispielsatz"
+          },
+          "id": {
+            "type": "string",
+            "description": "update/remove: id aus list"
+          },
+          "pattern": {
+            "type": "string",
+            "description": "z. B. \"deploy*\""
+          },
+          "name": {
+            "type": "string",
+            "description": "Chip-Name, leer = Muster"
+          },
+          "note": {
+            "type": "string",
+            "description": "Was du tun sollst, wenn es greift"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "none",
+              "readOnly",
+              "noVerify",
+              "noTools",
+              "thinkHard"
+            ]
+          },
+          "regex": {
+            "type": "boolean",
+            "description": "pattern ist RegEx"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "update: an/aus"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "notes",
+      "description": "Notizblock für diesen Auftrag (überlebt Etappen + Kompression, max. 4000 Zeichen, kein Code): append | set | read.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "append",
+              "set",
+              "read"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "find_symbol",
+      "description": "Findet Definition (Datei:Zeile + Signatur) und Verwendungen eines Symbols; auch Klasse.methode / Klasse::methode. Mit path+line genaue Stelle; mit new_name projektweit umbenennen (Sprachserver).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "z. B. parseConfig, Foo::bar"
+          },
+          "usages": {
+            "type": "boolean",
+            "description": "Standard true"
+          },
+          "max_results": {
+            "type": "integer",
+            "description": "Standard 30"
+          },
+          "path": {
+            "type": "string",
+            "description": "optional: Datei mit der Fundstelle"
+          },
+          "line": {
+            "type": "integer",
+            "description": "optional: Zeile der Fundstelle"
+          },
+          "new_name": {
+            "type": "string",
+            "description": "optional: projektweit umbenennen"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ask_user",
+      "description": "Fragt den Benutzer etwas mit Auswahl (1–4 Fragen, je 2–4 Optionen; „Sonstiges“ ergänzt Forge).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "header": {
+                  "type": "string",
+                  "description": "1–3 Wörter"
+                },
+                "question": {
+                  "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ]
+                  }
+                },
+                "multiSelect": {
+                  "type": "boolean"
+                },
+                "recommended": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "header",
+                "question",
+                "options"
+              ]
+            }
+          }
+        },
+        "required": [
+          "questions"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "multi_edit",
+      "description": "Mehrere Aenderungen in EINER Datei atomar: je Eintrag per old_text oder start_line..end_line (Stand vor Aufruf, nicht ueberlappend). Antwort zeigt +-3 Zeilen mit hash.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start_line": {
+                  "type": "integer"
+                },
+                "end_line": {
+                  "type": "integer"
+                },
+                "old_text": {
+                  "type": "string",
+                  "description": "eindeutiger alter Block"
+                },
+                "expected_hash": {
+                  "type": "string",
+                  "description": "optional, aus read_file"
+                },
+                "new_content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "new_content"
+              ]
+            }
+          }
+        },
+        "required": [
+          "path",
+          "edits"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "propose_verify",
+      "description": "Kein Prüfbefehl? Nennt Forge den richtigen, nachdem er einmal durchlief; dann nutzt ihn verify.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "z. B. \"build.bat\""
+          },
+          "reason": {
+            "type": "string",
+            "description": "Warum (ein Satz)"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "mcp",
+      "description": "MCP-Bridge (stdio/HTTP): list zeigt Server/Tools/Schemas; call ruft ein MCP-Tool auf; read_resource liest eine URI.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "call",
+              "read_resource"
+            ]
+          },
+          "server": {
+            "type": "string",
+            "description": "Server-ID/Name"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "arguments": {
+            "type": "object"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "browser_check",
+      "description": "Prueft URL (http/https) oder Projekt-HTML im Headless-Browser: Konsolen-/Runtime-Fehler, kaputte Requests, Layout/Canvas-Masse, sichtbarer Text, optional eval + Screenshot.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "http(s)://..."
+          },
+          "path": {
+            "type": "string",
+            "description": "lokale .html im Projekt"
+          },
+          "wait_ms": {
+            "type": "integer",
+            "description": "Standard 800"
+          },
+          "selector": {
+            "type": "string",
+            "description": "CSS-Selektor"
+          },
+          "eval": {
+            "type": "string",
+            "description": "JS im Seitenkontext"
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "PNG in .forge/tmp"
+          }
+        }
+      }
+    }
+  }
+]

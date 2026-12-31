@@ -8,6 +8,8 @@ import { ForgeAgent, imagesOf } from '../core/agent'
 import { IPC } from '../core/ipc-channels'
 import { ausgabeText } from '../core/ausgabe'
 import type { EffortCaps, EffortChoice, QualityProfile, EngineReport, Mode, RunEvent, RetitleResult, RunSummary, ToolCall, ChatMessage, ContextStats, RunOptions, PrewarmResult, PromptStart, Settings, SteerAnzeige, SteerMessage, PermissionDecision, AskAnswer, AskQuestion, QueueLearn } from '../core/types'
+import { laufStand } from '../core/werkzeug-zahlen'
+import { merkeLaufStand } from './werkzeug-zahlen'
 import { effortMenu, resolveEffort, vornGilt } from '../core/effort'
 import { askNotifyText, sanitizeAskAnswers } from '../core/ask'
 import { freigabeArt } from '../core/freigabe-art'
@@ -626,7 +628,7 @@ export function replyPermission(o: { runId: string; callId: string; allow: boole
   noteUser()
   pending.delete(`${o.runId}:${o.callId}`)
   broadcast(IPC.PERMISSION_RESOLVED, { runId: o.runId, callId: o.callId }) // andere Geraete schliessen ihre Anfrage
-  if (o.allow && o.always) rememberAlways(o.runId, p.call.name)
+  if (o.allow && o.always) rememberAlways(o.runId, p.call.name, p.call.arguments)
   // Welle 14: "Immer erlauben in diesem Projekt" - Befehlsmuster dauerhaft merken (nur passend zum angefragten Befehl)
   if (o.allow && o.rule) {
     try {
@@ -1117,7 +1119,7 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
 
   const askPermission = (call: ToolCall, o?: { immer?: boolean }): Promise<boolean | PermissionDecision> => {
     const always = alwaysAllow.get(q.runId)
-    if (always?.has(freigabeArt(call.name)) && !o?.immer) return Promise.resolve(true)
+    if (always?.has(freigabeArt(call.name, call.arguments)) && !o?.immer) return Promise.resolve(true)
     return new Promise<boolean | PermissionDecision>((resolve) => {
       pending.set(`${q.runId}:${call.id}`, { resolve, call })
     })
@@ -1253,6 +1255,9 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   const abzweig = q.fresh ? '' : abzweigHinweis(session.abzweigDateien)
   if (abzweig) patchSession(q.sessionId, (s) => { delete s.abzweigDateien })
   const runNote = [box?.note, sitzungsProzesse.hinweis(q.sessionId), q.fresh ? '' : vorschauHinweis(q.sessionId), abzweig].filter(Boolean).join('\n')
+  // Welle 88: womit dieser Lauf startet (Server-Stand, Denkstufe, Forge-Build, Commit) - steht am Laufende im Lauf-Eintrag
+  merkeLaufStand(q.runId, laufStand({ serverBau: engineInfoFor(slotKey(model))?.bau, denkstufe: model.thinking === 'off' ? 'off' : model.reasoningEffort ?? 'medium',
+    build: typeof __FORGE_BUILD__ === 'number' ? __FORGE_BUILD__ : undefined, hotfix: typeof __FORGE_HOTFIX__ === 'number' ? __FORGE_HOTFIX__ : undefined, commit: typeof __FORGE_COMMIT__ === 'string' ? __FORGE_COMMIT__ : undefined }))
   await agent.startRun({ ...runOptionsFor({ ...q, cwd: session.cwd, messages: session.messages, cacheHistory: session.stats?.cacheHistory, promptStart: session.promptStart }, settings, model, askPermission), onPromptStart: (p) => savePromptStart(q.sessionId, p), ...boxOpts, ...(runNote ? { runNote } : {}), llmGate: l.weiche.gate, ...(!session.messages.length && session.promptStart ? { cacheTag: `main:${q.sessionId}` } : {}), // neuer Chat mit dem Prompt-Anfang seines Ausgangs-Chats
     // Welle 85: für den Überblick über das Gedächtnis (einmal je Chat)
     ohneOrdner: session.noFolder === true, ...(session.parentId ? { ursprungChat: session.parentId } : {}),
@@ -2170,10 +2175,10 @@ async function ensureServer(runId: string, model?: Settings['model'], signal?: A
   return r.error
 }
 
-/** "Immer fuer diesen Run" merken (aus PERMISSION_REPLY mit always=true): gilt fuer alles derselben Art, z. B. jede Dateiaenderung. */
-export function rememberAlways(runId: string, toolName: string): void {
+/** "Immer fuer diesen Run" merken (aus PERMISSION_REPLY mit always=true): gilt fuer alles derselben Art, z. B. jede Dateiaenderung. MCP: nur dieses Werkzeug. */
+export function rememberAlways(runId: string, toolName: string, args?: Record<string, unknown>): void {
   if (!alwaysAllow.has(runId)) alwaysAllow.set(runId, new Set())
-  alwaysAllow.get(runId)!.add(freigabeArt(toolName))
+  alwaysAllow.get(runId)!.add(freigabeArt(toolName, args))
 }
 
 export function shutdownRuns(): void {

@@ -6,6 +6,7 @@ import type { BackgroundInfo, ToolDefinition, ToolContext } from '../types'
 import { BACKGROUND_LIMIT_MAX_MIN } from '../types'
 import { orte, resolveForWrite } from './paths'
 import { MAX_OUTPUT_CHARS, RUN_COMMAND_MAX_CHARS, trimOutput, exceedsLimit, cleanOutput, spillOutputLog, logNote, UI_FULL_MAX_CHARS } from './output'
+import type { KuerzArt } from '../werkzeug-zahlen'
 import { stepScope, type ShellUebergabe } from '../step-background'
 
 export interface CommandResult {
@@ -324,15 +325,20 @@ export function formatCommandResult(r: CommandResult, timeoutSec: number, ctx: T
 export function commandOutput(r: CommandResult, timeoutSec: number, ctx: ToolContext, maxChars: number = MAX_OUTPUT_CHARS): { text: string; full?: string; log?: string } {
   const head = r.timedOut ? `TIMEOUT nach ${timeoutSec}s` : `exit ${r.code} in ${r.durationMs}ms`
   const rest = r.rest ? '\n' + restSatz(r.rest) : '' // Welle 87: fester Satz, immer ganz hinten
-  const trimmed = trimOutput(r.output, ctx.maxOutputLines, maxChars)
-  if (ctx.spillLogs === false || !exceedsLimit(r.output, ctx.maxOutputLines, maxChars)) return { text: head + '\n' + trimmed + rest }
+  // Welle 88: Kuerzungen nur zaehlen (ctx.zahlen fehlt = nichts) - gezaehlt wird die Fassung, die wirklich ans Modell geht
+  const z = ctx.zahlen
+  const erst: [KuerzArt, number][] = []
+  const trimmed = trimOutput(r.output, ctx.maxOutputLines, maxChars, false, z && ((art, n) => { erst.push([art, n]) }))
+  const zaehleErst = (): void => { for (const [art, n] of erst) z?.kuerzung(art, n) }
+  if (ctx.spillLogs === false || !exceedsLimit(r.output, ctx.maxOutputLines, maxChars)) { zaehleErst(); return { text: head + '\n' + trimmed + rest } }
   const clean = cleanOutput(r.output)
   const log = spillOutputLog(ctx.cwd, clean, 'befehl')
   const full = (head + '\n' + clean).slice(0, UI_FULL_MAX_CHARS)
-  if (!log) return { text: head + '\n' + trimmed + rest, full }
+  if (!log) { zaehleErst(); return { text: head + '\n' + trimmed + rest, full } }
+  z?.kuerzung('datei', 1)
   // Hinweis zaehlt zur Grenze (Kontext waechst durch den Pfad nicht)
   const note = logNote(log, clean.split('\n').length)
-  return { text: `${head}\n${trimOutput(r.output, ctx.maxOutputLines, Math.max(1000, maxChars - note.length - 1))}\n${note}${rest}`, full, log }
+  return { text: `${head}\n${trimOutput(r.output, ctx.maxOutputLines, Math.max(1000, maxChars - note.length - 1), false, z && ((art, n) => z.kuerzung(art, n)))}\n${note}${rest}`, full, log }
 }
 
 /** Welle 87: fester Satz - die Shell war fertig, ein von ihr gestarteter Prozess hielt die Ausgabe offen (CommandResult.rest). */

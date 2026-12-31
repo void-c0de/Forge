@@ -1,0 +1,2 @@
+# Welle 88: Der Prompt-Anfang liegt hier Byte für Byte (test/w88-prompt-oberflaeche.test.ts) - Git darf die Zeilenenden nie umwandeln.
+test/fixtures/prompt-oberflaeche/** -text

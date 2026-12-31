@@ -642,7 +642,7 @@ export type RunEvent =
   // Welle 60: telemetry = Lauf-Roentgen (Prefill/Denken/Antwort/Tools/Verify/Cache)
   // Welle 85: standText = Worte des Modells für den Arbeitsstand (Anfang der letzten Antwort ohne Überschriften und Code; bei Etappen
   // „n von m Etappen fertig.“ plus die Zusammenfassung der letzten fertigen Etappe). Nie ein von Forge gebauter Endtext; fehlt, wenn es keinen gibt.
-  | { type: 'done'; runId: string; status: 'success' | 'incomplete' | 'aborted'; finalMessage: string; verifyGreen: boolean; reason?: RunEndReason; canContinue?: boolean; telemetry?: RunTelemetry; standText?: string }
+  | { type: 'done'; runId: string; status: 'success' | 'incomplete' | 'aborted'; finalMessage: string; verifyGreen: boolean; reason?: RunEndReason; canContinue?: boolean; telemetry?: RunTelemetry; standText?: string; zahlen?: import('./werkzeug-zahlen').WerkzeugZahlen /* Welle 88: Zaehler des Laufs, nur Zahlen - Main legt sie in werkzeug-zahlen.json ab, nie in den Chat */ }
   // Welle 85: eine Prüfung war rot und ist nach Änderungen grün - Tatsache für den Arbeitsstand (key = Fehler-Fingerabdruck, meldung = erste
   // Fehlerzeile, dateien = seit Rot geändert). Ersetzt das selbsttätige Lernen (kein Modellaufruf).
   | { type: 'behoben'; runId: string; key: string; meldung: string; dateien: string[] }
@@ -651,7 +651,7 @@ export type RunEvent =
   // Welle 72: telemetry auch beim fatalen Fehler (Messwerte bis dahin)
   // detail = Rohtext des Modell-Servers (nur unter „Einzelheiten“), message sagt es in Worten
   // Welle 79: hinweis = kein Fehler, nur ein Zwischenstand (ohne Warnzeichen); server = der Modell-Server kam nicht hoch („Ansehen“ öffnet den Doktor)
-  | { type: 'error'; runId: string; message: string; detail?: string; fatal: boolean; hinweis?: boolean; server?: boolean; canContinue?: boolean; telemetry?: RunTelemetry }
+  | { type: 'error'; runId: string; message: string; detail?: string; fatal: boolean; hinweis?: boolean; server?: boolean; canContinue?: boolean; telemetry?: RunTelemetry; zahlen?: import('./werkzeug-zahlen').WerkzeugZahlen /* Welle 88, nur beim fatalen Fehler */ }
   // Welle 72: Messwerte nachgereicht - nach dem Laufende kamen noch Anfragen dazu (Lernen). Ersetzt die Werte aus 'done'.
   | { type: 'telemetry'; runId: string; telemetry: RunTelemetry }
   // Welle 13b: Wartezustand vor dem ersten Token. model_loading = Modell ist laut llama-swap (/running) nicht geladen;
@@ -870,6 +870,8 @@ export interface ToolResult {
 
 export interface ToolContext {
   cwd: string
+  // Welle 88: Zaehler des Laufs (nur Zahlen: Kuerzungen, neu geschriebene Dateien). Fehlt = es wird nichts gezaehlt.
+  zahlen?: import('./werkzeug-zahlen').ZahlenSenke
   // Welle 74: alle Ordner des Projekts mit Recht (live). Fehlt = nur cwd.
   folders?: import('./ordner').OrdnerSatz
   // Welle 72: Werkzeuge, die gerade nicht verfuegbar sind (die Tool-Liste bleibt immer gleich) - Name -> klarer Satz fuer das Modell.
@@ -3119,6 +3121,14 @@ export interface SessionRunRecord {
   applied?: MemoryRef[]
   appliedTokens?: number
   learned?: MemoryRef[]
+  // Welle 88 (Messlatte): womit der Lauf lief - kurze Kennungen, fehlt = unbekannt. Das Modell steht in der Nutzungsdatei.
+  /** Stand des Modellservers (build_info, z. B. "b6123-abc") */
+  serverStand?: string
+  /** gesendete Denkstufe ("off" = ohne Nachdenken) */
+  denkstufe?: string
+  /** Forge-Build, mit Hotfix als "120.2" */
+  forgeBuild?: string
+  commit?: string
 }
 export const RUN_END_MESSAGE_MAX = 600
 /** So viele der juengsten Laeufe behalten die Liste der einzelnen Anfragen (aeltere nur die Summen) - haelt die Chat-Datei klein. */

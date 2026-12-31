@@ -59,7 +59,7 @@ export function PermissionCard({ p }: { p: PermissionPrompt }): React.JSX.Elemen
       ) : (
         <>
           <Wahl onClick={() => void replyPermission(p, true, false)}>Ja</Wahl>
-          <Wahl tip={freigabeSatz(p.call.name)} onClick={() => void replyPermission(p, true, true)}>Ja, in diesem Auftrag immer</Wahl>
+          <Wahl tip={freigabeSatz(p.call.name, p.call.arguments)} onClick={() => void replyPermission(p, true, true)}>Ja, in diesem Auftrag immer</Wahl>
         </>
       )}
       {command && <Wahl className="perm-rule" tip="Gilt in diesem Projekt auch für spätere Aufträge. Ändern: Einstellungen → Verhalten → Freigaben" sub={<span className="mono">{command}</span>} onClick={() => void replyPermission(p, true, false, command)}>Ja, diesen Befehl immer</Wahl>}

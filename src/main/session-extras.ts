@@ -10,7 +10,8 @@ import { deleteSession, purgeTrash, raeumePapierkorb, setSessionBusyCheck, recor
 import { addSink } from './bus'
 import { isSessionRunBusy, listRuns } from './runs'
 import { backupStore, finishRunBackup, onRunFilesChanged } from './backups'
-import { loadSettings, saveSettings } from './settings'
+import { dataDir, loadSettings, saveSettings } from './settings'
+import { nimmLaufStand, verbucheZahlen } from './werkzeug-zahlen'
 import { broadcast } from './services'
 import { forgeFenster } from './forge-fenster'
 
@@ -110,7 +111,8 @@ export function onBusEvent(channel: string, payload: unknown): void {
   if (!run) return
   finishRunBackup(e.runId) // idempotent: runs.ts hat den Nachher-Stand meist schon festgehalten
   const diff = backupStore()?.runDiffStat(e.runId) ?? null
-  recordRunOutcome(run.sessionId, e.runId, { status: e.type === 'done' ? e.status : 'error', endedAt: Date.now(), ...(e.type === 'error' && e.message ? { endMessage: e.message.slice(0, RUN_END_MESSAGE_MAX) } : {}), ...(e.telemetry ? { telemetry: e.telemetry } : {}), ...(diff ?? {}) })
+  recordRunOutcome(run.sessionId, e.runId, { status: e.type === 'done' ? e.status : 'error', endedAt: Date.now(), ...(e.type === 'error' && e.message ? { endMessage: e.message.slice(0, RUN_END_MESSAGE_MAX) } : {}), ...(e.telemetry ? { telemetry: e.telemetry } : {}), ...nimmLaufStand(e.runId), ...(diff ?? {}) })
+  verbucheZahlen(dataDir(), e.zahlen) // Welle 88: einmal je Laufende, nur Zahlen
 }
 
 // ---- Zoom ----

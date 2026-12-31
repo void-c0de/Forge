@@ -720,6 +720,32 @@ für einen Lauf aus. `--compare [liste]` (oder `npm run bench:vergleich -- --tas
 Ergebnis: Tabelle (bestanden Ø, Δ zu „alle an“, fertig, verify-Runden, Dauer, Tokens, Fehler) auf der Konsole und als
 `bench-out/vergleich-<task>-<zeit>.md`; jede Einzelmessung in `results.jsonl` mit `variant`. Nie parallel (GPU-Regel).
 
+**Messlatte (Welle 88: `core/werkzeug-zahlen.ts`, `main/werkzeug-zahlen.ts`, `core/telemetry.ts`, `scripts/einlese-tempo.mjs`):**
+- **Prompt-Anfang als Datei:** `test/w88-prompt-oberflaeche.test.ts` vergleicht Systemprompt und Werkzeug-Liste Byte für Byte mit
+  `test/fixtures/prompt-oberflaeche/<fall>.{system.txt,system-knapp.txt,tools.json}`; Fälle `win32`, `linux-bash`, `linux-sh`,
+  `darwin-bash` werden nachgestellt (nie die Plattform des Testrechners), Ordner erfunden. Neu erzeugen nur mit `UPDATE_PROMPT=1`.
+  `.gitattributes` (`-text`) hält die Zeilenenden fest. Jede Änderung dort heißt: jeder alte Chat liest einmal alles neu ein.
+- **Ein Satz Zähler je Lauf, nur Zahlen** (`WerkzeugZahlen`): je Werkzeug Aufrufe, Fehler, Dauer, Zeichen der Ausgabe; Ablehnungen je
+  Änderungsweg am festen Anfang des Ergebnisses (`ablehnungsArt`: „Edit abgelehnt“/„multi_edit abgelehnt“, „Hash-Konflikt“, „Unbekanntes
+  Tool“, „Nicht geschrieben“, Hinweis „passte nicht“ – gezählt nur bei dem Werkzeug, das den Anfang selbst schreibt: `edit_file`/`multi_edit`,
+  `write_file`, „Unbekanntes Tool“ nur bei einem Namen außerhalb der Werkzeug-Liste; eine Suche, deren erste Zeile zufällig so anfängt,
+  zählt nicht); geschriebene Tokens getrennt nach Denken, Antworttext, Werkzeug-Argumenten
+  (`teileToken`: Denken laut Runde, Rest nach Zeichenanteil – eine Schätzung, die Summe stimmt); `write_file` auf eine vorhandene Datei
+  (Anzahl, Bytes); bei 300 Zeichen gekappte Zeilen von `read_file`; Kürzungen je Art (`zeile`, `zeilen`, `zeichen`, `datei`).
+  Schlüssel sind nur die festen Werkzeugnamen; ein vom Modell erfundener Name zählt unter `(unbekannt)` (auch `constructor`/`__proto__`). Keine Inhalte, Pfade, Texte.
+  Gezählt wird im Speicher (`RunTelemetryTracker.recordTool`/`recordLlmRound`, `ToolContext.zahlen`, `trimOutput(…, zaehle)`), die
+  Ausgaben bleiben Byte für Byte gleich. Hinaus gehen die Zähler genau einmal: Feld `zahlen` an `done` bzw. am fatalen `error`.
+  Main zählt sie dann in `<Datenordner>/werkzeug-zahlen.json` dazu (`{ version, laeufe, seit, zuletzt, summe, letzter }`, ein Schreiben
+  je Laufende, atomar; nie je Token, kein Zeitgeber) – nie in die Chat-Datei.
+- **Lauf-Eintrag:** `SessionRunRecord` trägt `serverStand?` (`/props build_info`), `denkstufe?`, `forgeBuild?` („120.2“), `commit?`
+  (`laufStand`, beim Start gemerkt, am Laufende abgeholt). Das Modell steht in der Nutzungsdatei.
+- **Ergebniszeile des Benchmarks** (`ergebnisZeile`, `MESS_FELDER`): hinter den bisherigen Feldern immer `cacheHitPct`, `cachedTokens`,
+  `newTokens`, `rereadTokens`, `serverStand`, `denkstufe`, `forgeBuild`, `commit`, `zahlen` (unbekannt = `null`, nie ein fehlendes Feld).
+- **Einlese-Tempo:** `node scripts/einlese-tempo.mjs` schickt drei erfundene Texte (rund 8.000/32.000/64.000 Tokens, frische Kennung
+  vorn = nichts im Cache) an den laufenden llama-swap und nennt Tokens je Sekunde je Größe (`bench-out/einlese-tempo.jsonl`). Startet
+  nie einen Server, spricht nur mit 127.0.0.1/localhost und folgt keiner Umleitung. Zeitlimit oder abgerissene Verbindung bei einer
+  Größe = Zeile „nicht gemessen“, die übrigen Größen bleiben erhalten.
+
 ### 3.16 Engine-Handoff: Modellserver, GPU-Slot, Anzeige (Welle 13b: `main/server.ts`, `main/gpu-slot.ts`, `main/runs.ts`, `main/gpu.ts`)
 
 - **Fremder Server:** fremd ist er nur, wenn der Port der Basis-URL (:8080) belegt ist (antwortet oder ein Prozess lauscht:
@@ -1305,7 +1331,7 @@ Zeichen für Zeichen beginnt.
   `TRASH_UNDO_MS` (10 s) + `TRASH_PURGE_GRACE_MS`, spätestens beim Beenden (`will-quit`). Mit laufendem Auftrag abgelehnt. Beide auch für die App
   (`ALLOWED_CALLS`, Welle 79). Oberfläche: Hinweis mit Knopf „Rückgängig“ (`toast(text, kind, { action, ms, key })`).
 - **Diff-Zähler und Status je Chat**: beim Laufende (`done` bzw. fataler `error`, Senke am Bus) merkt `recordRunOutcome` je Lauf
-  `SessionRunRecord { status, endedAt, added, removed, telemetry? }` (Messwerte: Welle 72) in `Session.runRecords` (höchstens `SESSION_RUN_RECORDS_MAX`, Rest in
+  `SessionRunRecord { status, endedAt, added, removed, telemetry?, serverStand?, denkstufe?, forgeBuild?, commit? }` (Messwerte: Welle 72; Kennungen: Welle 88, 3.15) in `Session.runRecords` (höchstens `SESSION_RUN_RECORDS_MAX`, Rest in
   `diffCarry`); Zeilen aus den Sicherungen (`BackupStore.runDiffStat`, Sicherung → Stand beim Laufende, nur write_file/edit_file,
   Binär/zu groß zählt nicht). Rückgängig/verworfene Blöcke/Zurückspulen → `onRunFilesChanged` → `updateRunDiff`. `SessionSummary.diff`
   (Summe) und `lastRun` (Status-Punkt auch nach Neustart: rot bis zum nächsten Lauf; seit Welle 74 voller grauer Punkt für „fertig, noch nicht angesehen“, siehe „Welle 74 – Zusammenbau“). Neuer Status „wartet auf Freigabe“
@@ -1745,6 +1771,14 @@ Regel: In einem Chat sind `tools` und Systemprompt von der ersten bis zur letzte
   aktuellen Nachricht. Durchgesetzt wird beim Aufruf: `planRefusal` (`core/tools/registry.ts`) lässt in Plan/„nur lesen“ nur Lesen und Web zu
   (kein write/edit/multi_edit/run_command/run_background/verify/git, MCP nur bei Werkzeugen, die der Server als lesend meldet, kein LSP-Umbenennen, kein `browser_check` mit `eval`, keine
   schreibenden GitHub-Aktionen, `http_request` nur GET/HEAD/OPTIONS).
+  **Welle 88:** Ausnahme `fragtNieBefehl` (`core/permissions.ts`): ein `run_command`, der nur anzeigt (`isReadOnlyCommand`), nicht ins Netz
+  geht (nicht `npm view/outdated/audit`, `cargo metadata`, `pip list --outdated`; auch nicht `tsc`) und im Projekt bleibt – kein Argument ist
+  absolut, nennt ein Laufwerk, beginnt mit `~` oder enthält `..` als Pfadteil, eine Variable (`$x`, `%x%`), `^`, `{}`, ein Muster wie `.*` oder
+  (außer unter Windows) `\`. Nur unter Windows zählen kurze Schalter von `dir`, `findstr`, `tree`, `where` (`/s`, `/b`) nicht als Pfad. Solche Befehle
+  („git status“, „git log -5“, „ls src“) laufen im Modus plan und fragen in `manual` und `accept_edits` nicht (PC und Handy). Alles andere wie bisher.
+  „In diesem Auftrag immer“ merkt sich für `mcp` den Schlüssel `mcp:<server>:<werkzeug>` (`core/freigabe-art.ts`, Server klein geschrieben): Die
+  Freigabe gilt nur für dieses eine Werkzeug dieses Servers; der Satz an der Karte nennt es. Tests: `test/w88-fragen.test.ts`,
+  `test/w88-gegenprobe-fragen.test.ts`, `test/w88-mcp-freigabe.test.ts`.
 - **Geänderte Angaben** (Prüfbefehl, CLAUDE.md/FORGE.md, globale Regeln, Skills, Schalter für MCP/Browser/Notizen/LSP …): `promptChanges`
   vergleicht mit dem bekannten Stand (`PromptStart.state` + `ChatMessage.promptState` der Nachrichten) und hängt genau einmal
   `[Harness] Neu: …` an. Regeldateien bis `RULE_NOTE_MAX_CHARS` (4000) im Wortlaut, sonst „bitte lesen“. Neue Chats haben den neuen Stand vorne.
@@ -1857,6 +1891,35 @@ Ziel: 60 Bilder je Sekunde beim Schreiben, 0 Bilder im Leerlauf, kaum Last. Mess
   der Teil nicht sicher nur etwas an, fragt Forge in jedem Modus. Ausgepackt werden `bash -c`, `cmd /c`, `powershell -Command`, `eval`, Klammern und `$( … )`; Platzhalter und
   übergeordnete Ordner zählen. Unter Windows wird der Befehl als cmd und als PowerShell gelesen; sind sich beide uneins: fragen.
   Als reine Anzeige gelten (Welle 77) auch `git -C <Ordner> …`, `sed -n 'N,Mp'`, `jq`, `sort` ohne Ausgabedatei, `du`, `Get-Item`, `Test-Path`, `Get-FileHash` u. a.
+- **Befehle, die außerhalb des Projekts löschen oder überschreiben** (Welle 88, `core/tools/befehl-aussen.ts`, `ordner-frage.ts`): Vor jedem
+  `run_command`, `run_background` und `verify` mit eigenem Befehl zerlegt `befehlAussen` den Text mit demselben Zerleger (sh; unter Windows als
+  cmd und als PowerShell, es zählt, was eine der Lesarten findet). Löscht (`rm`, `del`, `rd`, `Remove-Item` …), verschiebt (`mv`, `move`,
+  `Move-Item`, `ren`), überschreibt (Ziel von `cp`/`copy`/`xcopy`/`robocopy`/`rsync`, `tee`, `Set-Content`, `Out-File`, `sed -i`, `truncate`)
+  oder leitet der Befehl um (`>`, `>>`) auf ein Ziel außerhalb aller Projektordner, fragt Forge **in jedem Modus, auch in `auto`** – vor der
+  Freigabe-Frage, über den Weg der Ordner-Frage (PC, App, niemand da: wie dort). Die Karte (`befehlFrageKarte`) zeigt immer den Befehl und das
+  echte Ziel, nie „in den Ordner schauen“. Dasselbe gilt für rohe Zugriffe auf ein Laufwerk (`mkfs*`, `fdisk`, `parted`, `wipefs`,
+  `diskpart`, `format X:`, `Format-Volume`, `Clear-Disk`, `dd of=/dev/…`, Umleitung auf ein Gerät)
+  („Dieser Befehl … Darf er laufen?“, Ja/Nein); ein Ja gilt im Auftrag für diese Stelle, es kommt kein Ordner dazu. Mehrere Ziele: ein
+  Nein genügt. **Frei bleiben:** alle Projektordner, die Temp-Ordner (`os.tmpdir()`, `TMPDIR`/`TEMP`/`TMP`, `/tmp`, `/var/tmp`, `/dev/shm`,
+  `%SystemRoot%\Temp`; `OrdnerSatz.temp` ersetzt sie), Forges eigener Bereich (Kopien), `/dev/null`, `nul`. **Keine Frage** bei Pfaden, die
+  sich nicht auflösen lassen (`$X`, `%X%`, `$( … )`, nach `cd $X`) – außer der Text nennt wörtlich Wurzel oder Heimordner (`/`, `C:\`, `~`,
+  `$HOME`, `%USERPROFILE%`, `$env:USERPROFILE`). Anlegen (`mkdir`, `touch`, `New-Item`), Rechte (`chmod`) und Lesen fragen nicht. **Verknüpfungen:**
+  Zeigt ein Eintrag im Projekt über Symlink oder Junction nach außen, zählt beim Löschen/Verschieben durch ihn hindurch (`link/`, `link/*`,
+  `link/x`) und beim Schreiben das Ziel; die Verknüpfung selbst entfernen (`rm link`, `rd link`) fragt nicht. Ausgepackt werden `bash -c`,
+  `cmd /c`, `powershell -Command`, `eval`, Klammern, `sudo`/`env`/`timeout`, `if exist … `, `find … -delete`, `… | xargs rm`, `dir X | Remove-Item`.
+  Was ein Skript oder Programm von sich aus tut (`npm run …`, `python …`, `git clean`), ist von außen nicht zu sehen. Kein Modellaufruf, keine
+  Wortsuche am Text des Benutzers; Systemprompt und Werkzeugbeschreibungen unverändert. Ohne `RunOptions.folders` (reine Kern-Tests) gibt es
+  die Prüfung nicht. Tests: `test/w88-aussen-befehle.test.ts` (je Shell 20 von 20 fragen, 0 von 40 nicht), `test/w88-aussen-lauf.test.ts`,
+  `test/w88-gegenprobe-aussen.test.ts` (je Shell über 100 übliche Befehle, 0 Fragen).
+  **Zweite Gegenprobe:** Ein Befehl mit vielen Zielen fragt nicht mehr je Ziel: Nach einem Nein oder ohne Antwort wird nach keinem weiteren
+  Ziel gefragt; ein Ja auf `befehlFrageKarte` gilt für alle Stellen, die genau dieser Befehl nennt (vorher: eine Frage je Ziel). Geschweifte
+  Klammern (`{a,b}`) löst ein Befehl höchstens 64-mal einzeln auf, darüber zählt der feste Anfang des Pfads (vorher: Stillstand bei vielen
+  Klammern). Zusätzlich erkannt: `bash <<EOF … EOF`, `cd` ohne Ziel (sh: Heimordner), `rm {../a,../b}`, `sed --in-place`; unter Windows
+  `rd/s/q x`, `del/q x`, `@del x`, `if /i …`/`if defined …`/`if 1 equ 1 …`/`for … do` vor dem Befehl, `format E:/q`, `\\.\C:\…`,
+  Freigaben wie `\\rechner\c$\…`, `${env:USERPROFILE}`, und `del link` (leert den Ordner hinter der Verknüpfung; `rd link` bleibt frei).
+  Keine Frage mehr bei `… | xargs grep rm` (es zählt das Programm, das xargs startet), `fdisk -l`, `parted -l`, `diskutil list`,
+  `diskpart /?`, `sed -i '' …` (macOS), `perl -Ilib …`/`perl -MFile::… …`. Schritt 11: `findstr /d:C:/x` fragt weiter.
+  Test: `test/w88-gegenprobe-luecken.test.ts` (dazu 178 sh- und 225 Windows-Befehle aus dem Alltag, 0 Fragen).
 - **Daten nie stumm verlieren** (Welle 77, `main/sichere-datei.ts`, `main/projekt-liste.ts`): `settings.json`, `projects.json`, `projekt-ordner.json` und
   `entwuerfe.json` kommen beschädigt als `<Name>.kaputt-<Zeit>.json` zur Seite, mit einem Hinweis im Fenster (`folders:notice`). Gerade gesperrt: bis 2 s
   warten; bis die Datei einmal gelesen ist, wird sie nie geschrieben. Ein falscher Wert in den Einstellungen kostet nur diesen Wert. Chats, deren

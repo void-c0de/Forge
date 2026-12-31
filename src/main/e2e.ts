@@ -157,6 +157,8 @@ export async function runE2e(win: BrowserWindow): Promise<void> {
     // unsichtbar); dazu der Markdown-Export derselben Sitzung.
     const sessionId = await js<string | null>(win, 'window.__forgeTest.getState().session ? window.__forgeTest.getState().session.id : null')
     let reload: { chatText: string; userContents: string[]; exportMd: string } | null = null
+    // Welle 88: Messwerte des letzten Laufs fuer die Ergebniszeile des Benchmarks (nur Zahlen und kurze Kennungen)
+    let lauf: Record<string, number | string | undefined> | null = null
     if (sessionId) {
       win.webContents.reload()
       await sleep(500)
@@ -169,6 +171,11 @@ export async function runE2e(win: BrowserWindow): Promise<void> {
       const { sessionToMarkdown } = await import('./fork')
       const sess = getSession(sessionId)
       reload = { chatText, userContents: sess.messages.filter((m) => m.role === 'user').map((m) => m.content), exportMd: sessionToMarkdown(sess) }
+      const letzter = Object.values(sess.runRecords ?? {}).sort((a, b) => b.endedAt - a.endedAt)[0]
+      if (letzter) {
+        const t = letzter.telemetry
+        lauf = { cacheHitPct: t?.cacheHitPct, cachedTokens: t?.cachedTokens, newTokens: t?.newTokens, rereadTokens: t?.rereadTokens, serverStand: letzter.serverStand, denkstufe: letzter.denkstufe, forgeBuild: letzter.forgeBuild, commit: letzter.commit }
+      }
     }
     if (cfg.screenshotDir) {
       await js(win, `(function(){ var b=document.querySelector('.sb-gedaechtnis'); b && b.click(); return 1 })()`)
@@ -176,7 +183,7 @@ export async function runE2e(win: BrowserWindow): Promise<void> {
       await shot(win, cfg.screenshotDir, 'gedaechtnis')
     }
     const memory = (await import('./services')).memoryStore.list().map((p) => ({ title: p.title, tags: p.tags, links: p.links.length, uses: p.uses }))
-    finish(0, { ok: true, steps: results, memory, reload })
+    finish(0, { ok: true, steps: results, memory, reload, lauf })
   } catch (e) {
     finish(1, { ok: false, error: (e as Error).message })
   }

@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import type { KuerzZaehler } from '../werkzeug-zahlen'
 // Kuerzen/Filtern von Tool-Ausgaben (SPEC 3.4)
 const ERROR_RE = /error|fehler|fail|exception|warning|✗|×|FAILED|Error:|TS\d{4}|panic|Traceback/i
 // eslint-disable-next-line no-control-regex
@@ -13,14 +14,18 @@ export const GREP_MAX_CHARS = 6000
 /** Welle 13b: Hinweis bei gekuerzter Ausgabe - wie das Modell den Rest gezielt holt (statt alles erneut auszugeben). */
 export const TRIM_HINT = 'gezielt nachlesen: read_file mit start_line/end_line oder grep nach dem gesuchten Begriff'
 
-/** ganzeZeilen (Welle 87): Zeilen ueber 300 Zeichen bleiben ganz (use_skill, mcp) - Zeilenzahl und Gesamtgrenze gelten weiter. */
-export function trimOutput(raw: string, maxLines: number, maxChars: number = MAX_OUTPUT_CHARS, ganzeZeilen = false): string {
+/** ganzeZeilen (Welle 87): Zeilen ueber 300 Zeichen bleiben ganz (use_skill, mcp) - Zeilenzahl und Gesamtgrenze gelten weiter.
+ *  zaehle (Welle 88): meldet nur, WIE OFT gekuerzt wurde (Zahlen) - die Ausgabe bleibt Byte fuer Byte gleich. */
+export function trimOutput(raw: string, maxLines: number, maxChars: number = MAX_OUTPUT_CHARS, ganzeZeilen = false, zaehle?: KuerzZaehler): string {
   let lines = raw
     .replace(ANSI_RE, '')
     .replace(/\r/g, '')
     .split('\n')
-  if (!ganzeZeilen) lines = lines.map((l) => (l.length > 300 ? l.slice(0, 299) + '…' : l))
+  let gekappt = 0
+  if (!ganzeZeilen) lines = lines.map((l) => (l.length > 300 ? (gekappt++, l.slice(0, 299) + '…') : l))
+  if (gekappt) zaehle?.('zeile', gekappt)
   if (lines.length > maxLines) {
+    zaehle?.('zeilen', 1)
     const keep = new Set<number>()
     for (let i = 0; i < Math.min(20, lines.length); i++) keep.add(i)
     for (let i = Math.max(0, lines.length - 30); i < lines.length; i++) keep.add(i)
@@ -48,6 +53,7 @@ export function trimOutput(raw: string, maxLines: number, maxChars: number = MAX
   }
   let text = lines.join('\n')
   if (text.length > maxChars) {
+    zaehle?.('zeichen', 1)
     const tailLen = Math.min(2400, Math.floor(maxChars * 0.3))
     const head = text.slice(0, maxChars - tailLen - 100)
     const tail = text.slice(-tailLen)
@@ -142,12 +148,13 @@ export function jsonUmbrechen(text: string): string {
  * volle Ausgabe in .forge/tmp/<prefix>-<id>.log, im Text stehen Kopf, Ende und der Pfad (wie bei Befehlen, Welle 33). spill false bzw.
  * nicht schreibbar = nur gekuerzt.
  */
-export function ganzeAusgabe(raw: string, maxLines: number, cwd: string, prefix: string, spill = true): string {
-  if (!exceedsLimit(raw, maxLines)) return trimOutput(raw, maxLines, MAX_OUTPUT_CHARS, true)
+export function ganzeAusgabe(raw: string, maxLines: number, cwd: string, prefix: string, spill = true, zaehle?: KuerzZaehler): string {
+  if (!exceedsLimit(raw, maxLines)) return trimOutput(raw, maxLines, MAX_OUTPUT_CHARS, true, zaehle)
   const clean = cleanOutput(raw)
   const log = spill ? spillOutputLog(cwd, clean, prefix) : null
   // 8 Zeichen Luft: der Vermerk „gekürzt“ in trimOutput ist etwas laenger als dort eingerechnet
-  if (!log) return trimOutput(raw, maxLines, MAX_OUTPUT_CHARS - 8, true)
+  if (!log) return trimOutput(raw, maxLines, MAX_OUTPUT_CHARS - 8, true, zaehle)
+  zaehle?.('datei', 1)
   const note = logNote(log, clean.split('\n').length)
-  return `${trimOutput(raw, maxLines, MAX_OUTPUT_CHARS - note.length - 9, true)}\n${note}`
+  return `${trimOutput(raw, maxLines, MAX_OUTPUT_CHARS - note.length - 9, true, zaehle)}\n${note}`
 }

@@ -2,9 +2,26 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w88",
+      "welle": "88",
+      "datum": "2026-12-31",
+      "titel": "Weniger Fragen, mehr Schutz",
+      "punkte": [
+        "Befehle, die im Projekt nur etwas anzeigen, wie „git status“, fragen nicht mehr nach. Im Plan-Modus darf das Modell sie jetzt auch nutzen.",
+        "Bevor ein Befehl erkennbar etwas außerhalb deines Projekts löscht oder überschreibt, fragt Forge, auch im Modus Auto. Du siehst den Befehl und das Ziel und sagst Ja oder Nein. Temp-Ordner bleiben frei.",
+        "Was ein Programm oder Skript selbst löscht, sieht Forge dabei nicht.",
+        "Erlaubst du ein MCP-Werkzeug für den ganzen Auftrag, gilt das nur noch für dieses eine Werkzeug.",
+        "Forge zählt auf deinem PC mit, wie oft Werkzeuge scheitern und wie lange sie dauern. Es sind nur Zahlen, keine Inhalte, und nichts davon wird verschickt."
+      ]
+    },
+    {
       "id": "w87",
       "welle": "87",
       "datum": "2026-12-31",
+      "build": 120,
+      "hotfix": 2,
+      "app": 82,
+      "appHotfix": 1,
       "titel": "Weniger Warten in langen Chats und bei langen Befehlen",
       "punkte": [
         "„Verlauf zusammenfassen“ kürzt nur noch, was das Modell bekommt. Deine alten Nachrichten bleiben im Chat stehen.",

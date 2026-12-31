@@ -309,13 +309,13 @@ export const grepTool: ToolDefinition = {
         const outHits = [...fast.hits]
         if (fast.hitCount >= max) outHits.push(`… (max ${max} Treffer erreicht)`)
         else if (fast.timedOut) outHits.push('… (Zeitlimit 15 s in großem Ordner erreicht – Pfad/glob enger fassen)')
-        return { ok: true, output: outHits.length ? trimOutput(outHits.join('\n'), Math.max(ctx.maxOutputLines, 420), GREP_MAX_CHARS) : 'Keine Treffer.' }
+        return { ok: true, output: outHits.length ? trimOutput(outHits.join('\n'), Math.max(ctx.maxOutputLines, 420), GREP_MAX_CHARS, false, ctx.zahlen?.kuerzung) : 'Keine Treffer.' }
       }
       await walk(root)
     } else await scanFile(root)
     if (hitCount >= max) hits.push(`… (max ${max} Treffer erreicht)`)
     else if (fallbackCapped) hits.push(`… (Suche nach ${scannedFiles.toLocaleString('de-DE')} Dateien / 12 s begrenzt – Unterordner gezielter angeben)`)
     // Welle 27: Zeichen-Grenze (Kontextzeilen koennen viel werden)
-    return { ok: true, output: hits.length ? trimOutput(hits.join('\n'), Math.max(ctx.maxOutputLines, 420), GREP_MAX_CHARS) : 'Keine Treffer.' }
+    return { ok: true, output: hits.length ? trimOutput(hits.join('\n'), Math.max(ctx.maxOutputLines, 420), GREP_MAX_CHARS, false, ctx.zahlen?.kuerzung) : 'Keine Treffer.' }
   }
 }

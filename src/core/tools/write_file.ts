@@ -41,6 +41,7 @@ export const writeFileTool: ToolDefinition = {
     if (typeof bytes === 'string') return { ok: false, output: `Nicht geschrieben: ${rel}. ${bytes}` }
     await mkdir(dirname(abs), { recursive: true })
     await writeFile(abs, bytes)
+    if (alt) ctx.zahlen?.neuGeschrieben(bytes.length) // Welle 88: nur die Zahl - vorhandene Datei ganz neu geschrieben
     // Der geschriebene Inhalt ist dem Modell bekannt: edit_file ohne erneutes read_file erlauben.
     ctx.readCache?.set(abs, hashText(content))
     return { ok: true, output: `geschrieben: ${rel} (${splitLines(content).length} Zeilen)${crlf}` }
