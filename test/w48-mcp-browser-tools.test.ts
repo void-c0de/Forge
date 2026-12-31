@@ -293,9 +293,9 @@ describe('Welle 48: Headless-Browser-Werkzeug (browser_check)', () => {
     expect(red.output).toContain('BROWSER ROT')
   })
 
-  it('hält die gesamte serialisierte Werkzeugliste unter dem Token-Budget von 16950 Zeichen', () => {
+  it('hält die gesamte serialisierte Werkzeugliste unter dem Token-Budget von 17200 Zeichen (Welle 85: +250 für Gedächtnis-Suche und remember)', () => {
     const size = JSON.stringify(toOpenAiTools(ALL_TOOLS)).length
-    expect(size).toBeLessThanOrEqual(16950)
+    expect(size).toBeLessThanOrEqual(17200)
   })
 })
 
@@ -468,8 +468,10 @@ describe('Welle 48: Risiko-basierter Prüfer-Auslöser & <titel>-Härtung', () =
     ).toBe(false)
   })
 
-  it('wiederholt keinen unnötigen Zweitaufruf, wenn das Modell bei Begrüßung nur <titel>…</titel> sendet', async () => {
-    llmSrv = await startMockServer([{ content: '<titel>Kurzer Gruß</titel>' }])
+  // Welle 85: Forge deutet „Hallo!“ nicht mehr als Gruß. Für jede Nachricht gilt dasselbe: ein Neuversuch ohne Nachdenken; ist auch der nur
+  // der Titel, wird der Titeltext zur Antwort (kein Kreisen, kein leeres Ende).
+  it('Antwort nur aus <titel>…</titel>: ein Neuversuch, danach gilt der Titeltext als Antwort', async () => {
+    llmSrv = await startMockServer([{ content: '<titel>Kurzer Gruß</titel>' }, { content: '<titel>Kurzer Gruß</titel>' }])
     const events: RunEvent[] = []
     await new ForgeAgent().startRun(
       {
@@ -488,7 +490,7 @@ describe('Welle 48: Risiko-basierter Prüfer-Auslöser & <titel>-Härtung', () =
       },
       (e) => events.push(e)
     )
-    expect(llmSrv.requests).toHaveLength(1)
+    expect(llmSrv.requests).toHaveLength(2)
     const done = events.find((e): e is Extract<RunEvent, { type: 'done' }> => e.type === 'done')
     expect(done?.status).toBe('success')
     expect(done?.finalMessage).toBe('Kurzer Gruß')

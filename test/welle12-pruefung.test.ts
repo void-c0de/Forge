@@ -73,21 +73,20 @@ describe('Alle Schalter zusammen: keine Endlosschleife, begrenzte Runden', () =>
     // write, verify, 3x Abschluss (2 Ablehnungen ohne rot->gruen), 2 Kritiker-Runden + je ein Abschluss = 9
     // Welle 13c: + 3 Hinweise "Kein Tool-Call" (die sture Antwort hat kein "## Fertig"), danach gilt sie als Abschlussversuch
     expect(srv!.requests.length).toBeLessThanOrEqual(13)
-    expect(guards(ev, 'nudge')).toHaveLength(1) // Welle 74: nach dem Anstoss dieselbe Antwort - sie gilt, kein weiterer Anstoss
+    expect(guards(ev, 'nudge')).toEqual([]) // Welle 85: die Antwort kündigt nichts an, also kein Anstoß
     expect(guards(ev, 'critic')).toHaveLength(2)
-    expect(guards(ev, 'repro').length).toBeGreaterThanOrEqual(2)
+    expect(guards(ev, 'repro')).toEqual([]) // Welle 85: keine Fehler-Absicht aus Worten, also kein verlangter Nachweis
     expectNoVisibleHarness(ev, userInput)
   })
 
-  it('Test-Waechter + Kritiker: stures Loeschen eines Tests endet als incomplete (keine Endlosschleife)', async () => {
+  it('Test-Waechter + Kritiker: stures Loeschen eines Tests - ein Hinweis, dann gilt die Entscheidung des Modells (keine Endlosschleife)', async () => {
     await writeFile(join(cwd, 'm.test.js'), "it('a', () => {})\nit('b', () => {})\n")
     const ev = await run(
       [write("it('a', () => {})\n", 'm.test.js'), write('eins\nzwei\ndrei\n'), verify, ...Array.from({ length: 20 }, () => ({ content: '## Fertig' }))],
       { ...ALL }
     )
-    expect(doneEv(ev).status).toBe('incomplete')
-    expect(guards(ev, 'test_guard').length).toBeGreaterThanOrEqual(3)
-    expect(guards(ev, 'critic')).toHaveLength(0) // Kritiker erst nach bestandenem Test-Waechter
+    expect(doneEv(ev).status).toBe('success')
+    expect(guards(ev, 'test_guard')).toHaveLength(2) // einmal als Hinweis, einmal als Vermerk am Ende
     expect(srv!.requests.length).toBeLessThanOrEqual(10)
   })
 })

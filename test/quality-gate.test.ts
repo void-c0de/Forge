@@ -9,14 +9,12 @@ import { ForgeAgent, HARNESS_REJECT_PREFIX } from '@core/index'
 import { REJECTED_BY_USER } from '@core/agent'
 import type { ChatMessage, RunEvent, RunOptions } from '@core/types'
 import {
-  CRITIC_MAX_ROUNDS, HARNESS_CRITIC_FINDING_PREFIX, HARNESS_CRITIC_PREFIX, HARNESS_REPRO_PREFIX, HARNESS_TEST_GUARD_PREFIX, REPRO_MAX_REJECTIONS, SettingsSchema
+  CRITIC_MAX_ROUNDS, HARNESS_CRITIC_FINDING_PREFIX, HARNESS_CRITIC_PREFIX, HARNESS_TEST_GUARD_PREFIX, SettingsSchema
 } from '@core/types'
 import { buildChangeDiff, criticPrompt, diffRedFlags, parseCriticVerdict, unifiedDiff } from '@core/review/critic'
 import {
-  checkTestGuard, countTestCases, deletedTestFilesByCommand, isTestFile, mergeBaseline, parseTestCount, scanTestChanges, userAllowsTestRemoval
+  checkTestGuard, countTestCases, deletedTestFilesByCommand, isTestFile, mergeBaseline, parseTestCount, scanTestChanges
 } from '@core/verify/testguard'
-import { isFixIntent, REPRO_NOTE, ReproTracker } from '@core/verify/repro'
-import { parseDirectives } from '@core/prompts/directives'
 import { isHarnessMessage, visibleUserText } from '@core/prompts/harness-display'
 
 // ---------------------------------------------------------------------------
@@ -128,45 +126,6 @@ describe('Test-Waechter: Diff-Scan', () => {
     expect(r.ok).toBe(false)
     expect(r.reasons[0]).toContain('vorher 12, jetzt 11')
     expect(checkTestGuard({ baseline: base, current: base, changes: [], deletedByCommand: [] }).ok).toBe(true)
-  })
-  it('Benutzer verlangt selbst das Loeschen/Ueberspringen -> Waechter aus', () => {
-    expect(userAllowsTestRemoval('lösche den veralteten Test für den Export')).toBe(true)
-    expect(userAllowsTestRemoval('skip the flaky tests')).toBe(true)
-    expect(userAllowsTestRemoval('die Tests sind rot, behebe den Fehler')).toBe(false)
-  })
-})
-
-describe('Erst reproduzieren: Absicht und Nachweis', () => {
-  it('nur fix/broken/debug', () => {
-    expect(isFixIntent(parseDirectives('behebe den Fehler im Login').intents)).toBe(true)
-    expect(isFixIntent(parseDirectives('der Build geht nicht').intents)).toBe(true)
-    expect(isFixIntent(parseDirectives('das Programm stürzt ab').intents)).toBe(true)
-    expect(isFixIntent(parseDirectives('füge einen Export-Knopf hinzu').intents)).toBe(false)
-    expect(isFixIntent(parseDirectives('erkläre mir die Architektur').intents)).toBe(false)
-  })
-  it('ReproTracker: rot -> Aenderung -> gruen', () => {
-    const t = new ReproTracker()
-    t.onTarget('node t.js', true) // gruen ohne rot zaehlt nicht
-    expect(t.satisfied()).toBe(false)
-    t.onTarget('node t.js', false)
-    t.onTarget('node  t.js ', true) // gruen ohne Aenderung dazwischen zaehlt nicht
-    expect(t.satisfied()).toBe(false)
-    t.onTarget('node t.js', false)
-    t.onChange()
-    t.onTarget('node t.js', true)
-    expect(t.satisfied()).toBe(true)
-  })
-  it('ReproTracker: volles verify rot vor der ersten Aenderung, danach gruen', () => {
-    const t = new ReproTracker()
-    t.onFullVerify(false, false)
-    t.onChange()
-    t.onFullVerify(true, true)
-    expect(t.satisfied()).toBe(true)
-    const u = new ReproTracker()
-    u.onChange()
-    u.onFullVerify(false, true) // rot erst NACH einer Aenderung -> kein Nachweis des urspruenglichen Fehlers
-    u.onFullVerify(true, true)
-    expect(u.satisfied()).toBe(false)
   })
 })
 
@@ -368,79 +327,31 @@ describe('Test-Waechter (Agent)', () => {
     expect(doneEv(ev)?.status).not.toBe('success')
   })
 
-  it('besteht das Modell darauf, endet der Lauf als incomplete (nicht success)', async () => {
+  // Welle 85: der Wächter nennt die Tatsache einmal; danach gilt die Entscheidung des Modells und der Auftrag endet mit sichtbarem Vermerk
+  it('besteht das Modell darauf, endet der Auftrag nach EINEM Hinweis - mit sichtbarem Vermerk', async () => {
     const ev = await run([
       verify,
       write("it('addiert', () => {})\n", 'm.test.js'),
       verify,
       fertig(), fertig(), fertig(), fertig()
     ], { verifyCommand: CHECK, testGuard: true, userInput: 'Mach die Tests grün.' })
-    expect(doneEv(ev)).toMatchObject({ status: 'incomplete', verifyGreen: false })
-    expect(doneEv(ev).finalMessage).toContain(HARNESS_TEST_GUARD_PREFIX)
+    expect(doneEv(ev).status).toBe('success')
+    const alle = ev.flatMap((e) => (e.type === 'message' ? [e.message] : []))
+    const hinweise = alle.filter((m) => m.role === 'user' && m.content.startsWith(HARNESS_TEST_GUARD_PREFIX))
+    expect(hinweise).toHaveLength(1)
+    expect(hinweise[0]!.content).toMatch(/War das gewünscht, schließ ab; sonst stell sie wieder her\.$/)
+    expect(alle.filter((m) => m.role === 'assistant' && m.content.startsWith('Test-Wächter: '))).toHaveLength(1)
   })
 
-  it('Benutzer will den Test loeschen -> kein Einspruch; ohne testGuard ebenso', async () => {
-    let ev = await run([verify, write("it('addiert', () => {})\n", 'm.test.js'), verify, fertig()], { verifyCommand: CHECK, testGuard: true, userInput: 'Lösche den Test subtrahiert.' })
-    expect(doneEv(ev)).toMatchObject({ status: 'success' })
-    await srv.close()
-    await writeFile(join(cwd, 'm.test.js'), TESTS)
-    ev = await run([verify, write("it('addiert', () => {})\n", 'm.test.js'), verify, fertig()], { verifyCommand: CHECK, userInput: 'Mach die Tests grün.' })
+  it('ohne testGuard kein Einspruch', async () => {
+    const ev = await run([verify, write("it('addiert', () => {})\n", 'm.test.js'), verify, fertig()], { verifyCommand: CHECK, userInput: 'Mach die Tests grün.' })
     expect(doneEv(ev)).toMatchObject({ status: 'success' })
     expect(guards(ev, 'test_guard')).toHaveLength(0)
   })
 })
 
-describe('Erst reproduzieren rot -> gruen (Agent)', () => {
+describe('verify mit target', () => {
   const FIX = 'Behebe den Fehler: in a.txt fehlt drei.'
-
-  it('Fix-Absicht mit rot -> gruen-Nachweis: Hinweis unsichtbar, keine Ablehnung', async () => {
-    const ev = await run([
-      verifyTarget(CHECK_DREI), // rot
-      write('eins\nzwei\ndrei\n'),
-      verifyTarget(CHECK_DREI), // gruen
-      verify,
-      fertig()
-    ], { reproFirst: true, userInput: FIX })
-    const first = userMsgs(ev)[0]
-    expect(first).toContain(REPRO_NOTE)
-    expect(visibleUserText(first)).toBe(FIX)
-    const outs = ev.filter((e) => e.type === 'tool_result').map((e) => (e as { output: string }).output.split('\n')[0])
-    expect(outs[0]).toMatch(/^VERIFY ZIEL ROT \(exit 1\)/)
-    expect(outs[2]).toMatch(/^VERIFY ZIEL GRÜN/)
-    // gezielter Nachweis ist kein volles verify
-    expect(ev.filter((e) => e.type === 'verify_result')).toHaveLength(1)
-    expect(userMsgs(ev).some((c) => c.startsWith(HARNESS_REPRO_PREFIX))).toBe(false)
-    expect(doneEv(ev)).toMatchObject({ status: 'success', verifyGreen: true })
-  })
-
-  it('volles verify rot vor dem Fix reicht als Nachweis', async () => {
-    const ev = await run([verify, write('eins\nzwei\ndrei\n'), verify, fertig()], { reproFirst: true, userInput: FIX })
-    expect(userMsgs(ev).some((c) => c.startsWith(HARNESS_REPRO_PREFIX))).toBe(false)
-    expect(doneEv(ev)).toMatchObject({ status: 'success' })
-  })
-
-  it('ohne Nachweis: Ablehnung, Rundenbegrenzung, danach Abschluss mit Warnung', async () => {
-    const ev = await run([write('eins\nzwei\ndrei\n'), verify, fertig(), fertig(), fertig()], { reproFirst: true, userInput: FIX })
-    const rej = userMsgs(ev).filter((c) => c.startsWith(`${HARNESS_REPRO_PREFIX}: Abschluss nicht akzeptiert`))
-    expect(rej).toHaveLength(REPRO_MAX_REJECTIONS)
-    expect(guards(ev, 'repro').at(-1)!.detail).toContain('ohne rot→grün-Nachweis abgeschlossen')
-    expect(doneEv(ev)).toMatchObject({ status: 'success', verifyGreen: true })
-    expect(srv.requests).toHaveLength(5)
-  })
-
-  it('greift nur bei Fix-Absicht (Feature: kein Hinweis, keine Ablehnung)', async () => {
-    const ev = await run([write('eins\nzwei\ndrei\n'), verify, fertig()], { reproFirst: true, userInput: 'Füge in a.txt eine Zeile drei hinzu.' })
-    expect(userMsgs(ev)[0]).not.toContain(HARNESS_REPRO_PREFIX)
-    expect(guards(ev, 'repro')).toHaveLength(0)
-    expect(doneEv(ev)).toMatchObject({ status: 'success' })
-    expect(srv.requests).toHaveLength(3)
-  })
-
-  it('reproFirst aus: Fix ohne Nachweis wird angenommen', async () => {
-    const ev = await run([write('eins\nzwei\ndrei\n'), verify, fertig()], { userInput: FIX })
-    expect(userMsgs(ev)[0]).not.toContain(HARNESS_REPRO_PREFIX)
-    expect(doneEv(ev)).toMatchObject({ status: 'success' })
-  })
 
   it('verify mit target fragt im Modus manual nach (beliebiger Befehl), verify ohne target nicht', async () => {
     const asked: string[] = []

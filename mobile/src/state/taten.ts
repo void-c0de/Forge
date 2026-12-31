@@ -114,9 +114,10 @@ export async function merken(titel: string, projekt: string | null = null): Prom
   if (p?.id) memSetzen((m) => [p, ...m.filter((x) => x.id !== p.id)])
   return !!p
 }
-export async function punktAendern(id: string, aenderung: { title?: string; body?: string; project?: string | null }): Promise<boolean> {
+export async function punktAendern(id: string, aenderung: { title?: string; body?: string; project?: string | null; tags?: string[]; /** Welle 85: „In jedem Chat zeigen“ an (benutzer) bzw. aus (null) */ art?: 'benutzer' | null }): Promise<boolean> {
   const alt = getState().memory
-  memSetzen((m) => m.map((x) => (x.id === id ? { ...x, ...aenderung } : x)))
+  const { art, ...rest } = aenderung
+  memSetzen((m) => m.map((x) => { if (x.id !== id) return x; const n = { ...x, ...rest }; if (art) n.art = art; else if (art === null && n.art === 'benutzer') delete n.art; return n }))
   const p = await versuch(async () => (await call<MemoryPoint | null>(CH.MEMORY_UPDATE, { id, ...aenderung })) ?? true, 'Speichern ging nicht')
   if (!p) set({ memory: alt })
   return !!p

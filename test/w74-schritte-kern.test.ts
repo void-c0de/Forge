@@ -92,9 +92,12 @@ describe('laufender Befehl', () => {
 })
 
 describe('Gedaechtnis und Bilder', () => {
-  it('meldet die Eintraege, die der Lauf mitbekommen hat (Zeile "Erinnert")', async () => {
+  it('Welle 85: meldet nur die Eintraege, die das Modell wirklich gelesen hat (Zeile "Erinnert")', async () => {
     const p = { id: 'aaaaaaaa', title: 'Zeilen in zeit.ts immer klein schreiben', body: 'Regel fuer zeit.ts.', tags: ['regel'], links: [], project: null, createdAt: 1, updatedAt: 1, uses: 1 } as MemoryPoint
-    const { events } = await lauf([FERTIG], { memory: { recall: () => [p], remember: () => p } as unknown as MemoryApi, userInput: 'Ergänze in zeit.ts eine Zeile, klein geschrieben.' })
+    const memory: MemoryApi = { list: () => [p], remember: () => p, read: () => [p] }
+    // nur beigelegt (Überblick) zählt nicht - erst das Nachlesen
+    expect((await lauf([FERTIG], { memory, userInput: 'Ergänze in zeit.ts eine Zeile, klein geschrieben.' })).events.some((x) => x.type === 'memory_applied')).toBe(false)
+    const { events } = await lauf([{ toolCalls: [{ name: 'search_docs', arguments: { source: 'gedächtnis', query: 'aaaa' } }] }, FERTIG], { memory, userInput: 'Ergänze in zeit.ts eine Zeile, klein geschrieben.' })
     const e = events.find((x) => x.type === 'memory_applied') as Extract<RunEvent, { type: 'memory_applied' }>
     expect(e.points.map((x) => x.title)).toEqual([p.title])
     expect(e.tokens).toBeGreaterThan(0)

@@ -156,11 +156,11 @@ describe('Ganzer Chat: derselbe Wert in jedem Request (KV-Cache)', () => {
   const write = { toolCalls: [{ name: 'write_file', arguments: { path: 'a.txt', content: 'eins\nzwei\ndrei\n' } }] }
   const verify: MockTurn = { toolCalls: [{ name: 'verify', arguments: {} }] }
 
-  it('Hauptrunden (adaptiv), Kritiker, Lernen, Vorwaermen, Zusammenfassung: alle "high", keine 400', async () => {
+  it('Hauptrunden (adaptiv), Kritiker, Vorwaermen, Zusammenfassung: alle "high", keine 400 (Welle 85: ohne Lernaufruf)', async () => {
     const memDir = await mkdtemp(join(tmpdir(), 'forge-w31e-mem-'))
     try {
       const mem = new MemoryStore(() => memDir)
-      srv = await startMockServer([read, write, verify, F(), { content: 'OK – nichts zu beanstanden.' }, F('nach Kritik'), { content: 'Regel: a.txt endet mit drei.' }, { content: 'w' }, { content: 'Zusammenfassung: a.txt ergänzt.' }])
+      srv = await startMockServer([read, write, verify, F(), { content: 'OK – nichts zu beanstanden.' }, F('nach Kritik'), { content: 'w' }, { content: 'Zusammenfassung: a.txt ergänzt.' }])
       srv.setEngine({ qwen4Strict: true })
       const agent = new ForgeAgent()
       const o = baseOpts(srv.url, { memory: mem, criticReview: true, model: cfg(srv.url, { thinking: 'adaptive' }) })
@@ -174,7 +174,8 @@ describe('Ganzer Chat: derselbe Wert in jedem Request (KV-Cache)', () => {
         const s = json(r.body.messages)
         return s.includes('Fasse den bisherigen Verlauf') ? 'zusammenfassung' : s.includes('[Harness] Kritiker-Runde') ? 'kritiker' : s.includes('[Harness] Lernspeicher') ? 'lernen' : r.body.max_tokens === 1 ? 'vorwaermen' : r.body.tools ? 'lauf' : 'neben'
       })
-      expect(kinds).toEqual(expect.arrayContaining(['lauf', 'kritiker', 'lernen', 'vorwaermen', 'zusammenfassung']))
+      expect(kinds).toEqual(expect.arrayContaining(['lauf', 'kritiker', 'vorwaermen', 'zusammenfassung']))
+      expect(kinds).not.toContain('lernen')
       for (const r of srv.requests) {
         expect(r.body.reasoning_effort).toBe('high')
         expect(r.body.chat_template_kwargs).toEqual({ reasoning_effort: 'high' })

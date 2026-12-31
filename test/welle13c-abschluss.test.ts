@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
 import { ForgeAgent, HARNESS_REJECT_PREFIX } from '@core/index'
-import { isAnswerOnlyRequest, isFinishClaim, isUserQuestion, openNoteItems, originalTaskFrom, readBudgetNote, stageNote, isRawArgs } from '@core/agent'
+import { isFinishClaim, isUserQuestion, originalTaskFrom, readBudgetNote, stageNote, isRawArgs } from '@core/agent'
 import {
   HARNESS_NUDGE, HARNESS_NUDGE_PREFIX, HARNESS_TODO_PREFIX, HARNESS_TOOLCALL_PREFIX, HARNESS_CRITIC_PREFIX, HARNESS_EFFORT_PREFIX, NUDGE_MAX, RUN_END_HEADING,
   REASONING_BUDGET_MESSAGE, SETTINGS_VERSION, SettingsSchema, migrateSettings, DEFAULT_MAX_TOOL_ROUNDS, VERIFY_TIMEOUT, TASKS_TOOL,
@@ -16,8 +16,6 @@ import { REFLECT_HELD_FINISH, REFLECT_REQUEST } from '@core/review/reflection'
 import { parseToolCallsFromText, hasToolCallMarkup } from '@core/llm/toolcall-parser'
 import { ALL_TOOLS } from '@core/index'
 import { parseTasks, parseTaskStatus, setTasksTool, openTaskTitles } from '@core/tools/set_tasks'
-import { effortFromHistory } from '@core/prompts/effort'
-import { matchRules, parseDirectives, isKnowledgeQuestion } from '@core/prompts/directive-patterns'
 import { buildSystemPrompt } from '@core/prompts/system'
 import { SUMMARY_PREFIX, SUMMARY_TASK_LABEL, SUMMARY_HARNESS_PREFIX, taskTextOf } from '@core/context/compressor'
 import { runEndToast } from '@core/run-end'
@@ -88,7 +86,7 @@ describe('Abschluss-Semantik (Punkt 1)', () => {
   })
 
   it('auch nach gruenem verify: "Teil 1 erledigt, jetzt Teil 2" beendet NICHT', async () => {
-    const ev = await run([write('eins\nzwei\ndrei\n'), verify, { content: 'Teil 1 ist erledigt. Jetzt kommt Teil 2.' }, write('eins\nzwei\ndrei\nvier\n', 'a.txt'), verify, F()])
+    const ev = await run([write('eins\nzwei\ndrei\n'), verify, { content: 'Teil 1 ist erledigt. Als Nächstes kommt Teil 2.' }, write('eins\nzwei\ndrei\nvier\n', 'a.txt'), verify, F()])
     expect(guards(ev, 'nudge')).toHaveLength(1)
     expect(doneEv(ev)?.status).toBe('success')
     expect(await readFile(join(cwd, 'a.txt'), 'utf8')).toContain('vier')
@@ -128,7 +126,7 @@ describe('Abschluss-Semantik (Punkt 1)', () => {
   })
 
   it(`hoechstens ${NUDGE_MAX} Hinweise je Lauf, danach gilt die Antwort als Abschlussversuch (ohne Aenderung: success)`, async () => {
-    const t: MockTurn = { content: 'Ich denke noch nach.' }
+    const t: MockTurn = { content: 'Ich schaue noch nach.' } // Welle 85: angestoßen wird nur eine Ankündigung
     const ev = await run([t, t, t, t])
     expect(guards(ev, 'nudge')).toHaveLength(NUDGE_MAX)
     expect(doneEv(ev)?.status).toBe('success')
@@ -136,21 +134,23 @@ describe('Abschluss-Semantik (Punkt 1)', () => {
   })
 
   it('Hinweis-Zaehler zurueck bei Fortschritt (neue Aenderung)', async () => {
-    const t: MockTurn = { content: 'Weiter geht es gleich.' }
+    const t: MockTurn = { content: 'Als Nächstes geht es weiter.' }
     const ev = await run([t, t, t, write('eins\nzwei\ndrei\n'), t, F()])
     // 3 Hinweise vor der Aenderung, danach wieder einer (statt Abschlussversuch)
     expect(guards(ev, 'nudge')).toHaveLength(4)
     expect(doneEv(ev)).toMatchObject({ status: 'success', verifyGreen: true })
   })
 
-  it('leere Antwort: einmal ohne Nachdenken neu, dann Hinweis statt "fertig"', async () => {
+  it('leere Antwort: einmal ohne Nachdenken neu; ist auch die leer, endet der Auftrag sichtbar mit „keine Antwort“ (Welle 85: kein Anstoß)', async () => {
     const ev = await run([{ reasoning: 'nur gedacht', content: '' }, { reasoning: 'wieder', content: '' }, write('eins\nzwei\ndrei\n'), F()], { model: { thinking: 'adaptive' } as RunOptions['model'] })
     expect(srv!.requests[1].body.chat_template_kwargs).toMatchObject({ enable_thinking: false })
-    expect(guards(ev, 'nudge')).toHaveLength(1)
-    expect(doneEv(ev)?.status).toBe('success')
+    expect(srv!.requests).toHaveLength(2)
+    expect(guards(ev, 'nudge')).toHaveLength(0)
+    expect(doneEv(ev)).toMatchObject({ status: 'incomplete', reason: 'no_answer', canContinue: true })
+    expect(msgs(ev).filter((m) => m.role === 'assistant').map((m) => m.content)).toContain('Das Modell hat keine Antwort geliefert. Bitte die Nachricht noch einmal senden.')
   })
 
-  it('Hilfsfunktionen: ## Fertig, Rueckfrage, reine Frage', () => {
+  it('Hilfsfunktionen: ## Fertig, Rueckfrage', () => {
     expect(isFinishClaim('## Fertig\n- Geändert: a.txt')).toBe(true)
     expect(isFinishClaim('Text\n### Erledigt')).toBe(true)
     expect(isFinishClaim('**Fertig** – alles gut')).toBe(true)
@@ -160,14 +160,6 @@ describe('Abschluss-Semantik (Punkt 1)', () => {
     expect(isUserQuestion('Möchtest du Variante A oder B?')).toBe(true)
     expect(isUserQuestion('Was ist die Ursache? Ich lese jetzt main.ts.')).toBe(false)
     expect(isUserQuestion('Was ist die Ursache?')).toBe(false) // rhetorisch, nicht an den Benutzer
-    expect(isAnswerOnlyRequest('Was steht in a.txt?', ['question'])).toBe(true)
-    expect(isAnswerOnlyRequest('Warum geht der Test nicht? Erkläre es mir.', ['broken', 'explain'])).toBe(true)
-    expect(isAnswerOnlyRequest('Kannst du den Login fixen?', ['fix'])).toBe(false)
-    expect(isAnswerOnlyRequest('der Build geht nicht', ['broken'])).toBe(false)
-    expect(isAnswerOnlyRequest('weiter', ['confirm'])).toBe(false)
-    expect(isAnswerOnlyRequest('Kannst du die Funktion parse in parseAll umbenennen?', [])).toBe(false) // hoefliche Bitte = Auftrag
-    expect(isAnswerOnlyRequest('Kannst du mir sagen, wo die Config geladen wird?', ['question'])).toBe(true)
-    expect(isAnswerOnlyRequest('Wo wird die Config geladen?', [])).toBe(true)
   })
 })
 
@@ -176,7 +168,7 @@ describe('Offene Todos und Notizen (Punkt 2)', () => {
     const ev = await run([
       todo([{ title: 'Zeile drei ergänzen' }, { title: 'Prüfen' }]),
       write('eins\nzwei\ndrei\n'),
-      { content: 'Die Zeile ist drin.' }, // kein ## Fertig -> Hinweis
+      { content: 'Ich prüfe die Zeile noch.' }, // Ankündigung ohne Aufruf -> Hinweis
       F('- Geändert: a.txt'), // offene Punkte -> abgelehnt mit Liste
       todo([{ title: 'Zeile drei ergänzen', status: 'done' }, { title: 'Prüfen', status: 'done' }]),
       F('- Geändert: a.txt')
@@ -196,9 +188,9 @@ describe('Offene Todos und Notizen (Punkt 2)', () => {
     expectValidHistory()
   })
 
-  it('stur offene Punkte ohne Kritiker: nach 3 Ablehnungen incomplete mit Grund open_todos und "Weiter"', async () => {
+  it('stur offene Punkte ohne Kritiker: EIN Hinweis, dann incomplete mit Grund open_todos und "Weiter" (Welle 85)', async () => {
     const ev = await run([todo([{ title: 'Doku ergänzen' }]), write('eins\nzwei\ndrei\n'), F(), F(), F(), F(), F()])
-    expect(userMsgs(ev).filter((c) => c.startsWith(HARNESS_TODO_PREFIX)).length).toBe(3)
+    expect(userMsgs(ev).filter((c) => c.startsWith(HARNESS_TODO_PREFIX)).length).toBe(1)
     expect(doneEv(ev)).toMatchObject({ status: 'incomplete', reason: 'open_todos', canContinue: true })
     const end = msgs(ev).filter((m) => m.role === 'assistant').at(-1)!
     expect(end.content.startsWith(RUN_END_HEADING)).toBe(true)
@@ -222,12 +214,10 @@ describe('Offene Todos und Notizen (Punkt 2)', () => {
     expect(doneEv(ev)?.status).toBe('success')
   })
 
-  it('Notizblock: unerledigte Checkbox verhindert den Abschluss', async () => {
+  it('Welle 85: der Notizblock wird nicht mehr nach „TODO“ oder offenen Kästchen durchsucht', async () => {
     const note = (text: string): MockTurn => ({ toolCalls: [{ name: 'notes', arguments: { action: 'set', text } }] })
-    const ev = await run([note('- [x] lesen\n- [ ] Zeile drei schreiben'), write('eins\nzwei\ndrei\n'), F(), note('- [x] lesen\n- [x] Zeile drei schreiben'), F()], { notes: true })
-    const rej = userMsgs(ev).filter((c) => c.startsWith(HARNESS_TODO_PREFIX))
-    expect(rej).toHaveLength(1)
-    expect(rej[0]).toContain('Notizblock: Zeile drei schreiben')
+    const ev = await run([note('- [x] lesen\n- [ ] Zeile drei schreiben\nTODO: Doku'), write('eins\nzwei\ndrei\n'), F()], { notes: true })
+    expect(userMsgs(ev).filter((c) => c.startsWith(HARNESS_TODO_PREFIX))).toEqual([])
     expect(doneEv(ev)?.status).toBe('success')
   })
 
@@ -253,7 +243,6 @@ describe('Offene Todos und Notizen (Punkt 2)', () => {
     const no = await setTasksTool.run({ todo: true, tasks: [{ title: 'A' }] }, ctx())
     expect(no.ok).toBe(false)
     expect(no.output).toContain('nicht verfügbar')
-    expect(openNoteItems('- [ ] eins\n- [x] zwei\nTODO: drei\nnormal')).toEqual(['Notizblock: eins', 'Notizblock: drei'])
   })
 })
 
@@ -303,13 +292,12 @@ describe('Harness-Texte verlangen den Tool-Call im selben Schritt (Punkt 4)', ()
     expect(REASONING_BUDGET_MESSAGE).toContain('next tool call')
     expect(REASONING_BUDGET_MESSAGE).not.toContain('write the final answer')
     const sys = buildSystemPrompt('/p', 'npm test', '', '', { stages: true })
-    expect(sys).toContain('Eine Antwort ohne Tool-Call beendet den Auftrag – nur wenn wirklich fertig')
-    expect(sys).toContain('vor der ersten Änderung kurz nachfragen')
+    expect(sys).toContain('Eine Antwort ohne Werkzeug-Aufruf beendet deinen Zug. Ist noch etwas zu tun, ruf im selben Schritt das nächste Werkzeug auf.')
     expect(sys).toContain('todo=true')
     // KV-Cache: stabil (gleiche Eingaben -> byte-gleich); Welle 72: ein Text fuer alle Modi
     expect(buildSystemPrompt('/p', 'npm test', '', '', { stages: true })).toBe(sys)
-    expect(sys).toContain('Bei plan bzw. „nur lesen“ änderst du nichts')
-    expect(stageNote(1, 2, { id: 't1', title: 'A', files: [], status: 'open' }, [])).toContain('## Fertig')
+    expect(sys).toContain('bei plan änderst du nichts und führst nichts aus')
+    expect(stageNote(1, 2, { id: 't1', title: 'A', files: [], status: 'open' }, [])).not.toContain('## Fertig') // Welle 85
   })
 
   it('KV-Cache: Systemprompt und Tool-Liste bleiben ueber Hinweis-Runden byte-gleich', async () => {
@@ -325,33 +313,6 @@ describe('Harness-Texte verlangen den Tool-Call im selben Schritt (Punkt 4)', ()
       const cur = srv!.requests[i].body.messages as object[]
       expect(JSON.stringify(cur.slice(0, prev.length))).toBe(JSON.stringify(prev))
     }
-  })
-})
-
-describe('Denkstufe bei "weiter" und Fragen (Punkt 5)', () => {
-  it('"weiter" uebernimmt die Stufe des vorigen Laufs (gleicher Agent und aus dem Verlauf)', async () => {
-    const agent = new ForgeAgent()
-    const history: ChatMessage[] = []
-    srv = await startMockServer([F('Teil 1'), F('Teil 2'), F('Teil 3')])
-    const hard = 'Debugge den Absturz in parser.c, lexer.c und main.c: das Programm stürzt beim Start ab.'
-    await agent.startRun(opts(srv.url, { userInput: hard, effortHints: true, verifyCommand: GREEN, model: { thinking: 'adaptive' } as RunOptions['model'] }), (e) => { if (e.type === 'message') history.push(e.message) })
-    expect(history[0].content).toContain(`${HARNESS_EFFORT_PREFIX}: hoch`)
-    const ev2: RunEvent[] = []
-    await agent.startRun(opts(srv.url, { userInput: 'weiter', messages: [...history], effortHints: true, verifyCommand: GREEN, model: { thinking: 'adaptive' } as RunOptions['model'] }), (e) => { ev2.push(e); if (e.type === 'message') history.push(e.message) })
-    const u2 = msgs(ev2).find((m) => m.role === 'user')!
-    expect(u2.content).toContain(`${HARNESS_EFFORT_PREFIX}: hoch (wie im vorigen Lauf)`)
-    // neuer Agent (z. B. nach Neustart): Stufe aus dem Verlauf
-    const ev3: RunEvent[] = []
-    await new ForgeAgent().startRun(opts(srv.url, { userInput: 'mach weiter', messages: [...history], effortHints: true, verifyCommand: GREEN, model: { thinking: 'adaptive' } as RunOptions['model'] }), (e) => ev3.push(e))
-    expect(msgs(ev3).find((m) => m.role === 'user')!.content).toContain(`${HARNESS_EFFORT_PREFIX}: hoch`)
-  })
-
-  it('effortFromHistory: letzte echte Nutzer-Nachricht und Eskalation danach', () => {
-    const m = (role: ChatMessage['role'], content: string): ChatMessage => ({ role, content, createdAt: 1 })
-    expect(effortFromHistory([])).toBeNull()
-    expect(effortFromHistory([m('user', 'Aufgabe\n\n[Harness] Denkaufwand: niedrig (Reasoning effort: low).'), m('assistant', 'ok')])).toBe('leicht')
-    expect(effortFromHistory([m('user', 'Aufgabe'), m('user', '[Harness] Denkaufwand für diese Runde: sehr hoch (Reasoning effort: xhigh).')])).toBe('schwer')
-    expect(effortFromHistory([m('user', 'alte\n\n[Harness] Denkaufwand: hoch'), m('user', 'neue Aufgabe ohne Hinweis')])).toBe('mittel')
   })
 })
 
@@ -459,7 +420,7 @@ describe('Kontinuitaet (Punkt 9)', () => {
       { role: 'assistant', content: `${RUN_END_HEADING}\nDas Rundenlimit ist erreicht.`, createdAt: 2 }
     ]
     expect(originalTaskFrom(history)).toBe('Ergänze in a.txt die Zeile drei und prüfe sie.')
-    const ev = await run([write('eins\nzwei\ndrei\n'), verify, F('- Geändert: a.txt'), { content: 'KRITIK OK' }], { userInput: 'weiter', messages: history, criticReview: true })
+    const ev = await run([write('eins\nzwei\ndrei\n'), verify, F('- Geändert: a.txt'), { content: 'KRITIK OK' }], { userInput: 'weiter', fortsetzen: 'weiter', messages: history, criticReview: true })
     const critic = srv!.requests.find((r) => JSON.stringify(r.body.messages).includes(HARNESS_CRITIC_PREFIX))!
     const prompt = (critic.body.messages as { content: string }[]).at(-1)!.content
     expect(prompt).toContain('Ergänze in a.txt die Zeile drei und prüfe sie.')
@@ -478,7 +439,7 @@ describe('Kontinuitaet (Punkt 9)', () => {
     const hints = userMsgs(ev).filter((c) => c.startsWith('[Harness] Etappe 1/2'))
     expect(hints).toHaveLength(2)
     expect(hints[1]).toContain('Zweiter Versuch')
-    expect(hints[1]).toContain('keine Datei geändert')
+    expect(hints[1]).toContain('Im ersten Versuch: kein Werkzeug-Aufruf und keine geänderte Datei.')
     const final = (ev.filter((e) => e.type === 'tasks') as Extract<RunEvent, { type: 'tasks' }>[]).at(-1)!.tasks
     expect(final.map((t) => t.status)).toEqual(['done', 'done'])
     expect(doneEv(ev)?.status).toBe('success')
@@ -487,7 +448,7 @@ describe('Kontinuitaet (Punkt 9)', () => {
   it('"weiter" bei Etappen: Etappen-Hinweis nennt die urspruengliche Aufgabe', async () => {
     const SET = { toolCalls: [{ name: TASKS_TOOL, arguments: { tasks: [{ title: 'a.txt ergänzen', files: ['a.txt'] }] } }] }
     const history: ChatMessage[] = [{ role: 'user', content: 'Baue Parser, Lexer und Tests.', createdAt: 1 }, { role: 'assistant', content: 'Soll ich anfangen?', createdAt: 2 }]
-    await run([SET, write('eins\nzwei\ndrei\n'), F()], { userInput: 'ja, mach', messages: history, verifyCommand: GREEN })
+    await run([SET, write('eins\nzwei\ndrei\n'), F()], { userInput: 'weiter', fortsetzen: 'weiter', messages: history, verifyCommand: GREEN })
     const stageReq = srv!.requests[1].body.messages as { content: string }[]
     expect(stageReq.at(-1)!.content).toContain('Ursprüngliche Aufgabe: Baue Parser, Lexer und Tests.')
   })
@@ -530,50 +491,10 @@ describe('Kontinuitaet (Punkt 9)', () => {
   })
 })
 
-describe('Stichwoerter (Punkt 10)', () => {
-  const ids = (t: string): string[] => matchRules(t).map((h) => h.rule.id)
-  const CASES: [string, string[], string[]][] = [
-    // [Satz, muss enthalten, darf nicht enthalten]
-    ['ändere nichts an den Tests, fixe X', ['fix'], ['readOnly']],
-    ['an den Tests nichts ändern, behebe den Login', ['fix'], ['readOnly']],
-    ['Fixe X und ändere nichts anderes', ['fix'], ['readOnly']],
-    ['nicht nur lesen, sondern auch fixen', ['fix'], ['readOnly']],
-    ['nur lesen bitte', ['readOnly'], []],
-    ['Analysiere den Code, nichts ändern', ['readOnly'], []],
-    ['ändere nichts', ['readOnly'], []],
-    ['schließe nicht ohne verify ab', [], ['noVerify']],
-    ['der Parser stürzt ohne Prüfung der Eingabe ab', [], ['noVerify']],
-    ['du musst nicht prüfen, ob die Datei existiert', [], ['noVerify']],
-    ['ohne verify', ['noVerify'], []],
-    ['nicht prüfen', ['noVerify'], []],
-    ['plane kurz und setze es dann um', [], ['plan']],
-    ['Plane die Umstellung, ändere noch nichts', ['plan'], []],
-    ['erstelle einen Plan', ['plan'], []],
-    ['wo wird die Config geladen? ändere sie auf JSON', [], ['question']],
-    ['wie erstelle ich einen Branch?', ['question'], []],
-    ['welche Dateien muss ich ändern?', ['question'], []]
-  ]
-  it.each(CASES)('„%s“', (t, yes, no) => {
-    const got = ids(t)
-    for (const y of yes) expect(got, got.join(',')).toContain(y)
-    for (const x of no) expect(got, got.join(',')).not.toContain(x)
-  })
-  it('readOnly/noVerify wirken nur ohne Objekt/Verneinung (parseDirectives)', () => {
-    expect(parseDirectives('ändere nichts an den Tests, fixe den Login').readOnly).toBeUndefined()
-    expect(parseDirectives('Analysiere nur, nichts ändern').readOnly).toBe(true)
-    expect(parseDirectives('beende nie ohne verify').noVerify).toBeUndefined()
-  })
-  it('Wissensfrage nur ohne Projekt-/Fehlerbezug', () => {
-    expect(isKnowledgeQuestion('was ist ein Mutex?')).toBe(true)
-    expect(isKnowledgeQuestion('was ist ein Exit Code?')).toBe(true)
-    expect(isKnowledgeQuestion('was bedeutet TS2345?')).toBe(false)
-    expect(isKnowledgeQuestion('was heißt error: x is not a function?')).toBe(false)
-  })
-})
-
 describe('Hilfstexte', () => {
-  it('HARNESS_NUDGE nennt Tool-Call und ## Fertig', () => {
+  it('HARNESS_NUDGE nennt die Tatsache (angekündigt, kein Aufruf) und verlangt kein ## Fertig mehr', () => {
     expect(HARNESS_NUDGE.startsWith(HARNESS_NUDGE_PREFIX)).toBe(true)
-    expect(HARNESS_NUDGE).toContain('## Fertig')
+    expect(HARNESS_NUDGE).toContain('kein Werkzeug aufgerufen')
+    expect(HARNESS_NUDGE).not.toContain('## Fertig')
   })
 })

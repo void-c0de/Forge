@@ -147,9 +147,9 @@ describe('Welle 22 Punkt 1: header-only C++ erkennen, Tests als .cpp mit g++ -st
 })
 
 describe('Welle 22 Punkt 2: Blind-Tester bekommt Aufgabe und Spezifikation im vollen Wortlaut', () => {
-  it('erster Benutzerauftrag + spaetere Ergaenzungen; Fortsetzungen zaehlen nicht', () => {
+  it('erster Benutzerauftrag + spaetere Ergaenzungen; der Knopf „Weitermachen“ zaehlt nicht', () => {
     const m = (content: string, role: ChatMessage['role'] = 'user'): ChatMessage => ({ role, content, createdAt: 1 })
-    const msgs = [m('Lies AUFGABE.md und setze alles um.'), m('…', 'assistant'), m('weiter'), m('Mach die Tests grün.'), m('## Fertig', 'assistant')]
+    const msgs = [m('Lies AUFGABE.md und setze alles um.'), m('…', 'assistant'), { ...m('weiter'), fortsetzt: 'weiter' as const }, m('Mach die Tests grün.'), m('## Fertig', 'assistant')]
     const t = taskFromMessages(msgs)
     expect(t.startsWith('Lies AUFGABE.md und setze alles um.')).toBe(true)
     expect(t).toContain('Mach die Tests grün.')

@@ -69,7 +69,7 @@ export const SEITEN: readonly Seite[] = [
         block('verbindung', 'Verbindung prüfen', 'Fragt den Server nach Modell und Kontextfenster.', [], { suche: 'testen probe' })
       ] },
       { id: 'denken', titel: 'Nachdenken', felder: [
-        sch('agent.effortHints', 'Nachdenken anpassen', 'Bei leichten Aufträgen kurz, nach Fehlern länger.', 'Forge schätzt, wie schwer ein Auftrag ist. Ist die Prüfung zweimal rot, denkt das Modell besonders gründlich. Wirkt nicht, wenn Nachdenken aus ist.', { suche: 'denkaufwand nach schwierigkeit' }),
+        sch('agent.effortHints', 'Nachdenken anpassen', 'Nach Fehlern denkt das Modell länger nach.', 'Ist die Prüfung zweimal rot, denkt das Modell besonders gründlich. Wie schwer dein Auftrag ist, schätzt Forge nicht mehr aus deinen Worten. Wirkt nicht, wenn Nachdenken aus ist.', { suche: 'denkaufwand nach schwierigkeit' }),
         wahl('model.thinking', 'Wann nachdenken', 'Zu Beginn und beim Wechsel des Ansatzes reicht fast immer.', [['adaptive', 'Zu Beginn und nach Fehlern'], ['auto', 'Vor jedem Schritt'], ['off', 'Nie, am schnellsten']], { sonst: 'adaptive', suche: 'adaptiv denken', mehr: 'Lässt sich das Nachdenken bei einem Modell nicht abschalten, hält Forge es stattdessen kurz.' }),
         wahl('model.reasoningEffort', 'Wie viel nachdenken', 'Vorgabe für neue Chats. Je Chat stellst du es im Modell-Menü um.', [['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh']], { sonst: 'medium', stufen: true, suche: 'wie gründlich denk-aufwand denkstufe effort niedrig mittel hoch sehr hoch', mehr: 'Die Wörter kommen vom Modell und gehen genau so an das Modell. Angeboten wird, was das Modell für neue Chats kennt. Kennt ein anderes Modell die Stufe nicht, nimmt Forge dort die nächstliegende oder seine eigene Vorgabe.' })
       ] }
@@ -136,8 +136,7 @@ export const SEITEN: readonly Seite[] = [
       ] },
       { id: 'tests', titel: 'Tests und zweite Prüfung', felder: [
         sch('agent.criticSkipGreen', 'Gegenlesen auslassen, wenn alles grün ist', 'Nur wenn auch nichts offen und nichts auffällig ist.', 'Spart eine Runde Nachdenken. Etwas seltener fällt auf, wenn etwas grün, aber unvollständig ist.', { sonst: true, suche: 'kritiker überspringen', braucht: 'agent.criticReview' }),
-        sch('agent.testGuard', 'Tests schützen', 'Kein „Fertig“, wenn Tests verschwinden oder abgeschwächt wurden.', 'Bittest du selbst darum, Tests zu löschen, gilt das für diesen Auftrag nicht.', { suche: 'test-wächter skip' }),
-        sch('agent.reproFirst', 'Fehler erst zeigen, dann beheben', 'Erst rot, dann derselbe Befehl grün. Nur wenn du einen Fehler meldest.', undefined, { suche: 'reproduzieren' }),
+        sch('agent.testGuard', 'Tests schützen', 'Verschwinden Tests oder werden sie abgeschwächt, sagt Forge es dem Modell.', 'Forge nennt es dem Modell einmal. Bleibt es dabei, steht „Test-Wächter“ sichtbar am Ende des Auftrags.', { suche: 'test-wächter skip' }),
         sch('agent.reflection', 'Nach Rot erst die Ursache nennen', 'Vermutung, Beleg und geplante Änderung, bevor weiter geändert wird.', undefined, { suche: 'reflexion hypothese' }),
         wahl('agent.prueferYield', 'Neuer Auftrag während der zweiten Prüfung', 'Was dann geschehen soll. Nach deinem Auftrag geht die Prüfung weiter.', [['ask', 'Nachfragen'], ['pause', 'Prüfung sofort pausieren'], ['wait', 'Schritt zu Ende prüfen']], { sonst: 'ask', suche: 'prüfer pausieren' }),
         sch('agent.prueferRegression', 'Diese Tests immer mitlaufen lassen', 'Damit ein späterer Auftrag nichts kaputt macht, was schon belegt war.', undefined, { sonst: true, suche: 'prüftests regression' }),
@@ -162,8 +161,8 @@ export const SEITEN: readonly Seite[] = [
         block('hooks', 'Freigegebene Befehle je Projekt', 'Ändert sich der Befehl, fragt Forge neu.', [], { suche: 'hooks afteredit beforecommand onfinish', mehr: 'afterEdit läuft nach jeder Änderung einer Datei, beforeCommand vor jedem Befehl (endet er mit Fehler, ist der Befehl gesperrt), onFinish nach einem geglückten Auftrag.' })
       ] },
       { id: 'stichwoerter', titel: 'Stichwörter', felder: [
-        sch('agent.directives', 'Stichwörter erkennen', '„nur lesen“, „antworte kurz“, Dateinamen und andere Absichten in deiner Nachricht.', undefined, { suche: 'direktiven' }),
-        sch('ui.highlightKeywords', 'Beim Tippen hervorheben', 'So siehst du vor dem Senden, was Forge versteht.', undefined, { sonst: true, braucht: 'agent.directives' }),
+        sch('agent.directives', 'Stichwörter erkennen', '„Prüfbefehl: …“ in einer eigenen Zeile und deine eigenen Stichwörter.', undefined, { suche: 'direktiven' }),
+        sch('ui.highlightKeywords', 'Beim Tippen hervorheben', 'So siehst du vor dem Senden, was Forge ausführt.', undefined, { sonst: true, braucht: 'agent.directives' }),
         sch('ui.showDirectiveChips', 'Erkanntes unter der Nachricht zeigen', 'In kleiner Schrift.'),
         sch('ui.showHarnessMessages', 'Hinweise ans Modell zeigen', 'Was Forge dem Modell sagt. Nur zum Nachsehen bei Problemen.', undefined, { suche: 'harness fehlersuche' }),
         block('stichwoerter', 'Eigene Stichwörter', 'Kommt das Muster vor, bekommt das Modell deinen Hinweis.', ['agent.keywordRules'], { suche: 'regel muster regex', mehr: 'Groß und klein ist egal, * steht für beliebige Zeichen. Mit „Regex“ ist das Muster ein regulärer Ausdruck.' })
@@ -203,8 +202,7 @@ export const SEITEN: readonly Seite[] = [
     oben: [
       { id: 'gedaechtnis', titel: 'Gedächtnis', felder: [
         block('gedaechtnis', 'Was Forge weiß', 'Gemerktes, Regeln, Ordner zum Nachschlagen und Skills stehen auf der Seite „Gedächtnis“.', ['knowledge.sources'], { suche: 'wissen skills wissensquellen regeln forge.md galaxie' }),
-        sch('agent.autoLearn', 'Aus Aufträgen lernen', 'Nach einem behobenen Fehler oder einer Korrektur von dir merkt sich Forge, was geholfen hat.', 'Erst wenn der Auftrag fertig gemeldet ist, und nur, wenn du nicht gleich weiterschreibst. Kostet eine kurze Antwort des Modells.', { suche: 'automatisch lernen merken' }),
-        sch('knowledge.autoSearch', 'Vor dem Auftrag nachschlagen', 'Sucht in deinen Ordnern und legt bis zu drei passende Stellen bei.', undefined, { suche: 'automatisch vorab suchen wissensquelle' })
+        sch('agent.arbeitsstand', 'Festhalten, was gebaut wurde', 'Nach jedem Auftrag mit Änderungen: was entstand, wo es liegt, was offen ist.', 'Kostet keine Antwort des Modells. Die Einträge stehen auf der Seite „Gedächtnis“; ein neuer Chat im selben Ordner bekommt eine kurze Übersicht davon.', { suche: 'arbeitsstand gebaut merken weiterbauen' })
       ] },
       { id: 'netz', titel: 'Internet', felder: [
         sch('web.allowSearchNoAsk', 'Suchen ohne Rückfrage', 'Über deine eigene Suchmaschine. Ganze Seiten lädt Forge weiter nur nach Rückfrage.', undefined, { suche: 'web_search erlauben' }),
@@ -215,10 +213,8 @@ export const SEITEN: readonly Seite[] = [
       { id: 'lernen', titel: 'Lernen', felder: [
         sch('agent.projectMemory', 'FORGE.md des Projekts benutzen', 'Aufbau, Prüfbefehl und Regeln des Projekts in jedem Auftrag.', undefined, { suche: 'projektgedächtnis' }),
         sch('agent.ruleFiles', 'Weitere Regeldateien benutzen', 'Deine Regeln für alle Projekte, CLAUDE.md, AGENTS.md und FORGE.md in Unterordnern.', undefined, { sonst: true, suche: 'regel-dateien globale regeln' }),
-        sch('agent.knownFixes', 'Bekannte Lösungen nennen', 'Kommt ein Fehler wieder, bekommt das Modell die Lösung vom letzten Mal.', undefined, { suche: 'fingerabdruck' }),
-        sch('agent.reflectionLearn', 'Aus falschen Vermutungen lernen', 'Merkt sich, was die Ursache war und was nicht.', undefined, { suche: 'reflexion gewinner-gedanke', braucht: 'agent.reflection' }),
+        sch('agent.knownFixes', 'Bekannte Lösungen nennen', 'Kommt eine Fehlermeldung wieder, erfährt das Modell, was damals geändert wurde.', undefined, { suche: 'fingerabdruck' }),
         sch('agent.repoMap', 'Übersicht des Projekts', 'Ein Verzeichnis aller Funktionen und Typen, damit das Modell weniger lesen muss.', undefined, { suche: 'repo-karte symbolsuche find_symbol' }),
-        sch('agent.scout', 'Passende Stellen vorab suchen', 'Forge sucht zu deiner Nachricht die wahrscheinlichen Dateien, ohne das Modell.', undefined, { sonst: true, suche: 'scout' }),
         block('lernen', 'Aus Dateien lernen', 'Das Modell liest Textdateien und merkt sich Regeln, Fakten und Links.', [], { suche: 'lernordner einlesen', mehr: 'Alles bleibt auf diesem PC. Rechne mit 10 bis 20 Sekunden je Abschnitt.' }),
         text('memory.learnDir', 'Lernordner', 'Neue und geänderte Dateien daraus lernt Forge von selbst. Leer heißt aus.', { platzhalter: WIN ? 'C:\\Users\\name\\Notizen' : '/home/name/Notizen' }),
         sch('memory.learnOnStart', 'Lernordner beim Start lesen', 'Nach 15 Sekunden und nie, während ein Auftrag läuft.', undefined, { suche: 'beim start lernen' }),
@@ -230,8 +226,7 @@ export const SEITEN: readonly Seite[] = [
         block('suchprobe', 'Suche ausprobieren', 'Zeigt, was das Modell in deinen Ordnern finden würde.', [], { suche: 'suche testen' }),
         zahl('knowledge.maxResults', 'Treffer je Suche im Wissen', 'Mehr kostet Platz im Kontext.', 1, 20),
         zahl('knowledge.chunkChars', 'Länge eines Abschnitts', 'Kürzer ist genauer, länger zeigt mehr Zusammenhang.', 200, 8000, { schritt: 100, einheit: 'Zeichen', mehr: 'Gilt nach dem nächsten Einlesen.' }),
-        zahl('knowledge.maxFileKb', 'Größte Datei', 'Größere übergeht Forge beim Einlesen.', 16, 8192, { schritt: 16, einheit: 'KB', mehr: 'Gilt nach dem nächsten Einlesen.' }),
-        sch('knowledge.autoSearchStrict', 'Nur klar Passendes beilegen', 'Passt nichts, bekommt das Modell auch nichts.', undefined, { sonst: true, braucht: 'knowledge.autoSearch' })
+        zahl('knowledge.maxFileKb', 'Größte Datei', 'Größere übergeht Forge beim Einlesen.', 16, 8192, { schritt: 16, einheit: 'KB', mehr: 'Gilt nach dem nächsten Einlesen.' })
       ] },
       { id: 'internet', titel: 'Suchmaschine und Seiten', felder: [
         text('web.searxngUrl', 'Adresse der Suchmaschine', 'Deine eigene, sicher ist http://127.0.0.1:8888.', { suche: 'searxng' }),

@@ -18,8 +18,6 @@ import { judgeCache, promptSegments, templateRerender, TIP_PREFIX, REASON_TEMPLA
 import { LoopBrake, groupRepeatedCalls, exactCallKey, LOOP_BRAKE_TEXT } from '../src/core/review/loop-brake'
 import { HARNESS_STRAY_PREFIX, isExecutableMagic, isBinaryName, newStrayBinaries, listProjectFiles } from '../src/core/tools/stray-binaries'
 import { buildSystemPrompt } from '../src/core/prompts/system'
-import { OwnTestTracker, ownTestThought, buildOwnTestPoint, OWN_TEST_TAG } from '../src/core/memory/own-test-learn'
-import { detectProjectKind } from '../src/core/memory/learn'
 import { recordStrayFiles, cleanStrayFiles, strayFilesOf } from '../src/main/stray-files'
 import { REFLECT_REQUEST } from '../src/core/review/reflection'
 import { TASKS_TOOL, type ChatMessage, type ContextStats, type MemoryPoint, type RunEvent, type RunOptions } from '../src/core/types'
@@ -142,8 +140,7 @@ const ELF = (file: string): string => `node -e "require('fs').writeFileSync(proc
 describe('2. Testprogramme gehören nach /tmp bzw. .forge/tmp', () => {
   it('Systemprompt hat die Regel (einmalige Präfix-Änderung), plattformneutral', () => {
     const p = buildSystemPrompt('/tmp/erfunden', 'npm test')
-    expect(p).toContain('6b. Eigene Test- und Probeprogramme')
-    expect(p).toContain('/tmp (Windows: %TEMP%) oder .forge/tmp/')
+    expect(p).toContain('Eigene Probeprogramme (a.out, *.o, Testdateien) gehören nach /tmp (Windows: %TEMP%) oder .forge/tmp/, nicht in den Projektordner.')
     expect(buildSystemPrompt('/tmp/erfunden', 'npm test')).toBe(p) // deterministisch -> KV-Präfix stabil
   })
 
@@ -194,7 +191,7 @@ describe('2. Testprogramme gehören nach /tmp bzw. .forge/tmp', () => {
     expect(stray.map((e) => e.paths)).toEqual([['a.out']])
     expect(existsSync(join(d, 'a.out'))).toBe(true) // nie automatisch geloescht
     // Systemprompt des Laufs enthaelt die Regel
-    expect(JSON.stringify(srv!.requests[0].body.messages?.[0])).toContain('6b. Eigene Test- und Probeprogramme')
+    expect(JSON.stringify(srv!.requests[0].body.messages?.[0])).toContain('Eigene Probeprogramme (a.out, *.o, Testdateien) gehören nach /tmp')
   })
 
   it('Aufräumen (Hauptprozess): nur gemeldete, noch binäre Dateien im Projekt; nichts außerhalb', async () => {
@@ -288,65 +285,5 @@ describe('3. KV-Cache: Ursache nachgestellt (Qwen-Vorlage mit Denkblöcken) und 
       expect(t).not.toMatch(/--cache|--parallel|ttl|llama-swap .*setzen/)
     }
     expect(e.tip!.startsWith('Server-Einstellungen nicht ändern; Ursache: ')).toBe(true)
-  })
-})
-
-// ---------------------------------------------------------------------------------------------------------------------------
-// 4. Gewinner-Gedanke fuer eigene Tests (ueber Etappen)
-// ---------------------------------------------------------------------------------------------------------------------------
-describe('4. Lernen: eigener Test rot -> Gedanke -> grün, auch über Etappen', () => {
-  it('Tracker: Gewinner = Gedanke der Änderung vor dem Grün, Fehlpfad = gescheiterter Versuch', () => {
-    const t = new OwnTestTracker()
-    const cmd = { command: 'g++ -std=c++17 -o /tmp/t_pe /tmp/t_pe.cpp && /tmp/t_pe' }
-    const red = "exit 1 in 30ms\nt_pe.cpp:40: main: Assertion `sec.name == '.rdat'` failed."
-    expect(t.observe({ name: 'run_command', args: cmd, ok: false, output: red, thought: 'Ich teste die Sections.' })).toBeNull()
-    t.observe({ name: 'edit_file', args: { path: 'pe/pe.h' }, ok: true, output: 'ok', thought: 'Die Grenzprüfung in pe.h ist falsch.', change: 'pe/pe.h Zeilen 10-12 ersetzt' })
-    expect(t.observe({ name: 'run_command', args: cmd, ok: false, output: red, thought: 'Wieder rot.' })).toBeNull()
-    t.observe({ name: 'edit_file', args: { path: '/tmp/t_pe.cpp' }, ok: true, output: 'ok', thought: "Eigener Test falsch: '.rdat' ist ein Multi-Char-Literal, kein String – memcmp mit \".rdat\" nutzen.", change: '/tmp/t_pe.cpp Zeilen 40 ersetzt' })
-    const win = t.observe({ name: 'run_command', args: cmd, ok: true, output: 'exit 0 in 20ms\nTEST_OK', thought: 'Nochmal testen.' })!
-    expect(win.winner).toContain('Multi-Char-Literal')
-    expect(win.wrong).toEqual(['Die Grenzprüfung in pe.h ist falsch.'])
-    const p = buildOwnTestPoint(win, detectProjectKind(tmpdir(), null))!
-    expect(p.body).toContain("Gewinner-Hypothese: Eigener Test falsch: '.rdat' ist ein Multi-Char-Literal")
-    expect(p.body).toContain('Nicht die Ursache war: Die Grenzprüfung in pe.h ist falsch.')
-    expect(p.tags).toContain(OWN_TEST_TAG)
-    expect(p.tags).toContain('reflexion')
-    expect(ownTestThought('', 'Hmm. Erst lese ich die Datei genau. Das Literal ist ein int. Also ist mein eigener Test falsch und nicht der Parser.')).toBe('Das Literal ist ein int. Also ist mein eigener Test falsch und nicht der Parser.')
-    expect(ownTestThought('Hypothese: Test falsch\nBeleg: Zeile 40\nÄnderung: memcmp')).toBe('Test falsch')
-  })
-
-  it.skipIf(WIN)('Agent mit Etappen: rot in Etappe 1, Fehlpfad, grün in Etappe 2 -> ein Lernpunkt mit Gewinner und Fehlpfad', async () => {
-    const d = await project()
-    // Erfundener eigener Test: check.js ist gruen, sobald t_pe.txt "memcmp" enthaelt (der Test war falsch, nicht pe.h)
-    await writeFile(join(d, 't_pe.txt'), "assert(name == '.rdat')\n")
-    await writeFile(join(d, 'pe.h'), 'int x;\n')
-    await writeFile(join(d, 'check.js'), [
-      "const fs = require('fs'); const t = fs.readFileSync(__dirname + '/t_pe.txt', 'utf8')",
-      "if (t.includes('memcmp')) { console.log('TEST_OK'); process.exit(0) }",
-      "console.error(\"t_pe.cpp:40: main: Assertion `sec.name == '.rdat'` failed.\"); process.exit(1)"
-    ].join('\n'))
-    const test = `node ${d}/check.js`
-    const mem = memoryMock()
-    const { events } = await run([
-      { toolCalls: [{ name: TASKS_TOOL, arguments: { tasks: [{ title: 'PE-Parser', files: ['pe.h'] }, { title: 'Eigener Test', files: ['t_pe.txt'] }] } }] },
-      // Etappe 1
-      cmdTurn(test, 'Ich prüfe die Sections mit meinem Test.'),
-      { content: 'Die Grenzprüfung in pe.h ist falsch.', toolCalls: [{ name: 'write_file', arguments: { path: 'pe.h', content: 'int x; // Grenze\n' } }] },
-      cmdTurn(test, 'Erneut testen.'),
-      { content: '## Fertig\n- Geändert: pe.h\n- Prüfbefehl: verify → grün\n- Ergebnis: Etappe 1' },
-      // Etappe 2
-      { content: "Eigener Test falsch: '.rdat' ist ein Multi-Char-Literal, kein String.", toolCalls: [{ name: 'write_file', arguments: { path: 't_pe.txt', content: 'assert(memcmp(name, ".rdat", 5) == 0)\n' } }] },
-      cmdTurn(test, 'Test erneut ausführen.'),
-      { content: '## Fertig\n- Geändert: t_pe.txt\n- Prüfbefehl: verify → grün\n- Ergebnis: Etappe 2' }
-    ], { stages: true, memory: mem.api, reflectionLearn: true, projectMemory: false })
-    expect(doneEv(events).status).toBe('success')
-    expect(events.some((e) => e.type === 'tasks')).toBe(true)
-    const own = mem.points.filter((p) => p.tags.includes(OWN_TEST_TAG))
-    expect(own).toHaveLength(1)
-    expect(own[0].body).toContain("Gewinner-Hypothese: Eigener Test falsch: '.rdat' ist ein Multi-Char-Literal")
-    expect(own[0].body).toContain('Nicht die Ursache war: Die Grenzprüfung in pe.h ist falsch')
-    expect(own[0].body).not.toContain(d) // keine absoluten Pfade
-    expect(events.some((e) => e.type === 'memory')).toBe(true)
-    expect(await readFile(join(d, 't_pe.txt'), 'utf8')).toContain('memcmp')
   })
 })

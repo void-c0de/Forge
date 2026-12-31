@@ -35,8 +35,8 @@
 | 10 | `verify` | `tools/verify.ts` | `exec` | Führt Projekt-Prüfbefehl (oder `target`) aus; ohne Prüfbefehl Syntaxprüfung geänderter Dateien (`VERIFY NEUTRAL`). |
 | 11 | `web_search` | `tools/web_search.ts` | `web` | Sucht über lokales SearXNG (Port 8888); automatische Sprachwahl (`searchLanguageFor`), optional `fetch_top` (1–2 Seiten direkt mitlesen). |
 | 12 | `web_fetch` | `tools/web_fetch.ts` | `web` | Lädt HTTP(S)-Seite, wandelt HTML in Text (`htmlToText`), erkennt JS-Shells (`looksLikeJsShell`). |
-| 13 | `remember` | `tools/remember.ts` | `read` | Speichert Wissenspunkt im Gedächtnis (`MemoryStore`, max Body-Grenzen, keine Projektdatei-Änderung). |
-| 14 | `search_docs` | `tools/search_docs.ts` | `read` | Durchsucht lokale Wissensquellen (BM25) oder das eingebaute Forge-Handbuch (`source="forge"`, `handbook.ts`). |
+| 13 | `remember` | `tools/remember.ts` | `read` | Speichert Wissenspunkt im Gedächtnis (`MemoryStore`, max Body-Grenzen, keine Projektdatei-Änderung). Welle 85: Parameter `immer` (Eintrag steht im Überblick jedes neuen Chats). |
+| 14 | `search_docs` | `tools/search_docs.ts` | `read` | Durchsucht lokale Wissensquellen (BM25), das eingebaute Forge-Handbuch (`source="forge"`, `handbook.ts`) oder liest im Gedächtnis nach (`source="gedächtnis"`, Welle 85: Kennung, Wörter oder `*`; `memory/uebersicht.ts`). |
 | 15 | `use_skill` | `tools/use_skill.ts` | `read` | Lädt eine `SKILL.md`-Anleitung aus globalen oder Projekt-Skills. |
 | 16 | `outline` | `tools/outline.ts` | `read` | Liefert Deklarations-Umriss einer Datei (`core/context/outline.ts`). |
 | 17 | `set_tasks` | `tools/set_tasks.ts` | `read` | Legt Etappenliste (max 12) oder leichte Todo-Liste (`todo: true`) an/aktualisiert Status. |

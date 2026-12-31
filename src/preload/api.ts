@@ -55,7 +55,7 @@ export interface ForgeApi {
   sessions: {
     list(): Promise<SessionSummary[]>
     get(id: string): Promise<Session>
-    create(o: { cwd: string; mode: Mode; loose?: boolean; folders?: import('../core/types').ProjectFolder[] }): Promise<Session>
+    create(o: { cwd: string; mode: Mode; loose?: boolean; /** „Weiterbauen“ ohne Ordner: Kennung des Gedächtnis-Eintrags, dessen Arbeitsordner weiter gilt */ gedaechtnisEintrag?: string; folders?: import('../core/types').ProjectFolder[] }): Promise<Session>
     delete(id: string): Promise<void>
     rename(id: string, title: string): Promise<void>
     /** Welle 74: „Titel neu finden“ - fragt sofort, wenn der Server den Chat noch im Speicher hat, sonst nach der naechsten Antwort. */
@@ -111,7 +111,7 @@ export interface ForgeApi {
   runs: {
     // Welle 6: attachments = absolute Pfade angehaengter Referenzdateien (Main liest sie)
     // Welle 14: fromPlan = "Umsetzen" (letzte Antwort = Plan -> Todo-Liste)
-    start(o: { sessionId: string; userInput: string; mode: Mode; model: string; attachments?: string[]; zitate?: import('../core/zitat').NachrichtZitate; keepSessionMode?: boolean; fromPlan?: boolean; profile?: QualityProfile; effort?: EffortChoice; sandbox?: boolean }): Promise<{ runId: string; title?: string }> // Welle 26b: title = Sitzungstitel nach dem Senden
+    start(o: { sessionId: string; userInput: string; mode: Mode; model: string; attachments?: string[]; zitate?: import('../core/zitat').NachrichtZitate; keepSessionMode?: boolean; fromPlan?: boolean; /** „Weiterbauen“: dieser Gedächtnis-Eintrag liegt der Nachricht als Anhang bei */ gedaechtnisEintrag?: string; fortsetzen?: 'weiter' | 'anders'; profile?: QualityProfile; effort?: EffortChoice; sandbox?: boolean }): Promise<{ runId: string; title?: string }> // Welle 26b: title = Sitzungstitel nach dem Senden
     abort(runId: string): Promise<void>
     /** Welle 74: nur diesen laufenden Schritt abbrechen (der Auftrag läuft weiter). Fehlt = ältere Version. */
     abortStep?(o: { runId: string; callId: string }): Promise<boolean>
@@ -198,7 +198,7 @@ export interface ForgeApi {
     delete(id: string | string[]): Promise<void>
     add(o: { title: string; body: string; tags?: string[]; project?: string | null }): Promise<MemoryPoint>
     /** Welle 74: Eintrag an Ort und Stelle ändern bzw. nach dem Vergessen zurückholen. Fehlt = ältere Version. */
-    update?(o: { id: string; title?: string; body?: string; project?: string | null; tags?: string[] }): Promise<MemoryPoint | null>
+    update?(o: { id: string; title?: string; body?: string; project?: string | null; tags?: string[]; /** Welle 85: „In jedem Chat zeigen“ an (benutzer) bzw. aus (null) */ art?: 'benutzer' | null }): Promise<MemoryPoint | null>
     restore?(p: MemoryPoint): Promise<MemoryPoint>
     restoreAll?(p: MemoryPoint[]): Promise<MemoryPoint[]>
     openFolder(): Promise<void>

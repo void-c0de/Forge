@@ -1,6 +1,13 @@
 // search_docs (Welle 6, Agent CORE-A): durchsucht die konfigurierten Wissensquellen (lokaler BM25-Index, kein Modell).
 import type { KnowledgeHit, KnowledgeSourceStatus, ToolDefinition } from '../types'
+import { existsSync } from 'node:fs'
 import { HANDBOOK_NAME, handbookTopics, isHandbookRef, searchHandbook } from './handbook'
+import { leseGedaechtnis } from '../memory/uebersicht'
+
+/** Welle 85: source="gedächtnis" (auch gedaechtnis/memory) = Gebautes und Gemerktes aus früheren Chats. */
+export function isMemoryRef(ref: string): boolean {
+  return /^(?:gedächtnis|gedaechtnis|memory)$/i.test(ref.trim())
+}
 
 export const SEARCH_DOCS_MAX_RESULTS = 20
 
@@ -26,7 +33,7 @@ export const searchDocsTool: ToolDefinition = {
   name: 'search_docs',
   kind: 'read',
   description:
-    'Durchsucht die angehängten Wissensquellen (Doku, SDK-Header, Referenzen); liefert Abschnitte mit Fundstelle. source="forge": Forge-Handbuch (forge.json, verify, Werkzeuge).',
+    'Durchsucht die angehängten Wissensquellen (Doku, SDK-Header, Referenzen); liefert Abschnitte mit Fundstelle. source="gedächtnis": Gebautes und Gemerktes aus früheren Chats, query = Kennung aus dem Überblick oder Suchwörter. source="forge": Forge-Handbuch (forge.json, verify, Werkzeuge).',
   parameters: {
     type: 'object',
     properties: {
@@ -43,6 +50,14 @@ export const searchDocsTool: ToolDefinition = {
     const limit = Number.isFinite(wanted) && wanted > 0 ? Math.min(SEARCH_DOCS_MAX_RESULTS, Math.floor(wanted)) : undefined
     // Forge-Handbuch (docs/llm): gezielt mit source="forge", sonst Rueckfall ohne Wissensquellen bzw. ohne Treffer
     const sources = ctx.knowledge?.listSources().filter((s) => s.enabled !== false) ?? []
+    // Welle 85: Gedächtnis nachlesen (heißt eine Quelle des Benutzers so, gewinnt sie - wie bei „forge“). Lesen schreibt nichts auf die Platte;
+    // ob der Ordner eines Eintrags noch da ist, wird erst hier geprüft.
+    if (ref && isMemoryRef(ref) && !findSource(sources, ref)) {
+      if (!ctx.memory) return { ok: false, output: 'search_docs: Gedächtnis ist in diesem Lauf nicht verfügbar.' }
+      const r = leseGedaechtnis(ctx.memory.list(), query, (ort) => existsSync(ort))
+      const gelesen = r.gelesen.length ? (ctx.memory.read?.(r.gelesen) ?? []) : []
+      return { ok: r.ok, output: r.output, ...(gelesen.length ? { memoryRead: gelesen } : {}) }
+    }
     if (ref && isHandbookRef(ref) && !findSource(sources, ref)) {
       if (!query) return { ok: false, output: `search_docs: query fehlt. ${HANDBOOK_NAME} – Themen: ${handbookTopics()}` }
       const hits = searchHandbook(query, limit ?? 3)

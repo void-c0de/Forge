@@ -151,6 +151,10 @@ button.er:hover { background: var(--hov); color: var(--ink); }
 .erh { margin-top: 6px; }
 .mz { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .mst { margin-top: 4px; color: var(--ink3); font-size: var(--fs-13); overflow-wrap: anywhere; }
+.mb { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0 0 6px; }
+.mb dt { color: var(--ink3); font-size: var(--fs-13); white-space: nowrap; }
+.mb dd { margin: 0; overflow-wrap: anywhere; }
+.mj { display: flex; align-items: center; gap: 8px; width: fit-content; margin-top: 6px; color: var(--ink2); font-size: var(--fs-13); cursor: pointer; }
 .mst.zwei { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 0 2px; }
 .mst .rolle { grid-column: 2; max-width: 100%; height: 26px; }
 .mst .rolle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

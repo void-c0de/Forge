@@ -12,7 +12,7 @@ export function loopNoteText(kind: LoopGuardKind, detail: string): string {
   if (kind === 'reflection') return `Reflexion: ${detail || 'erst Hypothese/Beleg/Änderung'}`
   // Welle 12c: gestufte Pruefung, bekannte Loesung aus dem Lernspeicher
   if (kind === 'tiered') return `Gestufte Prüfung: ${detail || 'Schnellstufen ausgeführt'}`
-  if (kind === 'known_fix') return `Bekannte Lösung aus dem Lernspeicher${detail ? `: ${detail}` : ''}`
+  if (kind === 'known_fix') return `Diese Meldung gab es hier schon${detail ? `: ${detail}` : ''}`
   if (kind === 'hypothesis') return `Schleifen-Wächter: gleiche Hypothese wie vorher – Ansatz wechseln${detail ? ` („${detail}“)` : ''}`
   // Welle 13c: Antwort ohne Tool-Call und ohne "## Fertig" -> Hinweis statt Abschluss; Abschluss trotz offener Punkte abgelehnt
   if (kind === 'nudge') return `Nur geantwortet, nichts getan: Forge hakt nach${detail ? ` – ${detail}` : ''}`

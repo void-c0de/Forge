@@ -18,7 +18,6 @@ import {
 } from '@core/types'
 import { estimateMessageTokens, estimateMessagesTokens } from '@core/context/tokens'
 import { mergeCompressed } from '@core/context/compressor'
-import { effortNote } from '@core/prompts/effort'
 
 let srv: MockServer | null = null
 let cwd = ''
@@ -195,10 +194,6 @@ describe('Server-Vorgaben', () => {
     expect(srv.requests[1].body.temperature).toBe(0) // Lernaufrufe setzen 0 ausdruecklich
   })
 
-  it('Schwierigkeit "leicht": nur reasoning_effort als Hinweis, kein Budget', () => {
-    expect(effortNote({ level: 'leicht', reasons: [] })).toContain('Reasoning effort: low')
-  })
-
   it('Migration alter Standardwerte (nur wenn unveraendert), neue Dateien bleiben', () => {
     const old = { model: { temperature: 0.2, maxTokens: 16384, reasoningBudget: 8192, model: 'x' }, agent: { compressThresholdPct: 40, maxToolRounds: 40 } }
     const m = SettingsSchema.parse(migrateSettings(old))
@@ -355,7 +350,8 @@ describe('Agent (Welle 13b)', () => {
 
   it('leere Antwort: der Denktext wird nicht zum Antworttext', async () => {
     const ev = await run([{ reasoning: 'nur gedacht', content: '' }, { reasoning: 'wieder nur', content: '' }], { userInput: 'Was steht in a.txt?' })
-    const last = (ev.filter((e) => e.type === 'message' && e.message.role === 'assistant') as Extract<RunEvent, { type: 'message' }>[]).at(-1)!.message
+    // Welle 85: danach folgt noch die Endmeldung „keine Antwort“ - gemeint ist die Antwort-Nachricht selbst
+    const last = (ev.filter((e) => e.type === 'message' && e.message.role === 'assistant') as Extract<RunEvent, { type: 'message' }>[]).map((e) => e.message).find((m) => m.content.startsWith('Das Modell hat keine Antwort'))!
     expect(last.content).not.toContain('wieder nur')
     expect(last.reasoning).toBe('wieder nur')
   })

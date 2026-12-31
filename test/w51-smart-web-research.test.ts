@@ -9,8 +9,7 @@ import {
   sanitizeErrorForSearch,
   detectPackageVersionHint,
   buildErrorSearchQuery,
-  runErrorWebAssist,
-  researchContextHint
+  runErrorWebAssist
 } from '@core/verify/web-assist'
 import { ForgeAgent } from '@core/agent'
 import { WebConfigSchema, type RunEvent, type RunOptions, type ToolContext } from '@core/types'
@@ -149,18 +148,6 @@ describe('Welle 51 – Intelligente Web-Recherche', () => {
       alreadyQueried: new Set<string>()
     })
     expect(failed).toBeNull()
-  })
-
-  it('researchContextHint stoesst nur bei externen Bibliotheken/Versionen/Dokus an, nie bei lokalem Refactoring', () => {
-    const dir = mkTmp()
-    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { 'acme-sdk': '^4.2.1' } }))
-
-    const hintLib = researchContextHint('Wie migriere ich acme-sdk auf die neueste API laut Doku?', dir)
-    expect(hintLib).toContain('web_search')
-    expect(hintLib).toContain('fetch_top')
-
-    expect(researchContextHint('Benenne die Variable foo in bar um', dir)).toBe('')
-    expect(researchContextHint('hallo', dir)).toBe('')
   })
 
   it('Agent speist bei rotem verify (API-Fehler) Web-Hinweis in die naechste Runde ein', async () => {

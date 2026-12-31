@@ -55,6 +55,17 @@ export function mockWorkspaceDir(now: Date = new Date()): string {
   return `C:\\Users\\demo\\AppData\\Roaming\\Forge\\workspace\\${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`
 }
 
+/** Welle 85: zwei erfundene Arbeitsstände für die Ansicht im Browser - einer im Projekt, einer ohne Ordner aus einem gelöschten Chat. */
+function demoGebaut(cwd: string): MemoryPoint[] {
+  const vor = (tage: number): number => Date.now() - tage * 86_400_000
+  return [
+    { id: 'bbbbbb01', title: 'Wetter-Verlauf: Stunden richtig zählen', body: '', tags: [], links: [], project: cwd, createdAt: vor(3), updatedAt: vor(1), uses: 0, sessionId: 'demo-zeitumstellung', art: 'stand',
+      stand: { auto: true, dateien: ['src/verlauf.ts', 'src/verlauf.test.ts', 'src/zeit.ts'], ergebnisse: [{ am: vor(1), text: 'Der Verlauf zählt jetzt echte Stunden in der Zeitzone des Ortes. Der Test für den März ist grün.', n: 3 }], start: 'npm run dev', pruefung: { befehl: 'npm test', gruen: true }, offen: ['Test für den 25. Oktober'] } },
+    { id: 'bbbbbb02', title: 'Café-Webseite bauen', body: '', tags: [], links: [], project: null, createdAt: vor(6), updatedAt: vor(5), uses: 0, sessionId: 'demo-geloescht', art: 'stand',
+      stand: { auto: true, ohneOrdner: true, ort: 'C:\\Forge-Daten\\workspace\\2026-12-26\\cafe', dateien: ['index.html', 'stil.css', 'karte.html'], ergebnisse: [{ am: vor(5), text: 'Startseite und Speisekarte fertig, Kontaktformular noch ohne Versand.', n: 3 }], ende: 'abgebrochen' } }
+  ]
+}
+
 const DEMO_MEMORY: MemoryPoint[] = (() => {
   const t = Date.now()
   const mk = (id: string, title: string, body: string, tags: string[], links: string[], ago: number, project: string | null = DEMO_CWD): MemoryPoint =>
@@ -133,7 +144,7 @@ export function createMockApi(): ForgeApi {
     'cmake-release': '# Release-Build mit CMake\n\n1. Konfigurieren: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`\n2. Bauen: `cmake --build build --config Release`\n3. Tests: `ctest --test-dir build --output-on-failure`\n\n> Bei rotem Test: Fehlermeldung lesen, Ursache beheben, ab Schritt 2 wiederholen.',
     'api-neu': '# Neue API-Funktion\n\n1. Deklaration im Header `include/api.h`\n2. Implementierung in `src/api.cpp`\n3. Export in `src/index.ts` ergänzen\n4. Test in `test/api.test.ts`\n5. `verify` ausführen'
   }
-  const memory: MemoryPoint[] = [...structuredClone(DEMO_MEMORY), ...DEMO_GEDAECHTNIS.map((p) => ({ ...p, project: p.project ? DEMO_CWD : null, ...(p.id === 'aaaaaa04' ? { sessionId: 'demo-zeitumstellung' } : {}) })), ...demoGelernt()]
+  const memory: MemoryPoint[] = [...structuredClone(DEMO_MEMORY), ...DEMO_GEDAECHTNIS.map((p) => ({ ...p, project: p.project ? DEMO_CWD : null, ...(p.id === 'aaaaaa04' ? { sessionId: 'demo-zeitumstellung' } : {}) })), ...demoGebaut(DEMO_CWD), ...demoGelernt()]
   const memorySubs = new Set<(p: MemoryPoint[]) => void>()
   let serverStatus: ServerStatus = { state: 'running', managedByForge: false, pid: null, baseUrl: settings.model.baseUrl, logPath: null, startedAt: null }
   const serverSubs = new Set<(s: ServerStatus) => void>()
@@ -769,8 +780,9 @@ export function createMockApi(): ForgeApi {
         const p: MemoryPoint = { id: uuid().slice(0, 8), title: o.title, body: o.body, tags: o.tags ?? [], links: [], project: o.project ?? null, createdAt: Date.now(), updatedAt: Date.now(), uses: 0 }
         memory.unshift(p); memorySubs.forEach((cb) => cb([...memory])); return p
       },
-      async update({ id, title, body, project, tags }) {
+      async update({ id, title, body, project, tags, art }) {
         const p = memory.find((x) => x.id === id); if (!p) return null
+        if (art !== undefined && p.art !== 'stand') { if (art) p.art = art; else delete p.art }
         if (title) p.title = title
         if (body !== undefined) p.body = body
         if (project !== undefined) p.project = project

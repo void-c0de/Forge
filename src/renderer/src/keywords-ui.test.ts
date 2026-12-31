@@ -53,17 +53,19 @@ describe('Chat: Harness unsichtbar', () => {
 })
 
 describe('Hilfe /stichwörter und Einstellungen → Stichwörter', () => {
-  it('Hilfe zeigt eingebaute Absichten und eigene Regeln', () => {
+  it('Hilfe zeigt den eingebauten Befehl und eigene Regeln (Welle 85: keine gedeuteten Absichten mehr)', () => {
     const groups = keywordHelpGroups([{ id: 'k1', enabled: true, pattern: 'release*', note: 'Version erhöhen', effect: 'noVerify' }])
     const all = JSON.stringify(groups)
-    for (const s of ['Absicht', 'Fehler beheben', 'Refactoring', 'Wissensfrage', 'Bestätigung', 'Abbruch', 'Antwortsprache', 'release*', 'Version erhöhen', 'ohne Prüfung']) expect(all).toContain(s)
+    for (const s of ['Prüfbefehl', 'release*', 'Version erhöhen', 'ohne Prüfung']) expect(all).toContain(s)
+    for (const s of ['Fehler beheben', 'Refactoring', 'Wissensfrage', 'Bestätigung', 'Antwortsprache']) expect(all).not.toContain(s)
   })
   it('Testfeld: eingebaute und eigene Treffer getrennt, Art erkannt', () => {
     const rules = [{ id: 'k1', enabled: true, pattern: 'release*', note: 'x', label: 'Release' }]
     expect(tryKeywords('Release bauen und fix den Login', rules)).toMatchObject({ own: ['Release'] })
-    expect(tryKeywords('Release bauen und fix den Login', rules).labels).toContain('Fehler beheben')
-    expect(tryKeywords('hallo', []).kind).toContain('Smalltalk')
-    expect(tryKeywords('was ist ein Mutex?', []).kind).toContain('Wissensfrage')
+    expect(tryKeywords('Release bauen und fix den Login', rules).labels).toEqual([])
+    expect(tryKeywords('Release bauen\nPrüfbefehl: npm test', rules).labels).toEqual(['Prüfbefehl: npm test'])
+    expect(tryKeywords('hallo', []).kind).toBe('')
+    expect(tryKeywords('nur reden bitte', [{ id: 'k2', enabled: true, pattern: 'nur reden', note: 'x', effect: 'noTools' }]).kind).toBe('ohne Werkzeuge')
     expect(tryKeywords('', [])).toEqual({ labels: [], own: [], kind: '' })
   })
   it('Abschnitt rendert mit Hilfetexten und Regel-Zeilen', () => {

@@ -4,19 +4,21 @@ import { LEARN_TAG_IMPORTED } from '../../../../core/lern-tags'
 import type { LearnedFilesIndex, MemoryPoint } from '../../../../core/types'
 import { artVon } from './art'
 
-export const FILTER = ['Alle', 'Regeln', 'Lösungen', 'Fakten', 'Nie benutzt'] as const
+export const FILTER = ['Alle', 'Gebaut', 'Regeln', 'Lösungen', 'Fakten', 'Nie benutzt'] as const
 export type Filter = (typeof FILTER)[number]
-const ART: Partial<Record<Filter, string>> = { Regeln: 'Regel', Lösungen: 'Lösung', Fakten: 'Fakt' }
+const ART: Partial<Record<Filter, string>> = { Gebaut: 'Gebaut', Regeln: 'Regel', Lösungen: 'Lösung', Fakten: 'Fakt' }
 
 export interface Datei { name: string; punkte: MemoryPoint[]; pfad?: string; gelerntAm?: number }
-export interface Gruppe { projekt: string | null; punkte: MemoryPoint[] }
+export interface Gruppe { projekt: string | null; punkte: MemoryPoint[]; /** Welle 85: Arbeitsstände aus Chats ohne Ordner - sie gelten nicht „überall“ */ ohneOrdner?: boolean }
+const OHNE = '\u0001'
 export interface Gliederung { gruppen: Gruppe[]; dateien: Datei[]; ausDateien: number }
 
 const klein = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 const texte = new WeakMap<MemoryPoint, string>()
+const standText = (p: MemoryPoint): string => (p.stand ? [p.stand.ort ?? '', ...p.stand.dateien, ...p.stand.ergebnisse.map((e) => e.text), ...(p.stand.offen ?? []), p.stand.start ?? ''].join(' ') : '')
 const textVon = (p: MemoryPoint): string => {
   let t = texte.get(p)
-  if (t === undefined) texte.set(p, (t = `${p.title} ${p.body} ${p.tags.join(' ')}`.toLowerCase()))
+  if (t === undefined) texte.set(p, (t = `${p.title} ${p.body} ${p.tags.join(' ')} ${standText(p)}`.toLowerCase()))
   return t
 }
 export const dateiVon = (p: MemoryPoint): string | null => (p.tags.includes(LEARN_TAG_IMPORTED) ? p.tags.find((t) => t.startsWith('datei:'))?.slice(6) || 'ohne Dateinamen' : null)
@@ -38,10 +40,10 @@ export function gliedern(punkte: readonly MemoryPoint[], o: { q?: string; filter
       else dateien.set(d, { name: d, punkte: [p] })
       continue
     }
-    const k = p.project ? klein(p.project) : ''
+    const k = p.project ? klein(p.project) : p.art === 'stand' ? OHNE : ''
     const g = nach.get(k)
     if (g) g.punkte.push(p)
-    else nach.set(k, { projekt: p.project, punkte: [p] })
+    else nach.set(k, { projekt: p.project, punkte: [p], ...(k === OHNE ? { ohneOrdner: true } : {}) })
   }
   for (const [pfad, f] of Object.entries(o.gelernt ?? {})) {
     const name = pfad.split(/[\\/]/).pop() ?? pfad
@@ -49,8 +51,26 @@ export function gliedern(punkte: readonly MemoryPoint[], o: { q?: string; filter
     if (d && (!d.gelerntAm || f.learnedAt > d.gelerntAm)) Object.assign(d, { name, pfad, gelerntAm: f.learnedAt })
   }
   const rang = new Map((o.projekte ?? []).map((p, i) => [klein(p), i]))
-  const gruppen = [...nach.entries()].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : (rang.get(a) ?? 9999) - (rang.get(b) ?? 9999) || a.localeCompare(b, 'de'))).map(([, g]) => g)
+  const gruppen = [...nach.entries()].sort(([a], [b]) => (a === b ? 0 : a === '' ? -1 : b === '' ? 1 : a === OHNE ? -1 : b === OHNE ? 1 : (rang.get(a) ?? 9999) - (rang.get(b) ?? 9999) || a.localeCompare(b, 'de'))).map(([, g]) => g)
   return { gruppen, dateien: [...dateien.values()].sort((a, b) => (b.gelerntAm ?? 0) - (a.gelerntAm ?? 0) || a.name.localeCompare(b.name, 'de')), ausDateien }
+}
+
+/** Welle 85: was eine Arbeit hinterlassen hat, als Zeilen „Wort: Text“ für die Karte unter „Gebaut“ (PC und App). Nur Tatsachen aus dem Eintrag. */
+export function standZeilen(p: Pick<MemoryPoint, 'stand'>): [string, string][] {
+  const st = p.stand
+  if (!st) return []
+  const haupt = [...st.ergebnisse].sort((a, b) => b.n - a.n || b.am - a.am)[0]
+  const zuletzt = [...st.ergebnisse].sort((a, b) => b.am - a.am)[0]
+  const out: [string, string][] = []
+  if (haupt) out.push(['Stand', haupt.text])
+  if (zuletzt && zuletzt !== haupt) out.push(['Zuletzt', zuletzt.text])
+  if (st.ende) out.push(['Nicht abgeschlossen', st.ende])
+  if (st.ort) out.push(['Ort', st.ort])
+  if (st.dateien.length) out.push(['Dateien', `${st.dateien.slice(0, 8).join(', ')}${st.dateien.length > 8 ? ` und ${(st.dateien.length - 8).toLocaleString('de-DE')} weitere` : ''}`])
+  if (st.offen?.length) out.push(['Offen', st.offen.join('; ')])
+  if (st.start) out.push(['Start', st.start])
+  if (st.pruefung) out.push(['Prüfung', `${st.pruefung.befehl}, zuletzt ${st.pruefung.gruen ? 'grün' : 'rot'}`])
+  return out
 }
 
 /** Eintrag ist frisch: heute entstanden und noch nie mitgegeben. */

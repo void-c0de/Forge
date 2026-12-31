@@ -20,10 +20,11 @@ beforeEach(async () => {
 afterEach(async () => { await srv?.close(); await rm(cwd, { recursive: true, force: true }); await rm(mem, { recursive: true, force: true }) })
 
 describe('Systemprompt stabil je Sitzung', () => {
-  it('zwei Laeufe mit verschiedenen Aufgaben und Gedaechtnis-Treffern: Systemprompt identisch, Kontext-Nachricht traegt die Regeln', async () => {
+  it('zwei Laeufe mit verschiedenen Aufgaben bei gefuelltem Gedaechtnis: Systemprompt identisch; Welle 85: auch die Kontext-Nachricht ist gleich (kein Wort der Aufgabe waehlt aus)', async () => {
     const store = new MemoryStore(() => mem)
     store.remember({ title: 'TS2304 vorher deklarieren oder importieren', body: 'x', tags: ['typescript', 'node', 'compiler'] })
     const sys: string[] = []
+    const kontext: string[] = []
     for (const userInput of ['Bitte TS2304 Fehler beheben und Bezeichner deklarieren.', 'Projekt nur ansehen.']) {
       srv = await startMockServer([{ content: 'ok' }])
       const events: RunEvent[] = []
@@ -36,15 +37,18 @@ describe('Systemprompt stabil je Sitzung', () => {
       const msgs = srv.requests[0].body.messages as { role: string; content: string }[]
       sys.push(String(msgs[0].content))
       const ctx = msgs.find((m) => m.role === 'user' && m.content.startsWith(HARNESS_CONTEXT_PREFIX))
-      if (userInput.includes('TS2304')) expect(ctx?.content).toContain('TS2304 vorher deklarieren')
+      kontext.push(ctx?.content ?? '')
+      expect(ctx?.content).toContain('1 früher gelernte Fehlerlösung')
+      expect(ctx?.content).not.toContain('TS2304 vorher deklarieren')
       expect(String(msgs[0].content)).not.toContain('TS2304 vorher deklarieren')
       await srv.close()
       srv = null
     }
     expect(sys[0]).toBe(sys[1])
+    expect(kontext[0]).toBe(kontext[1])
   })
 
-  it('drei Nachrichten (Smalltalk, Wissensfrage, Auftrag mit eigenem Stichwort): Systemprompt und Tool-Liste byte-identisch, Harness-Block erreicht das Modell und bleibt im Verlauf unveraendert', async () => {
+  it('drei Nachrichten (Gruß, Wissensfrage, Auftrag mit eigenem Stichwort): Systemprompt und Tool-Liste byte-identisch, der Hinweis des eigenen Stichworts erreicht das Modell und bleibt im Verlauf unveraendert', async () => {
     const store = new MemoryStore(() => mem)
     const history: RunOptions['messages'] = []
     const sys: string[] = []
@@ -63,9 +67,10 @@ describe('Systemprompt stabil je Sitzung', () => {
       const msgs = body.messages as { role: string; content: string }[]
       sys.push(String(msgs[0].content))
       tools.push(JSON.stringify(body.tools))
-      // Das Modell bekommt den (in der Oberflaeche unsichtbaren) Harness-Block an der Nutzer-Nachricht
+      // Welle 85: Gruß und Wissensfrage gehen unverändert ans Modell; nur das eigene Stichwort legt seinen (unsichtbaren) Hinweis bei
       const own = msgs.filter((m) => m.role === 'user' && m.content.startsWith(userInput))
-      expect(own.at(-1)?.content).toContain('\n\n[Harness] ')
+      if (userInput.includes('Login')) expect(own.at(-1)?.content).toContain('\n\n[Harness] Erkannte Stichwörter: Eigenes Stichwort „Login“: Login-Code liegt in auth/')
+      else expect(own.at(-1)?.content).toBe(userInput)
       await srv.close()
       srv = null
     }

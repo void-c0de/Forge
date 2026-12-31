@@ -17,7 +17,6 @@ import {
 } from '../src/core/llm/engine'
 import { verifyPromptForm, detectVerifyCommand } from '../src/core/verify/detect'
 import { changedFilesBlock, fixInstruction } from '../src/core/verify/referee'
-import { prefixDirectiveSig } from '../src/core/prompts/directive-patterns'
 import { MemoryStore } from '../src/core/memory/store'
 import { withSavedSlot, cleanupSlotFile, SLOT_RESTORE_MIN_HIT } from '../src/main/pruefer'
 import { engineItem } from '../src/main/doctor'
@@ -326,16 +325,14 @@ describe('Punkt 5: Systemprompt stabil', () => {
     expect(v.ok).toBe(false) // zwei.js (neu, Syntaxfehler) ist im echten Befehl dabei
   })
 
-  it('Welle 72: Steuerwoerter wie „nur lesen“ aendern den Prompt-Anfang nicht - das Vorwaermen passt immer', async () => {
+  it('Welle 72/85: ein eigenes Stichwort „nur lesen“ aendert den Prompt-Anfang nicht - das Vorwaermen passt immer', async () => {
     srv = await startMockServer([{ content: 'x' }, { content: '## Plan\n- nichts' }])
     const agent = new ForgeAgent()
     const draft = 'Erkläre a.txt, nur lesen'
-    expect(prefixDirectiveSig(draft)).toContain('r')
-    expect(prefixDirectiveSig('')).toBe('')
     const o = baseOpts(srv.url, { messages: [{ role: 'user', content: 'Hallo', createdAt: 1 }, { role: 'assistant', content: 'Hallo!', createdAt: 2 }] })
     expect(runDirectiveOpts(o, { readOnly: true }).mode).toBe('plan')
     await agent.prewarm(o)
-    await runWith(agent, { ...o, userInput: draft })
+    await runWith(agent, { ...o, userInput: draft, keywordRules: [{ id: 'k1', enabled: true, pattern: 'nur lesen', note: 'Nichts ändern.', effect: 'readOnly' }] })
     const warm = srv.requests[0].body
     const run = srv.requests[1].body
     expect((warm.messages as { content: string }[])[0].content).toBe((run.messages as { content: string }[])[0].content)
@@ -413,8 +410,8 @@ describe('Punkt 15: Huckepack-Kompression nur bei bekannt leerem Slot', () => {
 })
 
 // ---------------------------------------------------------------------------------------------------------------------------
-describe('Punkte 3/14: Lernen gebuendelt am Laufende, auf dem Hauptpraefix', () => {
-  it('Etappen: kein Lernaufruf zwischen den Etappen, am Ende einer mit dem Hauptpraefix', async () => {
+describe('Punkte 3/14, Welle 85: kein Lernaufruf mehr', () => {
+  it('Etappen mit rot -> gruen: weder zwischen den Etappen noch am Ende ein Lernaufruf', async () => {
     const memDir = await mkdtemp(join(tmpdir(), 'forge-w27-mem-'))
     try {
       const mem = new MemoryStore(() => memDir)
@@ -424,13 +421,9 @@ describe('Punkte 3/14: Lernen gebuendelt am Laufende, auf dem Hauptpraefix', () 
       const v: MockTurn = { toolCalls: [{ name: 'verify', arguments: {} }] }
       srv = await startMockServer([SET, w('a.txt', 'eins\n'), v, w('a.txt', 'eins\ndrei\n'), v, F('a'), w('b.txt', 'b\n'), v, F('b'), { content: 'Regel: Der Test verlangt das Wort drei in a.txt.' }])
       await runWith(new ForgeAgent(), baseOpts(srv.url, { verifyCommand: VERIFY, memory: mem, userInput: 'Zwei Dateien in Etappen.' }))
-      const tags = srv.requests.map((r) => json(r.body.messages).includes('[Harness] Lernspeicher') ? 'lern' : 'lauf')
-      expect(tags.at(-1)).toBe('lern')
-      expect(tags.slice(0, -1).every((t) => t === 'lauf')).toBe(true)
-      const learn = srv.requests.at(-1)!.body.messages as { role: string; content: string }[]
-      const firstSys = (srv.requests[0].body.messages as { role: string; content: string }[])[0]
-      expect(learn[0]).toEqual(firstSys) // Hauptpraefix (gleicher Systemprompt), kein eigener Lern-Systemprompt
-      expect(learn.length).toBeGreaterThan(3)
+      expect(srv.requests.some((r) => json(r.body.messages).includes('[Harness] Lernspeicher'))).toBe(false)
+      expect(srv.remaining()).toBe(1) // die vorbereitete Lern-Antwort bleibt liegen
+      expect(mem.list()).toEqual([])
     } finally {
       await rm(memDir, { recursive: true, force: true })
     }

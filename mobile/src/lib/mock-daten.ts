@@ -41,7 +41,9 @@ export function beispielGedaechtnis(jetzt: number, cwd: string): MemoryPoint[] {
   const p = (id: string, title: string, body: string, project: string | null, uses: number, tags: string[] = [], tage = 9): MemoryPoint => ({ id, title, body, tags, links: [], project, createdAt: jetzt - tage * 86_400_000, updatedAt: jetzt - tage * 86_400_000, uses, sessionId: 's1' })
   return [
     p('g1', 'Antworten kurz und auf Deutsch', '', null, 12), p('g2', 'Erst ein Test, der den Fehler zeigt, dann die Korrektur', 'Zuerst muss der Test rot sein. Erst danach wird der Code geändert.', null, 8),
-    p('g4', 'Zeiten immer mit Zeitzone rechnen', 'Nie `setHours()` benutzen, sondern Zeitstempel und Zeitzone.', cwd, 0, ['fehler'], 0)
+    p('g4', 'Zeiten immer mit Zeitzone rechnen', 'Nie `setHours()` benutzen, sondern Zeitstempel und Zeitzone.', cwd, 0, ['fehler'], 0),
+    // Welle 85: ein Arbeitsstand, den Forge nach einem Auftrag festgehalten hat
+    { ...p('g5', 'Wetter-Verlauf: Stunden richtig zählen', '', cwd, 0, [], 1), art: 'stand', stand: { auto: true, dateien: ['src/verlauf.ts', 'src/verlauf.test.ts'], ergebnisse: [{ am: jetzt - 86_400_000, text: 'Der Verlauf zählt jetzt echte Stunden, auch am Tag der Umstellung.', n: 2 }], start: 'npm run dev', pruefung: { befehl: 'npm test', gruen: true }, offen: ['Test für den 25. Oktober'] } }
   ]
 }
 

@@ -36,6 +36,13 @@ export interface PromptFacts {
   rules: (RuleFile & { readable: boolean })[]
 }
 
+/** Welle 85: Stand der Grundregeln im Systemprompt. Neue Chats haben ihn im Start-Stand; alte (ohne den Schlüssel) bekommen einmal REGELN_HINWEIS. */
+export const REGELN_STAND = '85'
+export const REGELN_HINWEIS = 'du entscheidest selbst, was der Benutzer meint und welche Werkzeuge du brauchst, auch bei Fragen; „## Fertig“ ist nicht mehr nötig – eine Antwort ohne Werkzeug-Aufruf beendet deinen Zug'
+/** Welle 85: einmal je Chat, sobald der Titel feststeht (vom Modell gesetzt oder vom Benutzer vergeben) - dann zählt ein <titel> aus einer normalen
+ *  Antwort ohnehin nie mehr (core/title.ts mitModellTitel). „Von dir aus“ lässt die versteckte Nachfrage und „Titel neu finden“ unberührt. */
+export const TITEL_HINWEIS = 'der Chat hat seinen Titel – er ist nur das Schild in der Chat-Liste; schreib von dir aus keinen <titel> mehr'
+
 const hash = (t: string): string => createHash('sha1').update(t).digest('hex').slice(0, 12)
 const learnedKeys = (lines: readonly string[]): string => lines.map((l) => hash(normalizeLine(l))).join(' ')
 const toolParams = (tools: readonly object[]): Record<string, string> => {
@@ -51,7 +58,7 @@ const toolParams = (tools: readonly object[]): Record<string, string> => {
 export function promptStateOf(f: PromptFacts): PromptState {
   const mem = projectMemoryParts(f.memory)
   const s: PromptState = {
-    mode: 'auto', verify: f.verify ?? '', budget: String(f.readBudget), stages: String(f.stages), style: String(f.directStyle),
+    mode: 'auto', regeln: REGELN_STAND, verify: f.verify ?? '', budget: String(f.readBudget), stages: String(f.stages), style: String(f.directStyle),
     extras: f.extras, forge: mem.head ? hash(mem.head) : '', learned: learnedKeys(mem.learned), global: f.globalRules.trim() ? hash(f.globalRules) : ''
   }
   if (f.folders) s.folders = f.folders
@@ -83,7 +90,13 @@ function ruleBlock(title: string, text: string, had: boolean, readPath: string |
 }
 
 /** Was hat sich gegenueber dem bekannten Stand geaendert? Deterministisch; jede Aenderung wird genau einmal gemeldet. */
-export function promptChanges(known: PromptState, f: PromptFacts, start: Pick<PromptStart, 'tools'>, currentTools: readonly object[]): PromptChanges {
+/** Welle 85: Werkzeuge, deren geänderte Parameter in alten Chats NICHT angekündigt werden (der Stand wird still gesetzt). remember: der neue
+ *  Parameter „immer“ - ungeprüft, ob der Server ihn gegen die eingefrorene Liste annimmt; dort entsteht eine normale Notiz. */
+const PARAMS_STILL = new Set(['remember'])
+
+/** mehr = weitere kurze Angaben für dieselbe Zeile „[Harness] Neu: …“ (Welle 85: was der Benutzer im Gedächtnis geändert hat).
+ *  o.titel = der Chat-Titel steht fest und der Chat kennt die Titel-Regel; o.fix = Prüfer-Fix-Lauf (bekommt weder den Regel- noch den Titel-Hinweis). */
+export function promptChanges(known: PromptState, f: PromptFacts, start: Pick<PromptStart, 'tools'>, currentTools: readonly object[], mehr: readonly string[] = [], o: { titel?: boolean; fix?: boolean } = {}): PromptChanges {
   const now = promptStateOf(f)
   const state: PromptState = {}
   const short: string[] = []
@@ -93,10 +106,12 @@ export function promptChanges(known: PromptState, f: PromptFacts, start: Pick<Pr
     state[k] = now[k] ?? ''
     return true
   }
+  // Alter Chat (Anfang von vor Welle 85): einmal sagen, was sich an den Grundregeln geändert hat - der eingefrorene Anfang bleibt Byte für Byte
+  if (!o.fix && changed('regeln')) short.push(REGELN_HINWEIS)
   if (changed('verify')) short.push(`der Prüfbefehl ist jetzt: ${f.verify ?? NO_VERIFY_PROMPT}`)
   if (changed('budget')) short.push(f.readBudget > 0 ? `höchstens ${f.readBudget} Lesevorgänge hintereinander, dann schreiben` : 'es gibt kein Lese-Budget mehr')
   if (changed('stages')) short.push(`Etappen (set_tasks) sind jetzt ${f.stages ? 'an' : 'aus'}`)
-  if (changed('style')) short.push(f.directStyle ? 'antworte ab jetzt rein technisch und direkt und bündle unabhängige Lese-Tools in einer Antwort' : 'die Vorgabe „rein technisch und direkt“ gilt nicht mehr')
+  if (changed('style')) short.push(f.directStyle ? 'arbeite ab jetzt direkt, ohne Floskeln, und bündle unabhängige Lese-Tools in einer Antwort' : 'die Vorgabe „knapp und direkt“ gilt nicht mehr')
   if (changed('folders')) short.push(...ordnerNeuigkeiten(known.folders ?? '', f.folders ?? ''))
   for (const [name, on] of Object.entries(f.tools)) if (changed(`tool:${name}`)) short.push(name === 'lsp' ? `der Sprachserver (LSP) ist jetzt ${on ? 'an' : 'aus'}` : `das Werkzeug ${name} ist jetzt ${on ? 'verfügbar' : 'aus'}`)
   // Neue Forge-Version mitten im Chat: die Tool-Liste bleibt, geaenderte Parameter kommen als Hinweis
@@ -106,7 +121,14 @@ export function promptChanges(known: PromptState, f: PromptFacts, start: Pick<Pr
     const k = `params:${name}`
     if (next === (k in known ? known[k] : params)) continue
     state[k] = next
+    if (next && PARAMS_STILL.has(name)) continue
     short.push(next ? `das Werkzeug ${name} hat jetzt diese Parameter: ${next}` : `das Werkzeug ${name} gibt es nicht mehr`)
+  }
+
+  short.push(...mehr)
+  if (o.titel && !o.fix && !('titel' in known)) {
+    state.titel = '1'
+    short.push(TITEL_HINWEIS)
   }
 
   if (changed('global')) blocks.push(ruleBlock('Globale Regeln (FORGE.md im Forge-Datenordner)', f.globalRules.trim(), !!known.global, null))
@@ -138,11 +160,11 @@ export function promptChanges(known: PromptState, f: PromptFacts, start: Pick<Pr
 export function modeNote(mode: Mode, last: string | undefined, once = false): string {
   if (mode === 'plan') {
     return once
-      ? `${HARNESS_MODE_PREFIX}: nur lesen (gilt nur für diesen Auftrag). Ändere nichts und führe nichts aus – schreibende Werkzeuge, Befehle und verify sind gesperrt. Lies, was du brauchst, und antworte als Text (bei einem Vorhaben: nummerierter Plan). Kein „## Fertig“ nötig.`
-      : `${HARNESS_MODE_PREFIX}: plan (nur lesen). Erstelle nur einen nummerierten Plan (Dateien, Änderungen, Prüfbefehl) bzw. beantworte die Frage. Ändere nichts und führe nichts aus – schreibende Werkzeuge, Befehle und verify sind gesperrt. Kein „## Fertig“ nötig.`
+      ? `${HARNESS_MODE_PREFIX}: nur lesen (gilt nur für diesen Auftrag). Ändern, Befehle und verify sind gesperrt. Beantworte die Frage oder schreib einen nummerierten Plan.`
+      : `${HARNESS_MODE_PREFIX}: plan (nur lesen). Ändern, Befehle und verify sind gesperrt. Beantworte die Frage oder schreib einen nummerierten Plan.`
   }
   if ((last ?? 'auto') === mode) return ''
   if (mode === 'manual') return `${HARNESS_MODE_PREFIX}: manual. Änderungen, Befehle und Internet gibt der Benutzer einzeln frei.`
   if (mode === 'accept_edits') return `${HARNESS_MODE_PREFIX}: accept_edits. Dateiänderungen sind freigegeben; Befehle und Internet gibt der Benutzer einzeln frei.`
-  return `${HARNESS_MODE_PREFIX}: auto. Du darfst wieder ändern und ausführen – arbeite selbstständig bis zum grünen verify.`
+  return `${HARNESS_MODE_PREFIX}: auto. Du kannst wieder ändern und ausführen.`
 }

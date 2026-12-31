@@ -9,7 +9,6 @@ import { chatCompletion } from '../src/core/llm/openai-client'
 import {
   comparePrompts, judgeCache, lastOnSlot, parseTimings, predictCache, promptSegments, REASON_COMPRESSED, REASON_STAGE, type PromptSeg, type SentPrompt
 } from '../src/core/llm/kvcache'
-import { LEARN_HARNESS_PREFIX } from '../src/core/memory/learn'
 import { appendLearned, projectMemoryParts, PROJECT_MEMORY_AUTO_HEAD } from '../src/core/memory/project'
 import { CACHE_HISTORY_MAX, HARNESS_CONTEXT_PREFIX, PROJECT_MEMORY_FILE, PROJECT_MEMORY_LEARNED_HEADING, TASKS_TOOL, type ChatMessage, type ContextStats, type ModelConfig, type RunEvent, type RunOptions } from '../src/core/types'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
@@ -254,44 +253,6 @@ describe('KV-Stabilitaet im Agenten (Praefix waechst nur hinten)', () => {
     expect(s.lastCacheMissReason).toMatch(/^Engine hat den Cache verworfen/)
     expect(s.cacheTip).toMatch(/^Server-Einstellungen nicht ändern; Ursache: /)
     expect(s.cacheHistory!.at(-1)!.miss).toBe(true)
-  })
-
-  it('Lernen nach rot -> gruen laeuft als Fortsetzung der Unterhaltung (gleiche Tools, tool_choice auto bei unbekannter Engine) -> naechste Nachricht hoher Cache-Anteil', async () => {
-    // Bewusst geaendert (frueher: Lernaufruf OHNE Tools mit eigenem Prompt). Der eigene kurze Prompt ueberschrieb den einzigen
-    // Cache-Platz (--parallel 1); die naechste Nachricht las dann alles neu ein ("Engine verworfen", 0 % Cache).
-    const memory = { recall: () => [], remember: (p: { title: string; body: string; tags: string[] }) => ({ id: 'p1', ...p, createdAt: 1, updatedAt: 1, uses: 0 }), list: () => [] }
-    srv = await startMockServer([
-      write('eins\nzwei\n' + 'x'.repeat(9000)), verify, write('eins\nzwei\ndrei\n'), verify,
-      { content: '## Fertig\n- Geändert: a.txt' },
-      // learnFromFix: das Modell antwortet trotz tool_choice none mit einem Tool-Call -> wird ignoriert, Text zaehlt
-      { content: 'Regel: Zeile drei immer anhängen, bevor verify läuft.', toolCalls: [{ name: 'read_file', arguments: { path: 'a.txt' } }] },
-      { content: 'Ja, drei Zeilen.' }
-    ])
-    const agent = new ForgeAgent()
-    const history: ChatMessage[] = []
-    const ev: RunEvent[] = []
-    const o = (over: Partial<RunOptions>) => baseOpts(srv!.url, { memory: memory as unknown as RunOptions['memory'], projectMemory: false, ...over })
-    await agent.startRun(o({}), (e) => { ev.push(e); if (e.type === 'message') history.push(e.message) })
-    const agentReq = srv.requests[4].body
-    for (const li of [5]) {
-      const lb = srv.requests[li].body
-      expect(JSON.stringify(lb.tools)).toBe(JSON.stringify(agentReq.tools)) // gleiche Tool-Liste
-      expect(lb.tool_choice).toBe('auto') // Welle 73: Engine der Attrappe unbekannt
-      const last = (lb.messages as { role: string; content: string }[]).at(-1)!
-      expect(last.role).toBe('user')
-      expect(last.content.startsWith(LEARN_HARNESS_PREFIX)).toBe(true)
-    }
-    expect(ev.filter((e) => e.type === 'memory').length).toBeGreaterThanOrEqual(1)
-    for (const s of measured(ev)) expect(s.lastCacheMissReason).toBeUndefined()
-    const ev2: RunEvent[] = []
-    await agent.startRun(o({ messages: [...history], userInput: 'Stimmt das?' }), (e) => ev2.push(e))
-    // Praefix der naechsten Nachricht = Praefix des Lernaufrufs (ohne dessen Harness-Anweisung)
-    const lm = srv.requests[5].body.messages as object[]
-    const nm = srv.requests[6].body.messages as object[]
-    expect(lm.slice(0, -1).every((m, i) => JSON.stringify(m) === JSON.stringify(nm[i]))).toBe(true)
-    const after = measured(ev2).at(-1)!
-    expect(after.lastCacheMissReason).toBeUndefined()
-    expect(after.cacheHitPct).toBeGreaterThanOrEqual(80)
   })
 
   it('Abgebrochener Zwischenaufruf (Vorwärmen) bzw. Lernen aus Datei werden als Forge-Zwischenaufruf erkannt, nicht als "Engine verworfen"', () => {

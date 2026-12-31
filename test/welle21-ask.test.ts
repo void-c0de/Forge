@@ -33,7 +33,7 @@ describe('Welle 21: ask_user - Schema und Bereinigung', () => {
     expect(p.properties.questions.items.required).toEqual(['header', 'question', 'options'])
     expect(Object.keys(p.properties.questions.items.properties)).toEqual(['header', 'question', 'options', 'multiSelect', 'recommended'])
     expect(def.description).toContain('Sonstiges')
-    expect(def.description).toContain('Nicht für Bestätigungen')
+    expect(def.description).toContain('Fragt den Benutzer etwas mit Auswahl')
   })
 
   it('KV-Praefix: Tool-Liste byte-stabil, alte Reihenfolge davor unveraendert', () => {
@@ -102,10 +102,10 @@ describe('Welle 21: ask_user - Schema und Bereinigung', () => {
 })
 
 describe('Welle 21: Systemprompt-Regel', () => {
-  it('Rueckfragen nur ueber ask_user, nur bei echter Mehrdeutigkeit, keine Bestaetigungen - auch im Plan-Modus', () => {
+  it('Welle 85: nachfragen nur, wenn ein Irrtum Daten oder viel Arbeit kosten würde - im Text oder über ask_user (ein Text für alle Modi)', () => {
     const sys = buildSystemPrompt('/tmp/erfunden', 'npm test') // Welle 72: ein Text fuer alle Modi
-    expect(sys).toContain('Rückfragen mit Auswahl nur über ask_user und nur bei echter Mehrdeutigkeit')
-    expect(sys).toContain('„Soll ich weitermachen?“')
+    expect(sys).toContain('Frag nur nach, wenn ein Irrtum Daten oder viel Arbeit kosten würde – im Text oder mit Auswahl über ask_user.')
+    expect(sys).not.toContain('Mehrdeutigkeit')
   })
 })
 

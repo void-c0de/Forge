@@ -19,7 +19,7 @@ afterEach(async () => { await srv?.close(); srv = undefined; await rm(cwd, { rec
 describe('Welle 33 B4: schlanke, stabile Werkzeug-Liste', () => {
   it('Groesse der vollen Liste bleibt unter der Grenze (seltene Tools gekuerzt)', () => {
     const size = JSON.stringify(toOpenAiTools(ALL_TOOLS)).length
-    expect(size).toBeLessThanOrEqual(16950) // Welle 43: +propose_verify (kurz gehalten)
+    expect(size).toBeLessThanOrEqual(17200) // Welle 43: +propose_verify (kurz gehalten); Welle 85: search_docs nennt das Gedächtnis, remember sagt, was hineingehört
     for (const n of ['crawl_site', 'save_page', 'github_fetch_repo', 'http_request', 'learn_from_file', 'keyword_rules', 'run_background', 'read_output']) {
       expect(getTool(n)!.description.length).toBeLessThanOrEqual(300)
     }

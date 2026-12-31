@@ -35,7 +35,7 @@ describe('keyword_rules Tool', () => {
     const api = fakeApi([{ id: 'k1', enabled: true, pattern: 'mach hübsch', note: 'Formatiere den Code.', effect: 'none' }])
     const r = await keywordRulesTool.run({ action: 'list' }, ctxOf(api))
     expect(r.ok).toBe(true)
-    expect(r.output).toContain('readOnly „nur lesen“')
+    expect(r.output).toContain('verifyCommand „Prüfbefehl“')
     expect(r.output).toContain('k1: Muster "mach hübsch"')
   })
 
@@ -46,9 +46,9 @@ describe('keyword_rules Tool', () => {
     expect(api.rules).toHaveLength(1)
     const id = api.rules[0].id
     expect(api.rules[0]).toMatchObject({ pattern: 'deploy*', label: 'Deploy', effect: 'noVerify', enabled: true })
-    const t = await keywordRulesTool.run({ action: 'test', sentence: 'bitte deployen, nur lesen' }, ctxOf(api))
+    const t = await keywordRulesTool.run({ action: 'test', sentence: 'bitte deployen\nPrüfbefehl: npm test' }, ctxOf(api))
     expect(t.output).toContain(`eigenes ${id}`)
-    expect(t.output).toContain('eingebaut readOnly')
+    expect(t.output).toContain('eingebaut verifyCommand')
     const up = await keywordRulesTool.run({ action: 'update', id, note: 'Erst bauen.', enabled: false }, ctxOf(api))
     expect(up.ok).toBe(true)
     expect(api.rules[0]).toMatchObject({ note: 'Erst bauen.', enabled: false, pattern: 'deploy*' })
@@ -76,20 +76,6 @@ describe('keyword_rules Tool', () => {
     expect(p.newText).toContain('„kurz“')
     expect(p.exists).toBe(false)
   })
-})
-
-describe('Stichwort-Erkennung "Stichwort anlegen"', () => {
-  for (const s of ['leg ein Stichwort an: kurz heißt zwei Sätze', 'Leg mir bitte ein neues Stichwort an', 'neues Stichwort für Commits', 'merk dir: wenn ich „deploy“ sage, baue zuerst', 'immer wenn ich kurz schreibe, antworte knapp', 'Stichwort anlegen']) {
-    it(`erkennt: ${s}`, () => {
-      const ids = matchRules(s).map((h) => h.rule.id)
-      expect(ids).toContain('keywordRule')
-      expect(ids).not.toContain('remember')
-      expect(parseDirectives(s).notes?.join(' ')).toContain('keyword_rules')
-    })
-  }
-  for (const s of ['merke dir: Tabs statt Leerzeichen', 'was ist ein Stichwort?', 'wenn ich das lese, verstehe ich es nicht']) {
-    it(`nicht: ${s}`, () => expect(matchRules(s).map((h) => h.rule.id)).not.toContain('keywordRule'))
-  }
 })
 
 describe('keyword_rules im Agenten', () => {

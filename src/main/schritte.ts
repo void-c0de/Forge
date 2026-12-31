@@ -22,7 +22,7 @@ export function onStepEvent(channel: string, payload: unknown, sessionOf: (runId
   if (e.type === 'memory_applied') {
     const n = notes.get(e.runId) ?? { applied: [], learned: [] }
     for (const p of e.points) put(n.applied, { id: p.id, title: p.title })
-    if (e.tokens) n.tokens = e.tokens
+    if (e.tokens) n.tokens = (n.tokens ?? 0) + e.tokens // Welle 85: mehrere gelesene Einträge je Auftrag sammeln sich
     notes.set(e.runId, n)
   } else if (e.type === 'memory') {
     const n = notes.get(e.runId) ?? { applied: [], learned: [] }

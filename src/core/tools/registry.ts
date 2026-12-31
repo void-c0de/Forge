@@ -98,6 +98,7 @@ export async function dispatchTool(name: string, args: Record<string, unknown>, 
     // Lese-Tools duerfen bis 400 Zeilen liefern (read_file), Exec-Tools sind schon gekuerzt.
     const out: ToolResult = { ok: r.ok, output: trimOutput(r.output, Math.max(ctx.maxOutputLines, 420)) + prueferRestoredNote(restored) }
     if (r.memory) out.memory = r.memory
+    if (r.memoryRead) out.memoryRead = r.memoryRead
     if (r.full) out.full = r.full
     if (r.changedPaths) out.changedPaths = r.changedPaths
     if (r.extra) out.extra = r.extra

@@ -81,11 +81,12 @@ function manager(o: { messages?: ChatMessage[]; mode?: Mode; cwd?: string; flow?
 
 describe('F2: Pruefer-Aufgabe bei "weiter", Plan umsetzen und Schleifen-Retry', () => {
   it('Fortsetzungen werden erkannt, die urspruengliche Aufgabe kommt aus dem Verlauf', () => {
-    expect(isContinuationText('weiter')).toBe(true)
-    expect(isContinuationText('Weiter – anders versuchen')).toBe(true)
+    // Welle 85: Fortsetzung ist der Knopf (Merkmal an der Nachricht), kein Wort - ein getipptes „weiter“ ist eine normale Nachricht
+    expect(isContinuationText('weiter', true)).toBe(true)
+    expect(isContinuationText('weiter')).toBe(false)
     expect(isContinuationText(PLAN_IMPLEMENT_TEXT)).toBe(true)
     expect(isContinuationText('Baue einen Wortzähler.')).toBe(false)
-    const msgs = [msg('user', 'Baue einen Wortzähler.'), msg('assistant', '...'), msg('user', 'weiter'), msg('assistant', '## Fertig')]
+    const msgs = [msg('user', 'Baue einen Wortzähler.'), msg('assistant', '...'), { ...msg('user', 'weiter'), fortsetzt: 'weiter' as const }, msg('assistant', '## Fertig')]
     expect(taskFromMessages(msgs)).toBe('Baue einen Wortzähler.')
     const plan = [msg('user', 'Baue einen INI-Parser.'), msg('assistant', '1. Lexer\n2. Parser'), msg('user', `${PLAN_IMPLEMENT_TEXT}\n\n${planNote(planTodos(['Lexer schreiben', 'Parser schreiben']))}`)]
     const t = taskFromMessages(plan)
@@ -94,8 +95,8 @@ describe('F2: Pruefer-Aufgabe bei "weiter", Plan umsetzen und Schleifen-Retry', 
   })
 
   it('automatischer Start nach "weiter" und Knopf unter so einem Lauf pruefen gegen die echte Aufgabe', async () => {
-    const a = manager({ messages: [msg('user', 'Baue einen Wortzähler.'), msg('assistant', '...'), msg('user', 'weiter')] })
-    a.m.onRunEnd({ runId: 'r1', sessionId: 's1', userInput: 'weiter', status: 'success', verifyGreen: true, mode: 'auto', stages: 0, files: 3 })
+    const a = manager({ messages: [msg('user', 'Baue einen Wortzähler.'), msg('assistant', '...'), { ...msg('user', 'weiter'), fortsetzt: 'weiter' as const }] })
+    a.m.onRunEnd({ runId: 'r1', sessionId: 's1', userInput: 'weiter', fortsetzt: true, status: 'success', verifyGreen: true, mode: 'auto', stages: 0, files: 3 })
     await tick()
     expect(a.args.map((x) => x.task)).toEqual(['Baue einen Wortzähler.'])
     expect(a.m.start('s1', 'knopf', { runId: 'r1' }).ok).toBe(true)

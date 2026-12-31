@@ -83,7 +83,7 @@ describe('Rueckfrage oder Selbstfrage', () => {
 
 describe('verify gruen ohne Aenderung ist kein Fortschritt', () => {
   it('Hinweise: verify zwischen den Antworten setzt den Zaehler nicht zurueck (Ende nach NUDGE_MAX statt Schleife)', async () => {
-    const t: MockTurn = { content: 'Ich überlege noch.' }
+    const t: MockTurn = { content: 'Ich schaue noch einmal nach.' } // Welle 85: angestoßen wird nur eine Ankündigung
     const ev = await run([t, verify, t, verify, t, verify, t])
     expect(fatal(ev)).toBeUndefined() // vorher: Skript leer gelaufen (Schleife), Lauf endete mit Fehler
     expect(guards(ev, 'nudge')).toHaveLength(NUDGE_MAX)
@@ -91,16 +91,16 @@ describe('verify gruen ohne Aenderung ist kein Fortschritt', () => {
     expect(srv!.requests).toHaveLength(7)
   })
 
-  it('offene Punkte: verify ohne Aenderung setzt die Ablehnungen nicht zurueck -> incomplete open_todos', async () => {
+  it('offene Punkte: ein Hinweis; verify ohne Aenderung aendert daran nichts -> incomplete open_todos', async () => {
     const ev = await run([todo([{ title: 'Doku ergänzen' }]), F(), verify, F(), verify, F(), verify, F()])
     expect(fatal(ev)).toBeUndefined()
-    expect(userMsgs(ev).filter((c) => c.startsWith(HARNESS_TODO_PREFIX))).toHaveLength(3)
+    expect(userMsgs(ev).filter((c) => c.startsWith(HARNESS_TODO_PREFIX))).toHaveLength(1)
     expect(doneEv(ev)).toMatchObject({ status: 'incomplete', reason: 'open_todos', canContinue: true })
-    expect(srv!.requests).toHaveLength(8)
+    expect(srv!.requests).toHaveLength(4)
   })
 
   it('verify gruen NACH einer Aenderung setzt die Hinweise weiter zurueck', async () => {
-    const t: MockTurn = { content: 'Weiter geht es.' }
+    const t: MockTurn = { content: 'Als Nächstes geht es weiter.' }
     const ev = await run([t, t, t, write('eins\nzwei\ndrei\n'), verify, t, F()])
     expect(guards(ev, 'nudge')).toHaveLength(4)
     expect(doneEv(ev)).toMatchObject({ status: 'success', verifyGreen: true })
@@ -118,7 +118,7 @@ describe('"weiter" setzt die offene Todo-Liste fort', () => {
   it('resumedTodoList: letzte erfolgreiche Liste seit der urspruenglichen Aufgabe, auch ueber mehrere "weiter"', () => {
     const h = history()
     expect(resumedTodoList(h)?.map((t) => `${t.id}:${t.status}`)).toEqual(['t1:done', 't2:open'])
-    const twice: ChatMessage[] = [...h, { role: 'user', content: 'weiter', createdAt: 5 }, { role: 'assistant', content: 'Ich mache weiter.', createdAt: 6 }]
+    const twice: ChatMessage[] = [...h, { role: 'user', content: 'weiter', createdAt: 5, fortsetzt: 'weiter' }, { role: 'assistant', content: 'Ich mache weiter.', createdAt: 6 }]
     expect(resumedTodoList(twice)?.[1].status).toBe('open')
     expect(resumedTodoList(history(false))).toBeNull() // set_tasks fehlgeschlagen
     // alles erledigt -> nichts fortzusetzen
@@ -129,7 +129,7 @@ describe('"weiter" setzt die offene Todo-Liste fort', () => {
   })
 
   it('"weiter": offener Punkt verhindert den Abschluss, die Liste erscheint wieder; neue Aufgabe beginnt ohne Liste', async () => {
-    let ev = await run([F(), todo([{ title: 'Zeile drei ergänzen', status: 'done' }, { title: 'Doku nachziehen', status: 'done' }]), F()], { userInput: 'weiter', messages: history() })
+    let ev = await run([F(), todo([{ title: 'Zeile drei ergänzen', status: 'done' }, { title: 'Doku nachziehen', status: 'done' }]), F()], { userInput: 'weiter', fortsetzen: 'weiter', messages: history() }) // Welle 85: der Knopf, nicht das Wort
     const tasks = ev.filter((e) => e.type === 'tasks') as Extract<RunEvent, { type: 'tasks' }>[]
     expect(tasks[0]).toMatchObject({ todo: true })
     expect(tasks[0].tasks.map((t) => t.status)).toEqual(['done', 'open'])

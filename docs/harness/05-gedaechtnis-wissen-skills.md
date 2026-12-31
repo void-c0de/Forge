@@ -8,13 +8,17 @@
 
 - **`memory/store.ts` (`MemoryStore`):**
   - Speichert jeden Wissenspunkt als `<dataDir>/memory/<id>.md` + schnellen Index `<dataDir>/memory/index.json` (atomar geschrieben).
-  - `selectForTask(query, project, points)`: wählt relevante Punkte per Wort-/Tag-/Projekt-Scoring (`scorePoint`, max `MAX_MEMORY_PER_TASK` Punkte + `MAX_RULES_PER_TASK` Regeln; Tags in `ALWAYS_ON_TAGS` werden immer bevorzugt) und formatiert sie für den `runContext` (`formatForPrompt`).
+  - Seit Welle 85 wählt Forge nichts mehr nach Wortgleichheit aus (`recall`, `selectForTask`, `formatForPrompt` sind gelöscht). `list()` und `read(ids)` liefern die Einträge; `read` zählt `uses` nur im Arbeitsspeicher.
+  - `MemoryPoint.art`: `'benutzer'` (vom Benutzer eingetragen, steht im Überblick jedes neuen Chats; Schalter „In jedem Chat zeigen“ auf der Karte) oder `'stand'` (Arbeitsstand, Feld `stand`). Ältere Einträge ordnet `memory/einordnung.ts` (`klasse`) beim Lesen ein, nichts wird umgeschrieben.
+- **Überblick und Nachlesen (`memory/uebersicht.ts`, rein, ohne Dateizugriff):**
+  - `gedaechtnisBlock(punkte, lage)`: einmal je Chat hinter der ersten Nachricht – Einträge des Benutzers (zusammen höchstens `UEBERBLICK_BENUTZER_MAX` Zeichen; was nicht passt, zeigt die Seite Gedächtnis über `ohnePlatz` als „passt nicht mehr hinein“), in diesem Ordner Gebautes, Notizen zum Projekt, alles andere als Zahl. Eingabe ist nur die Liste der Einträge und der Ordner, nie die Nachricht – darum ist er für jede Nachricht byte-gleich.
+  - `leseGedaechtnis(punkte, query)`: `search_docs source="gedächtnis"` – Kennung(en) → ganze Einträge, Wörter → Treffer, `*` → alle Zeilen. Nur wirklich Gelesenes erscheint im Chat als „Erinnert“.
+  - `gedaechtnisAnhang(punkte, id)`: Knopf „Weiterbauen“ – derselbe Text als Anhang „Gedächtnis: <Titel>“ an der ersten Nachricht eines neuen Chats (Feld `gedaechtnisEintrag` in `RUN_START`; bei einem Eintrag ohne Ordner arbeitet der neue Chat im selben Ordner unter `workspace/`, `main/sessions.ts arbeitsordnerVon`, ohne ein Projekt anzulegen).
   - **Unantastbarkeits-Regel:** Löschen von Chats oder Projekten löscht niemals Wissenspunkte.
-- **Automatisches Lernen nach Fix (`memory/learn.ts`, `reflection-learn.ts`, `own-test-learn.ts`, `fingerprint.ts`):**
-  - `learn.ts`: Bei `verify rot → Änderung → verify grün` destilliert `learnFromFix` eine wiederverwendbare Regel mit Tag `fehler:<errorKey>`. **Qualitäts-Gate (Welle 57):** `isFormulatedRule` lässt nur sauber deutsch formulierte Regel-Sätze durch (filtert englische Thinking-Marker wie `the/but/actually/wait`, Laufzeitzeilen `exit in …` und Trennlinien heraus).
-  - `fingerprint.ts`: `findKnownFix` findet bei erneutem rotem Verify gespeicherte Lösungen per `errorFingerprints` / `coreSimilarity` (`KNOWN_FIX_MIN_SIMILARITY`) und hängt `[Harness] Bekannte Lösung` an.
-  - `reflection-learn.ts`: Speichert den „Gewinner-Gedanken“ (die Reflexion, die zu Grün geführt hat) mit Titel = Fehlermeldung.
-  - `own-test-learn.ts`: `OwnTestTracker` erkennt, wenn das Modell seinen eigenen Test per `run_command` mindestens `OWN_TEST_MIN_REDS`-mal rot und dann grün laufen ließ, und lernt den deutschen Lösungsgedanken.
+- **Arbeitsstand statt selbsttätigem Lernen (`memory/arbeitsstand.ts`, `main/arbeitsstand.ts`, `memory/standtext.ts`, `fingerprint.ts`):**
+  - Nach jedem Auftrag mit Änderungen hält Forge fest, was entstand, wo es liegt und was offen ist (Einstellung `agent.arbeitsstand`, Standard an) – aus Tatsachen des Laufs, ohne Modellaufruf. Ein Eintrag je Chat und Ordner; Chats ohne Ordner mit `stand.ort`.
+  - Entfallen sind `learnFromFix`, `learnFromRun`, `reflection-learn.ts`, `own-test-learn.ts` und das Nachtragen in FORGE.md.
+  - `fingerprint.ts`: `findKnownFix` trifft nur noch den genauen Fingerabdruck in diesem Projekt (oder ohne Projekt) und nennt eine Tatsache: „[Harness] Diese Meldung gab es hier schon …“.
 - **Lernen aus Dateien (`memory/learn-files.ts`, `main/learn.ts`, `tools/learn_from_file.ts`):**
   - Liest Textdateien (`.md`, `.txt`, `.json`, `.yaml`, … bis `LEARN_MAX_FILE_KB = 2048`), zerlegt sie in Chunks (`LEARN_CHUNK_CHARS = 3500`, max 24 Chunks/Datei) und extrahiert Regeln, Fakten mit Quelle und Referenz-URLs in den `MemoryStore`.
   - `main/learn.ts` führt einen Index `<dataDir>/learned-files.json` (SHA-Hash je Datei, nur Geändertes wird neu gelernt) über eine serielle Warteschlange (`createSerialQueue`) und meldet Fortschritt per `IPC.MEMORY_LEARN_PROGRESS`.
@@ -40,7 +44,7 @@
   - `chunkText`: teilt Text an Zeilengrenzen in Abschnitte von `chunkChars` Zeichen (1-basierte Zeilennummern `startLine..endLine`).
   - `tokenize`: indiziert sowohl volle Bezeichner als auch Teile von `camelCase`/`snake_case`/Ziffern (`vkCreateDevice` → `vkcreatedevice`, `vk`, `create`, `device`). `queryTerms` filtert deutsche & englische Stoppwörter (`QUERY_STOPWORDS`).
 - **BM25-Suche (`knowledge/local.ts`):** Speichert Index atomar als `<dataDir>/knowledge/<sourceId>.json` (`LOCAL_INDEX_VERSION`). Kein Modell, kein Internet nötig.
-- **Auto-Vorabsuche (`knowledge/index.ts`):** Wenn `settings.knowledge.autoSearch` aktiv ist, sucht Forge vor Runde 1 automatisch bis zu 3 relevante Abschnitte (`isRelevantAutoHit`, `AUTO_MIN_RELEVANCE`, max `KNOWLEDGE_PROMPT_MAX_TOKENS`) und legt sie in den `runContext`.
+- **Keine Vorabsuche mehr (Welle 85):** `knowledge/index.ts` liefert nur noch die Namensliste der Quellen für den Prompt; gesucht wird, wenn das Modell `search_docs` aufruft oder der Benutzer `#Name` schreibt. `settings.knowledge.autoSearch` wird nicht mehr gelesen.
 - **Eingebautes Forge-Handbuch (`tools/handbook.ts`, `docs/llm/*.md`):**
   - `forge-json.md`, `verify.md`, `arbeitsweise.md`, `werkzeuge.md` werden per `?raw` in den Build gebündelt.
   - Abrufbar über `search_docs` mit `source="forge"` (oder als Rückfall bei fehlenden Wissensquellen/Treffern).

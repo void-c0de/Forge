@@ -177,14 +177,14 @@ describe('Senden', () => {
 })
 
 describe('Agent-Lauf mit Bild', () => {
-  it('Nutzer-Nachricht traegt images (kein base64 in der Session), Request mit image_url; Kritiker und Lernen setzen den Verlauf mit denselben Bildern fort', async () => {
+  it('Nutzer-Nachricht traegt images (kein base64 in der Session), Request mit image_url; der Kritiker setzt den Verlauf mit denselben Bildern fort (Welle 85: kein Lernaufruf mehr)', async () => {
     const memDir = await mkdtemp(join(tmpdir(), 'forge-w31i-mem-'))
     try {
       const p = join(dir, 'skizze.png')
       await writeFile(p, fakePng(280, 140))
       const attachments = readAttachments([p], { visionOk: true, dataDir: data })
       const write = { toolCalls: [{ name: 'write_file', arguments: { path: 'a.txt', content: 'eins\nzwei\n' } }] }
-      srv = await startMockServer([write, { toolCalls: [{ name: 'verify', arguments: {} }] }, F(), { content: 'OK – passt.' }, F('nach Kritik'), { content: 'Regel: keine.' }])
+      srv = await startMockServer([write, { toolCalls: [{ name: 'verify', arguments: {} }] }, F(), { content: 'OK – passt.' }, F('nach Kritik')])
       const ev = await runWith(new ForgeAgent(), baseOpts(srv.url, { attachments, criticReview: true, memory: new MemoryStore(() => memDir), userInput: 'Setze die Skizze in a.txt um.', model: cfg(srv.url, { visionOk: true }) }))
       const user = msgsOf(ev).find((m) => m.role === 'user')!
       expect(user.images?.[0]).toMatchObject({ name: 'skizze.png', w: 280, h: 140 })
@@ -197,7 +197,8 @@ describe('Agent-Lauf mit Bild', () => {
         return s.includes('[Harness] Kritiker-Runde') ? 'kritiker' : s.includes('[Harness] Lernspeicher') ? 'lernen' : 'lauf'
       }
       const kinds = srv.requests.map(kind)
-      expect(kinds).toEqual(expect.arrayContaining(['lauf', 'kritiker', 'lernen']))
+      expect(kinds).toEqual(expect.arrayContaining(['lauf', 'kritiker']))
+      expect(kinds).not.toContain('lernen')
       // Welle 69: ein Platzhalter statt des Bildes aenderte den Verlauf vorne -> der Server las den ganzen Chat neu ein (KV-Cache).
       const bildNachricht = (r: { body: Record<string, unknown> }): string => json((r.body.messages as { content: unknown }[]).find((m) => json(m.content).includes('image_url')))
       for (const r of srv.requests) {

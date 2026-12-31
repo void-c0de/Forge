@@ -20,6 +20,19 @@ export function ImageThumb({ file, path, name, className = 'attach-thumb' }: { f
 }
 
 /** Chips mit Dateinamen der Anhaenge; Tooltip = voller Pfad. onRemove fehlt = nur Anzeige (Chat-Verlauf). Bilder mit Vorschau. */
+/** Welle 85 „Weiterbauen“: der Eintrag aus dem Gedächtnis, der an der nächsten Nachricht hängt. */
+export function GedaechtnisChip({ titel, onRemove }: { titel: string; onRemove: () => void }): React.JSX.Element {
+  return (
+    <div className="attach-chips">
+      <span className="attach-chip" title="Dieser Eintrag aus dem Gedächtnis liegt deiner Nachricht bei. Schreib dazu, was zu tun ist.">
+        <Icon name="mark" size={14} />
+        <span className="attach-name">Gedächtnis: {titel}</span>
+        <button type="button" className="attach-x" title="Anhang entfernen" aria-label="Gedächtnis-Eintrag entfernen" onClick={onRemove}><Icon name="x" size={14} /></button>
+      </span>
+    </div>
+  )
+}
+
 export function AttachmentChips({ paths, onRemove }: { paths: readonly string[]; onRemove?: (path: string) => void }): React.JSX.Element | null {
   if (paths.length === 0) return null
   return (

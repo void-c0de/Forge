@@ -366,51 +366,33 @@ describe('search_docs-Tool', () => {
   })
 })
 
-describe('knowledgePromptBlock (Auto-Suche im Systemprompt)', () => {
-  it('leer ohne Api, ohne aktive Quelle oder bei autoSearch=false', async () => {
+describe('knowledgePromptBlock (Welle 85: nur Pflichtsatz und Namensliste)', () => {
+  it('leer ohne Api oder ohne aktive Quelle; die frühere Einstellung „Auto-Suche“ spielt keine Rolle mehr', () => {
     const p = new LocalKnowledgeProvider(idx)
-    expect(await knowledgePromptBlock({ userInput: 'x', cwd: dir })).toBe('')
-    expect(await knowledgePromptBlock({ userInput: 'x', cwd: dir, knowledge: makeApi(p, []) })).toBe('')
-    expect(await knowledgePromptBlock({ userInput: 'x', cwd: dir, knowledge: makeApi(p, [source({ enabled: false })]) })).toBe('')
-    expect(await knowledgePromptBlock({ userInput: 'x', cwd: dir, knowledge: makeApi(p, [source()], { autoSearch: false }) })).toBe('')
+    expect(knowledgePromptBlock({})).toBe('')
+    expect(knowledgePromptBlock({ knowledge: makeApi(p, []) })).toBe('')
+    expect(knowledgePromptBlock({ knowledge: makeApi(p, [source({ enabled: false })]) })).toBe('')
+    expect(knowledgePromptBlock({ knowledge: makeApi(p, [source()], { autoSearch: false }) })).toBe(knowledgePromptBlock({ knowledge: makeApi(p, [source()], { autoSearch: true }) }))
   })
 
-  it('enthaelt den Pflichtsatz, die Quellen und bis zu 3 passende Abschnitte; landet ueber extras im Systemprompt', async () => {
+  it('enthaelt den Pflichtsatz und die Quellen, aber keine vorab gesuchten Abschnitte; gesucht wird dabei nie', async () => {
     await writeSource()
     const p = new LocalKnowledgeProvider(idx)
     await p.index(source(), { ...indexOpts, chunkChars: 200 })
-    const knowledge = makeApi(p, [source()], { autoSearch: true })
-    const block = await knowledgePromptBlock({ userInput: 'Bitte vkCreateDevice aufrufen und das Device anlegen', cwd: dir, knowledge })
-    expect(block).toContain(KNOWLEDGE_PROMPT_RULE)
-    expect(block).toContain('Wissensquellen (optional, nur Nachschlagewerk): nur wenn die aktuelle Aufgabe zu einer Quelle passt, nutze search_docs')
-    expect(block).toContain('Verfügbare Quellen: Vulkan-SDK')
-    expect(block).toContain('[1] Vulkan-SDK/include/vulkan/vulkan_core.h:')
-    expect(block).toContain('vkCreateDevice')
-    expect(block).not.toContain('[4]')
-    expect(estimateTokens(block)).toBeLessThan(1500)
+    let gesucht = 0
+    const knowledge = makeApi(p, [source()], { search: async () => { gesucht++; return [] } })
+    const block = knowledgePromptBlock({ knowledge })
+    expect(block).toBe(`${KNOWLEDGE_PROMPT_RULE} Verfügbare Quellen: Vulkan-SDK.`)
+    expect(KNOWLEDGE_PROMPT_RULE).toContain('optional')
+    expect(KNOWLEDGE_PROMPT_RULE).toContain('erwähne sie nicht')
+    expect(gesucht).toBe(0)
     const sys = buildSystemPrompt(dir, null, '', block)
     expect(sys.trimEnd().endsWith(block)).toBe(true)
   })
 
-  it('ohne Treffer bleibt der Hinweis auf search_docs; Fehler der Suche werfen nie', async () => {
+  it('Fehler beim Auflisten werfen nie', () => {
     const p = new LocalKnowledgeProvider(idx)
-    const quiet = makeApi(p, [source()])
-    const block = await knowledgePromptBlock({ userInput: 'xyzzy', cwd: dir, knowledge: quiet })
-    expect(block).toContain(KNOWLEDGE_PROMPT_RULE)
-    expect(block).not.toContain('Passende Abschnitte')
-    const broken = makeApi(p, [source()], { search: async () => { throw new Error('kaputt') } })
-    expect(await knowledgePromptBlock({ userInput: 'x', cwd: dir, knowledge: broken })).toContain(KNOWLEDGE_PROMPT_RULE)
-    const broken2 = makeApi(p, [source()], { listSources: () => { throw new Error('kaputt') } })
-    expect(await knowledgePromptBlock({ userInput: 'x', cwd: dir, knowledge: broken2 })).toBe('')
-  })
-
-  it('haelt das Budget (< 1,5k Token) auch bei riesigen Abschnitten und maximal 3 Treffern', () => {
-    const big = (i: number): KnowledgeHit => ({ sourceId: 'q', sourceName: 'Q', file: `f${i}.md`, startLine: 1, endLine: 999, score: 1, text: 'wort '.repeat(3000) })
-    const srcs: KnowledgeSourceStatus[] = [{ id: 'q', name: 'Q', path: '/q', enabled: true, provider: 'local', files: 1, chunks: 1, indexedAt: 1 }]
-    const block = formatKnowledgePromptBlock(srcs, [big(1), big(2), big(3), big(4), big(5)])
-    expect(estimateTokens(block)).toBeLessThan(1500)
-    expect(block).toContain('[1] Q/f1.md:1-999')
-    expect(block).not.toContain('[4]')
-    expect(formatKnowledgePromptBlock([], [big(1)])).toBe('')
+    expect(knowledgePromptBlock({ knowledge: makeApi(p, [source()], { listSources: () => { throw new Error('kaputt') } }) })).toBe('')
+    expect(formatKnowledgePromptBlock([])).toBe('')
   })
 })

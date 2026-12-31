@@ -31,12 +31,10 @@ const visibleAnswer = (ev: RunEvent[]): string =>
   ev.filter((e) => e.type === 'message' && e.message.role === 'assistant' && !isHarnessMessage(e.message)).map((e) => (e as { message: ChatMessage }).message.content).join('\n').trim()
 
 describe('Smalltalk: immer sichtbare Antwort', () => {
-  it('(a) Modell ruft trotz Tool-Sperre zweimal Tools -> sichtbare Antwort statt stillem Ende', async () => {
-    const { events } = await talk([
-      { toolCalls: [{ name: 'list_files', arguments: {} }] },
-      { toolCalls: [{ name: 'list_files', arguments: {} }] }
-    ])
-    expect(visibleAnswer(events)).toContain('Werkzeuge')
+  it('(a) Welle 85: ein Gruß sperrt keine Werkzeuge - das Modell darf nachsehen und antwortet dann sichtbar', async () => {
+    const { events } = await talk([{ toolCalls: [{ name: 'list_files', arguments: {} }] }, { content: 'Hallo! Der Ordner ist noch leer.' }])
+    expect(events.filter((e) => e.type === 'tool_result').map((e) => (e as { ok: boolean }).ok)).toEqual([true])
+    expect(visibleAnswer(events)).toBe('Hallo! Der Ordner ist noch leer.')
   })
   it('(b) normale Antwort bleibt sichtbar (Anzeige-Filter versteckt nur den Harness-Block)', async () => {
     const { events } = await talk([{ content: 'Hallo! Wie kann ich helfen?' }])
@@ -52,8 +50,8 @@ describe('Smalltalk: immer sichtbare Antwort', () => {
     expect((b.chat_template_kwargs as Record<string, unknown>).enable_thinking).toBe(false)
     const r2 = await talk([{ reasoning: 'Hallo aus dem Denkteil', content: '' }, { reasoning: 'wieder nur Denken', content: '' }])
     // Welle 13b: der Denktext wird nicht zur Antwort - sichtbar ist ein Hinweis, das Denken steht im aufklappbaren Teil
-    expect(visibleAnswer(r2.events)).toBe('Das Modell hat keine Antwort geliefert. Bitte die Nachricht noch einmal senden.')
-    const last = r2.events.filter((e) => e.type === 'message' && e.message.role === 'assistant').map((e) => (e as { message: ChatMessage }).message).at(-1)!
+    expect(visibleAnswer(r2.events)).toContain('Das Modell hat keine Antwort geliefert. Bitte die Nachricht noch einmal senden.')
+    const last = r2.events.filter((e) => e.type === 'message' && e.message.role === 'assistant').map((e) => (e as { message: ChatMessage }).message).find((m) => m.content.startsWith('Das Modell hat keine Antwort'))!
     expect(last.reasoning).toBe('wieder nur Denken')
   })
   it('(d) Kritiker/Reflexion/Repro/Denkweise greifen bei Smalltalk nicht', async () => {

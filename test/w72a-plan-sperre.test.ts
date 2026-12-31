@@ -105,6 +105,9 @@ async function run(calls: Call[], over: Partial<RunOptions>): Promise<{ results:
   return { results, asked, events }
 }
 
+// Welle 85: „nur lesen“ sperrt nur noch als eigenes Stichwort des Benutzers (Einstellungen → Stichwörter), nicht mehr als eingebaute Wortregel
+const NUR_LESEN = [{ id: 'k1', enabled: true, pattern: 'nur lesen', note: 'Nichts ändern.', effect: 'readOnly' as const }]
+
 describe('Modus plan und „nur lesen“: Sperre beim Aufruf', () => {
   it('jedes Werkzeug ist in diesem Test eingeordnet', () => {
     const covered = new Set([...blocked('x'), ...allowed('x')].map(([n]) => n))
@@ -114,7 +117,7 @@ describe('Modus plan und „nur lesen“: Sperre beim Aufruf', () => {
     expect(ALL_TOOLS.filter((t) => (t.kind === 'write' || t.kind === 'exec') && !t.readActions?.length && free.has(t.name)).map((t) => t.name)).toEqual([])
   })
 
-  for (const [name, over] of [['Modus plan', { mode: 'plan' }], ['Stichwort „nur lesen“ im Modus auto', { mode: 'auto', userInput: 'Nur lesen: was fehlt in a.txt?' }], ['Stichwort im Modus accept_edits', { mode: 'accept_edits', userInput: 'Bitte nichts ändern, nur lesen.' }]] as const) {
+  for (const [name, over] of [['Modus plan', { mode: 'plan' }], ['Stichwort „nur lesen“ im Modus auto', { mode: 'auto', userInput: 'Nur lesen: was fehlt in a.txt?', keywordRules: NUR_LESEN }], ['Stichwort im Modus accept_edits', { mode: 'accept_edits', userInput: 'Bitte nichts ändern, nur lesen.', keywordRules: NUR_LESEN }]] as const) {
     it(`${name}: alles Veraendernde wird verweigert, nichts passiert, niemand wird gefragt`, async () => {
       const calls = blocked(url)
       const { results, asked, events } = await run(calls, over)
@@ -141,7 +144,7 @@ describe('Modus plan und „nur lesen“: Sperre beim Aufruf', () => {
   })
 
   it('Gegenprobe: im Modus auto laufen dieselben Aufrufe wirklich', async () => {
-    const { results } = await run([['write_file', { path: 'neu.txt', content: 'x' }], ['http_request', { url, method: 'POST', body: 'x' }], ['mcp', { action: 'call', server: 'schreibt', tool: 'loesche' }]], { mode: 'auto', syntaxCheck: false })
+    const { results } = await run([['write_file', { path: 'neu.txt', content: 'x' }], ['http_request', { url, method: 'POST', body: 'x' }], ['mcp', { action: 'call', server: 'schreibt', tool: 'loesche' }]], { mode: 'auto', syntaxCheck: false, autoVerify: false })
     expect(results.map((r) => r.ok)).toEqual([true, true, true])
     expect(hits).toEqual(['POST'])
     expect(sideEffects).toEqual(['mcp'])

@@ -13,8 +13,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { MemoryPoint, PathMapRule } from '../core/types'
-import { normPosix, normWin, pathStyle, PER_OS_FIELDS, validRules } from '../core/paths/map'
-import { readMdBody, readMemoryIndex, renderMarkdown } from '../core/memory/store'
+import { mapPath, normPosix, normWin, pathStyle, PER_OS_FIELDS, validRules } from '../core/paths/map'
+import { gleicherEintrag, readMdBody, readMemoryIndex, renderMarkdown } from '../core/memory/store'
 import { writeFileAtomicSync } from '../core/fs-atomic'
 import { copyData, forgeEntries, sameDir, isInside } from './datadir'
 
@@ -117,10 +117,13 @@ export function mergeLocalInto(from: string, to: string, opts: MergeOptions = {}
   if (local.length) {
     const target = rawPoints(toMem)
     const changedMd: MemoryPoint[] = []
+    const hier = (x: MemoryPoint): MemoryPoint => (x.project ? { ...x, project: mapPath(x.project, opts.rules ?? [], opts.platform ?? process.platform) } : x)
     const idMap = new Map<string, string>() // gleicher Titel, andere id: Verweise der Linux-Punkte auf die Windows-id umbiegen
     for (const lp of local) {
       const { readOnly: _ro, ...clean } = lp
-      const t = target.find((x) => x.id === lp.id) ?? target.find((x) => x.title.toLowerCase() === lp.title.toLowerCase())
+      // Welle 85: derselbe Eintrag = gleicher Titel, gleiches Projekt (über die Laufwerks-Zuordnung verglichen), gleiche Art - nicht der Titel
+      // allein, sonst verschmelzen zwei gleichnamige Arbeitsstände aus zwei Projekten
+      const t = target.find((x) => x.id === lp.id) ?? target.find((x) => gleicherEintrag(hier(x), hier(lp)))
       if (!t) {
         target.push({ ...clean })
         changedMd.push(clean)
@@ -139,6 +142,11 @@ export function mergeLocalInto(from: string, to: string, opts: MergeOptions = {}
         t.updatedAt = lp.updatedAt
         if (lp.project) t.project = lp.project
         t.uses = Math.max(t.uses ?? 0, lp.uses ?? 0)
+        // Welle 85: Art und Arbeitsstand gehören zum neueren Stand dazu
+        if (lp.art) t.art = lp.art
+        else delete t.art
+        if (lp.stand) t.stand = lp.stand
+        else delete t.stand
       } else if (!t.body) {
         t.body = readMdBody(toMem, t.id) ?? ''
       }

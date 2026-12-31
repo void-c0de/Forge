@@ -1,5 +1,5 @@
-// Welle 74: Seite "Gedächtnis" (docs/design/DESIGN.md, Vorlage mem/memKarte): Gemerkt, Regeln, Quellen. Ersetzt den 3D-Graphen; wie Forge
-// lernt und was es je Auftrag aussucht (core/memory), ist unveraendert - hier steht nur die Darstellung.
+// Welle 74: Seite "Gedächtnis" (docs/design/DESIGN.md, Vorlage mem/memKarte): Gemerkt, Regeln, Quellen. Ersetzt den 3D-Graphen.
+// Welle 85: Filter „Gebaut“ (Arbeitsstände), Vermerk „in jedem Chat“ bzw. „passt nicht mehr hinein“ an den Einträgen des Benutzers.
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { LearnedFilesIndex, MemoryPoint } from '../../../../core/types'
 import { getApi } from '../../state/api'
@@ -11,7 +11,9 @@ import { Icon } from '../ui/Icon'
 import Menu, { type MenuEntry } from '../ui/Menu'
 import { Tabs } from '../ui/Tabs'
 import { fragen } from '../ui/Frage'
-import { aenderbar, artVon, benutzt, giltFuer, Karte, vergessen } from './Karte'
+import { aenderbar, artVon, benutzt, giltFuer, inJedemChat, Karte, vergessen } from './Karte'
+import { ohnePlatz } from '../../../../core/memory/uebersicht'
+import { weiterbauen } from '../../state/weiterbauen'
 import { dateiVon, FILTER, gliedern, istNeu, type Datei, type Filter } from './daten'
 import { Liste, type Posten } from './Liste'
 import Quellen from './Quellen'
@@ -46,6 +48,7 @@ function Gemerkt(): React.JSX.Element {
   const [menue, setMenue] = useState<{ at: OpenAt; eintraege: MenuEntry[] } | null>(null)
   const suche = useDeferredValue(q)
   const G = useMemo(() => gliedern(punkte, { q: suche, filter, projekte, gelernt }), [punkte, suche, filter, projekte, gelernt])
+  const zuViel = useMemo(() => ohnePlatz(punkte), [punkte])
 
   useEffect(() => { void refreshMemory() }, [])
   useEffect(() => { void getApi().memory.learnedFiles().then((i) => setGelernt(i.files)).catch(() => undefined) }, [punkte.length])
@@ -65,7 +68,8 @@ function Gemerkt(): React.JSX.Element {
   const um = (id: string): void => { setBearbeiten(null); setAuf((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n }) }
   const oeffnen = (id: string, schreiben: boolean): void => { setAuf((s) => new Set(s).add(id)); setBearbeiten(schreiben ? id : null) }
   const menueFuer = (p: MemoryPoint) => (at: OpenAt): void => setMenue({ at, eintraege: [
-    aenderbar(p) && { icon: 'folder', label: 'Gilt für', sub: giltFuer(p) },
+    p.art === 'stand' && { icon: 'play', label: 'Weiterbauen', run: () => weiterbauen(p) },
+    aenderbar(p) && p.art !== 'stand' && { icon: 'folder', label: 'Gilt für', sub: giltFuer(p) },
     aenderbar(p) && { icon: 'pen', label: 'Bearbeiten', keys: 'F2', run: () => oeffnen(p.id, true) },
     { icon: 'clip', label: 'Kopieren', run: () => kopieren(p.body && p.body !== p.title ? `${p.title}\n${p.body}` : p.title) },
     !p.readOnly && { sep: true },
@@ -84,10 +88,11 @@ function Gemerkt(): React.JSX.Element {
   const dateiNeu = (d: Datei): void => { toast(`${d.name} wird neu eingelesen, sobald das Modell Pause hat`); void learnFiles([d.pfad!]) }
   const alleZeigen = (d: Datei): void => setAlle((s) => { const n = new Set(s); if (!n.delete(d.punkte[0] ? dateiVon(d.punkte[0])! : d.name)) n.add(dateiVon(d.punkte[0]!)!); return n })
 
+  const rechts = (p: MemoryPoint): string => (zuViel.has(p.id) ? 'passt nicht mehr hinein' : p.art === 'stand' ? datum(p.updatedAt) : istNeu(p) ? 'neu' : inJedemChat(p) ? 'in jedem Chat' : benutzt(p.uses))
   const posten: Posten[] = []
   const zeile = (p: MemoryPoint, einzug?: boolean): void => {
     const offen = auf.has(p.id)
-    posten.push({ key: p.id, art: 'zeile', inhalt: (aktiv) => <GZeile k={p.id} aktiv={aktiv} einzug={einzug} symbol={artVon(p).symbol} text={p.title} rechts={istNeu(p) ? 'neu' : benutzt(p.uses)} offen={offen} titel={istNeu(p) ? 'Neu gemerkt' : p.uses ? `Forge hat es ${benutzt(p.uses)} benutzt` : 'Noch nie benutzt'} onKlick={() => um(p.id)} menue={menueFuer(p)} /> })
+    posten.push({ key: p.id, art: 'zeile', inhalt: (aktiv) => <GZeile k={p.id} aktiv={aktiv} einzug={einzug} symbol={artVon(p).symbol} text={p.title} rechts={rechts(p)} offen={offen} titel={zuViel.has(p.id) ? 'Am Anfang eines Chats ist für deine Einträge kein Platz mehr. Kürze einen oder schalte einen aus.' : p.art === 'stand' ? 'Von Forge nach einem Auftrag festgehalten' : istNeu(p) ? 'Neu gemerkt' : inJedemChat(p) ? 'Steht am Anfang jedes neuen Chats' : p.uses ? `Forge hat es ${benutzt(p.uses)} benutzt` : 'Noch nie benutzt'} onKlick={() => um(p.id)} menue={menueFuer(p)} /> })
     if (offen) posten.push({ key: `k:${p.id}`, art: 'karte', inhalt: () => <div className={`det${einzug ? ' drin' : ''}`}><Karte p={p} bearbeiten={bearbeiten === p.id} onBearbeitet={() => { setBearbeiten(null); setZeige((z) => ({ key: p.id, n: (z?.n ?? 0) + 1 })) }} /></div> })
   }
   // Der Pruefbefehl, den Forge sich fuer ein Projekt gemerkt hat, steht als erste Zeile bei diesem Projekt
@@ -103,7 +108,7 @@ function Gemerkt(): React.JSX.Element {
     if (offen) posten.push({ key: `k:${k}`, art: 'karte', inhalt: () => <div className="det"><PruefbefehlKarte cwd={b.cwd} befehl={b.command} /></div> })
   }
   for (const g of G.gruppen) {
-    posten.push({ key: `g:${g.projekt ?? ''}`, art: 'kopf', inhalt: () => <GKopf symbol="globe" ordner={!!g.projekt} name={g.projekt ? projectDisplayName(g.projekt, namen) : 'Überall'} zusatz={g.punkte.length.toLocaleString('de-DE')} /> })
+    posten.push({ key: g.ohneOrdner ? 'g:ohne' : `g:${g.projekt ?? ''}`, art: 'kopf', inhalt: () => <GKopf symbol={g.ohneOrdner ? 'box' : 'globe'} ordner={!!g.projekt} name={g.projekt ? projectDisplayName(g.projekt, namen) : g.ohneOrdner ? 'Ohne Projektordner gebaut' : 'Überall'} zusatz={g.punkte.length.toLocaleString('de-DE')} /> })
     if (g.projekt) befehlZeile(g.projekt)
     for (const p of g.punkte) zeile(p)
   }
@@ -163,9 +168,9 @@ function Gemerkt(): React.JSX.Element {
         <div className="ga" role="group" aria-label="Nur zeigen">{FILTER.map((f) => <button type="button" key={f} aria-pressed={f === filter} onClick={() => setFilter(f)}>{f}</button>)}</div>
       </div>
       {stand && stand.phase !== 'fertig' && <div className="dim gh" role="status">{learnProgressLine(stand)}</div>}
-      {!posten.length && <div className="dim lee">{punkte.length ? 'Nichts gefunden.' : 'Noch nichts gemerkt. Forge trägt hier ein, was beim nächsten Mal hilft.'}</div>}
+      {!posten.length && <div className="dim lee">{punkte.length ? 'Nichts gefunden.' : 'Noch nichts gemerkt. Forge hält hier fest, was gebaut wurde, und du trägst ein, was immer gelten soll.'}</div>}
       <Liste posten={posten} zeige={zeige} label="Gemerktes" onTaste={taste} />
-      {!!punkte.length && <div className="dim gh">Forge sucht je Auftrag höchstens acht passende Einträge aus. Der Rest kostet nichts.</div>}
+      {!!punkte.length && <div className="dim gh">Jeder neue Chat bekommt eine kurze Übersicht: deine Einträge und was in seinem Ordner gebaut wurde. Alles andere findet das Modell über die Suche.</div>}
       {menue && <ContextMenu at={menue.at} entries={menue.eintraege} label="Eintrag" onClose={() => setMenue(null)} />}
     </>
   )

@@ -51,11 +51,13 @@ import { registerSchritteIpc } from './schritte'
 import { registerVorschauIpc } from './preview-wire'
 import { registerRobustIpc } from './robust-wire'
 import { registerPrueferIpc } from './pruefer-wire'
+import { registerArbeitsstand } from './arbeitsstand'
 import { applyMcpSettings, registerMcpIpc } from './mcp-wire'
 import { bgTaskManager, registerBgTasksIpc } from './bg-tasks-wire'
 import { backgroundSettingsChanged, registerBackgroundIpc } from './background-wire'
 import { broadcast, keepAwakeGet, keepAwakeSet, memoryDir, memoryStore, serverManager, usageStore } from './services'
 import { UsageRangeSchema, type ContextStats } from '../core/types'
+import { MemoryPunktSchema, vomBenutzerGemerkt } from '../core/memory/einordnung'
 import { STUFEN_WORT } from '../core/llm/model-caps'
 
 const str = (v: unknown): string => z.string().parse(v)
@@ -107,6 +109,7 @@ export function registerIpc(): void {
   registerRobustIpc()
   // Welle 19: unabhaengiger Pruefer (Knopf, Stichwort, automatisch; Bericht und Frage auch in der App)
   registerPrueferIpc()
+  registerArbeitsstand() // Welle 85: nach jedem Auftrag mit Änderungen festhalten, was entstand
   registerMcpIpc() // Welle 43: MCP-Server (nur lokale Fenster)
   registerBgTasksIpc() // Welle 53/74: Hintergrund (auch fuer die App)
   registerBackgroundIpc() // Welle 18 (Paket D): "Mit Forge öffnen" (Ordner abholen, Status) - nur lokale Fenster
@@ -164,7 +167,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.SESSION_CREATE, (e, o: unknown) => {
     // cwd '' = "Kein Ordner": neutraler Arbeitsordner (workspace/<Datum>), nicht in der Projektliste
     // Welle 74: loose = ausdruecklich ohne Projekt, folders = weitere Ordner dieses losen Chats
-    const { cwd, mode, loose, folders } = z.object({ cwd: z.string().max(4096), mode: ModeSchema, loose: z.boolean().optional(), folders: z.array(z.object({ path: z.string().min(1).max(4096), access: z.enum(['lesen', 'aendern']) })).max(20).optional() }).parse(o)
+    const { cwd, mode, loose, folders, gedaechtnisEintrag } = z.object({ cwd: z.string().max(4096), mode: ModeSchema, loose: z.boolean().optional(), gedaechtnisEintrag: z.string().max(40).optional().catch(undefined), folders: z.array(z.object({ path: z.string().min(1).max(4096), access: z.enum(['lesen', 'aendern']) })).max(20).optional() }).parse(o)
     if (folders?.length && (e as unknown as { remote?: boolean }).remote) throw new Error('Weitere Ordner wählst du am PC.')
     nurBekannteVomHandy(e, cwd)
     for (const s of ordnerPruefen((folders ?? []).map((f) => f.path))) if (!s.ok) throw new Error(`„${s.name}“: ${s.reason}`)
@@ -172,7 +175,9 @@ export function registerIpc(): void {
     if (no) throw new Error(no)
     const st = loadSettings()
     // Wunsch QoL: Projekt-Zuordnung (bekanntes Projekt bzw. neues Projekt, oder lose) uebernimmt createSession
-    return neuerChat({ cwd, mode, model: st.model.model, autoProject: st.ui.autoProject !== false, ...(loose ? { loose } : {}), ...(folders?.length ? { folders } : {}) }, (id) => isSessionRunBusy(id) || hatAngefangenes(dataDir(), id))
+    // Welle 85 „Weiterbauen“ aus einem Eintrag ohne Ordner: derselbe Arbeitsordner wie damals. Die App nennt nur die Kennung, nie einen Pfad.
+    const ort = !cwd.trim() && gedaechtnisEintrag ? memoryStore.list().find((p) => p.id === gedaechtnisEintrag && p.stand?.ohneOrdner)?.stand?.ort : undefined
+    return neuerChat({ cwd, mode, model: st.model.model, autoProject: st.ui.autoProject !== false, ...(loose ? { loose } : {}), ...(folders?.length ? { folders } : {}), ...(ort ? { arbeitsort: ort } : {}) }, (id) => isSessionRunBusy(id) || hatAngefangenes(dataDir(), id))
   })
   ipcMain.handle(IPC.SESSION_DELETE, (_e, id: unknown) => {
     if (isSessionRunBusy(str(id))) throw new Error(`${CHAT_LAEUFT} Erst stoppen, dann löschen.`)
@@ -217,11 +222,11 @@ export function registerIpc(): void {
   const gesendet = new SendeMerker<{ runId: string }>() // Welle 74: dieselbe Nachricht vom Handy nie zweimal starten
   ipcMain.handle(IPC.RUN_START, (e, o: unknown) => {
     const p = z
-      .object({ sessionId: z.string(), userInput: z.string().min(1), mode: ModeSchema, model: z.string().default(''), attachments: z.array(z.string()).max(8).default([]), zitate: zitateFeld, keepSessionMode: z.boolean().default(false), fromPlan: z.boolean().default(false), profile: z.enum(['schnell', 'gruendlich']).optional().catch(undefined), effort: z.string().regex(STUFEN_WORT).optional().catch(undefined), sandbox: z.boolean().optional().catch(undefined), sendeId: z.string().max(80).optional().catch(undefined) })
+      .object({ sessionId: z.string(), userInput: z.string().min(1), mode: ModeSchema, model: z.string().default(''), attachments: z.array(z.string()).max(8).default([]), zitate: zitateFeld, keepSessionMode: z.boolean().default(false), fromPlan: z.boolean().default(false), fortsetzen: z.enum(['weiter', 'anders']).optional(), gedaechtnisEintrag: z.string().max(40).optional().catch(undefined), profile: z.enum(['schnell', 'gruendlich']).optional().catch(undefined), effort: z.string().regex(STUFEN_WORT).optional().catch(undefined), sandbox: z.boolean().optional().catch(undefined), sendeId: z.string().max(80).optional().catch(undefined) })
       .parse(o)
     // Welle 39 Punkt 6: profile = Qualitaetsprofil nur fuer diesen Lauf (fehlt = Chat bzw. Einstellung)
     // Sync-Fix PC/App: aus der App bei laufendem Auftrag derselben Unterhaltung einspeisen statt eines zweiten Auftrags
-    return gesendet.einmal(p.sendeId, () => ((e as unknown as { remote?: boolean }).remote ? startRunRemote : startRun)(p as { sessionId: string; userInput: string; mode: Mode; model: string; attachments: string[]; zitate?: NachrichtZitate; keepSessionMode: boolean; fromPlan: boolean; profile?: QualityProfile; effort?: EffortChoice; sandbox?: boolean }))
+    return gesendet.einmal(p.sendeId, () => ((e as unknown as { remote?: boolean }).remote ? startRunRemote : startRun)(p as { sessionId: string; userInput: string; mode: Mode; model: string; attachments: string[]; zitate?: NachrichtZitate; keepSessionMode: boolean; fromPlan: boolean; fortsetzen?: 'weiter' | 'anders'; gedaechtnisEintrag?: string; profile?: QualityProfile; effort?: EffortChoice; sandbox?: boolean }))
   })
   ipcMain.handle(IPC.RUN_PREWARM, (e, o: unknown) => {
     const p = z.object({ sessionId: z.string().optional(), cwd: z.string().optional(), folders: z.array(z.object({ path: z.string().min(1).max(4096), access: z.enum(['lesen', 'aendern']) })).max(20).optional(), mode: ModeSchema, model: z.string().default(''), open: z.boolean().optional() }).parse(o) as WarmZiel & { open?: boolean }
@@ -348,17 +353,16 @@ export function registerIpc(): void {
   })
   ipcMain.handle(IPC.MEMORY_DELETE, (_e, id: unknown) => (Array.isArray(id) ? memoryStore.deleteMany(z.array(z.string()).max(20_000).parse(id)) : memoryStore.delete(str(id))))
   ipcMain.handle(IPC.MEMORY_UPDATE, (_e, o: unknown) => {
-    const { id, ...patch } = z.object({ id: z.string(), title: z.string().optional(), body: z.string().optional(), project: z.string().nullable().optional(), tags: z.array(z.string().max(200)).max(40).optional() }).parse(o)
+    const { id, ...patch } = z.object({ id: z.string(), title: z.string().optional(), body: z.string().optional(), project: z.string().nullable().optional(), tags: z.array(z.string().max(200)).max(40).optional(), art: z.literal('benutzer').nullable().optional() }).parse(o)
     return memoryStore.update(id, patch)
   })
-  const Punkt = z.object({
-    id: z.string().regex(/^[0-9a-f]{8}$/), title: z.string().min(1).max(200), body: z.string().max(4000), tags: z.array(z.string()).max(20), links: z.array(z.string()).max(200),
-    project: z.string().nullable(), createdAt: z.number(), updatedAt: z.number(), uses: z.number(), sessionId: z.string().max(80).optional()
-  })
+  const Punkt = MemoryPunktSchema
   ipcMain.handle(IPC.MEMORY_RESTORE, (_e, o: unknown) => (Array.isArray(o) ? memoryStore.restoreMany(z.array(Punkt).max(20_000).parse(o)) : memoryStore.restore(Punkt.parse(o))))
-  ipcMain.handle(IPC.MEMORY_ADD, (_e, o: unknown) =>
-    memoryStore.remember(z.object({ title: z.string().min(1), body: z.string().default(''), tags: z.array(z.string()).optional(), project: z.string().nullable().optional() }).parse(o))
-  )
+  // Welle 85: „Etwas merken“ (PC und App) ist ein Eintrag des Benutzers. Ausnahme: der Aufruf bringt Zeichen mit, die nur Forge vergibt - das
+  // ist der Rückfall von „Rückgängig“ einer älteren App und darf aus Gelerntem keine Benutzer-Regel machen.
+  ipcMain.handle(IPC.MEMORY_ADD, (_e, o: unknown) => {
+    return memoryStore.remember(vomBenutzerGemerkt(z.object({ title: z.string().min(1), body: z.string().default(''), tags: z.array(z.string()).optional(), project: z.string().nullable().optional() }).parse(o)))
+  })
   ipcMain.handle(IPC.MEMORY_OPEN_FOLDER, async () => {
     memoryStore.load()
     const { mkdirSync } = await import('node:fs')

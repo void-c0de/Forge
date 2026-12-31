@@ -181,15 +181,14 @@ describe('Etappen (set_tasks)', () => {
     expect(tasksEv(ev2)).toHaveLength(0)
     expect(doneEv(ev2).status).toBe('success')
     // Systemprompt: in jedem Modus gleich - der Modus steht in der Nachricht
-    expect(String((srv.requests[0].body.messages![0] as { content: string }).content)).toContain('7a.')
+    expect(String((srv.requests[0].body.messages![0] as { content: string }).content)).toContain('- Für Größeres gibt es set_tasks')
     expect(JSON.stringify(srv.requests[0].body.messages!.slice(1))).toContain('[Harness] Modus: plan')
   })
 
   it('Systemprompt enthaelt die Etappen-Regel, wenn Etappen aktiv sind', async () => {
     await run([{ content: 'ok' }])
     const sys = String((srv.requests[0].body.messages![0] as { content: string }).content)
-    expect(sys).toContain('set_tasks')
-    expect(sys).toContain('3+ Dateien')
+    expect(sys).toContain('- Für Größeres gibt es set_tasks (Etappen nacheinander, mit todo=true eine Liste zum Abhaken).')
   })
 
   it('ungueltige Etappenliste wird abgelehnt (Lauf laeuft normal weiter)', async () => {
@@ -226,7 +225,7 @@ describe('set_tasks Tool / Hilfsfunktionen', () => {
     expect(r2.ok).toBe(false)
     expect(r2.output).toContain('nicht verfügbar')
     expect(setTasksTool.kind).toBe('read')
-    expect(setTasksTool.description).toContain('3+ Dateien')
+    expect(setTasksTool.description).toContain('Teilt Größeres in Etappen')
   })
 
   it('stageNote nennt Nummer, Titel, Dateien und erledigte Etappen', () => {
@@ -236,6 +235,7 @@ describe('set_tasks Tool / Hilfsfunktionen', () => {
     expect(s.startsWith(`${HARNESS_STAGE_PREFIX} 2/3: B.`)).toBe(true)
     expect(s).toContain('Dateien: keine Angabe')
     expect(s).toContain('Erledigte Etappen: t1 A: A fertig')
-    expect(s).toContain('verify grün')
+    expect(s).toContain('prüf sie mit verify')
+    expect(s).not.toContain('## Fertig')
   })
 })

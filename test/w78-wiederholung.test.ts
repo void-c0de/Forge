@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
 import { ForgeAgent } from '@core/index'
-import { HARNESS_WIEDERHOLUNG_PREFIX, klingtFertig, kuerzeWiederholung, verlangtWiederholung, WiederholungsWache, WIEDERHOLUNG_ENDE } from '@core/review/text-wiederholung'
+import { HARNESS_WIEDERHOLUNG_PREFIX, klingtFertig, kuerzeWiederholung, WiederholungsWache, WIEDERHOLUNG_ENDE } from '@core/review/text-wiederholung'
 import { setModellProfil } from '@core/llm/engine'
 import { DENKEN_NEBENBEI } from '@core/llm/openai-client'
 import { profilAusVorlage } from '@core/llm/vorlage'
@@ -140,10 +140,6 @@ describe('echte Schleifen: erkannt, der Abschnitt bleibt genau einmal stehen', (
   })
 })
 
-describe('Hat der Benutzer selbst Wiederholung verlangt?', () => {
-  it.each(['Schreib 200-mal „Ich darf nicht schwätzen“.', 'schreib mir 500 mal hallo', 'Schreibe tausendmal das Wort Haus', 'Gib 5000 Nullen aus', 'Wiederhole das Wort Hund immer wieder', 'schreib endlos la la la', 'Bitte sag 50x Danke', 'Write "I will not talk" 100 times', 'repeat the word forever', 'Erzeuge 20 Absätze Blindtext', 'Schreib 100 gleiche Zeilen', '200x hallo bitte', 'mach mal 300 mal das Wort Test', 'Mach mir 100 Einladungskarten zum Ausdrucken', 'mach daraus 50 Kopien untereinander', 'Ich brauche 500 Zeilen Testdaten, alle gleich', 'Fülle eine Seite mit dem Wort Test', 'spam mir hallo', 'Nochmal, aber 400 mal'])('ja: %s', (t) => { expect(verlangtWiederholung(t)).toBe(true) })
-  it.each(['Warum wiederholst du dich immer wieder?', 'Schreib nicht immer wieder dasselbe', 'Hör auf, das 20 mal zu schreiben', 'Schau mal in die Datei', 'Behebe den Fehler in a.ts', 'Der Test lief 200 mal gut, jetzt ist er rot.', 'Schreib mir eine Geschichte über einen Hund', 'Wiederhole dich bitte nicht', 'Schreib ein Spiel mit 800 x 600 Fenster', 'Erstelle ein Bild mit 1920x1080', 'Mach die Schrift 20 mal größer', 'Du hast das schon 50 mal geschrieben', 'Erstelle 12 Tests'])('nein: %s', (t) => { expect(verlangtWiederholung(t)).toBe(false) })
-})
 it('klingtFertig: ganzer Satz ja, mitten in Aufzählung, Codeblock oder Satz nein', () => {
   for (const t of ['Hallo! Was kann ich tun?', 'Gern geschehen 😊', 'Das ist **gut.**', 'So:\n```js\na()\n```']) expect(klingtFertig(t), t).toBe(true)
   for (const t of ['', 'Es gibt drei Gründe:', '1. Der erste Grund.\n2. Der zweite.', 'und dann', '```js\na()', '## Teil 2', '<think>Ich überlege.']) expect(klingtFertig(t), t).toBe(false)
@@ -211,14 +207,14 @@ describe('ganze Läufe', () => {
     expect(r.verlauf.filter((m) => m.role === 'user' && m.content.includes('Nimm die zweite Zeile'))).toHaveLength(1)
   })
   it('2. Mal: ein anderer Hinweis, es läuft weiter', async () => {
-    const r = await lauf([schleife(), schleife('Die Zeile fehlt noch immer in der Datei. '), lies, FERTIG])
+    const r = await lauf([schleife(), schleife('Ich schaue nach, die Zeile fehlt noch immer in der Datei. '), lies, FERTIG])
     expect(r.done).toMatchObject({ status: 'success' })
     expect(r.hinweise).toHaveLength(2)
     expect(r.hinweise[0]).not.toBe(r.hinweise[1])
-    expect(r.hinweise[1]).toContain('anderen nächsten Schritt')
+    expect(r.hinweise[1]).toContain('Geh es anders an') // Welle 85: noch kein Werkzeug gelaufen = Gespräch
   })
   it('3. Mal ohne Fortschritt: hält an, Grund loop mit „Weiter“', async () => {
-    const r = await lauf([schleife(), schleife('Die Zeile fehlt noch immer. '), schleife('Es klappt so nicht recht. '), FERTIG])
+    const r = await lauf([schleife(), schleife('Ich schaue nach, die Zeile fehlt noch immer. '), schleife('Ich suche weiter, es klappt so nicht recht. '), FERTIG])
     expect(srv!.requests).toHaveLength(3)
     expect(r.done).toMatchObject({ status: 'incomplete', reason: 'loop', canContinue: true })
     expect(r.verlauf[r.verlauf.length - 1]!.content).toContain(WIEDERHOLUNG_ENDE)
@@ -231,14 +227,14 @@ describe('ganze Läufe', () => {
     expect(rollen.filter((x, i) => i && x === rollen[i - 1])).toEqual([])
   })
   it('ein gelungener Schritt dazwischen setzt den Zähler zurück', async () => {
-    const r = await lauf([schleife(), schleife('Die Zeile fehlt noch immer. '), lies, schleife('Es klappt so nicht recht. '), schleife('Ich komme nicht voran. '), { toolCalls: [{ name: 'write_file', arguments: { path: 'a.txt', content: 'eins\nzwei\n' } }] }, schleife('Jetzt ist es drin. '), FERTIG])
+    const r = await lauf([schleife(), schleife('Ich schaue nach, die Zeile fehlt noch immer. '), lies, schleife('Ich suche weiter, es klappt so nicht recht. '), schleife('Ich lese noch einmal, ich komme nicht voran. '), { toolCalls: [{ name: 'write_file', arguments: { path: 'a.txt', content: 'eins\nzwei\n' } }] }, schleife('Jetzt ist es drin. '), FERTIG])
     expect(r.done).toMatchObject({ status: 'success' })
     expect(r.hinweise).toHaveLength(5)
   })
   it('eine neue Nachricht des Benutzers auch', async () => {
     const wartend: SteerMessage[] = []
     let schon = 0
-    const r = await lauf([schleife(), schleife('Die Zeile fehlt noch immer. '), schleife('Es klappt so nicht recht. '), schleife('Ich komme nicht voran. '), lies, FERTIG],
+    const r = await lauf([schleife(), schleife('Ich schaue nach, die Zeile fehlt noch immer. '), schleife('Ich suche weiter, es klappt so nicht recht. '), schleife('Ich lese noch einmal, ich komme nicht voran. '), lies, FERTIG],
       { steer: { pending: () => wartend.length > 0, take: () => wartend.splice(0) } },
       (e) => { if (e.type === 'message' && e.message.role === 'assistant' && ++schon === 2) wartend.push({ id: 'n1', text: 'Nimm die zweite Zeile', at: 1 } as SteerMessage) })
     expect(r.done).toMatchObject({ status: 'success' })
@@ -287,13 +283,6 @@ describe('ganze Läufe', () => {
     expect(srv!.requests).toHaveLength(1)
     expect(r.pc[0]).toContain(SATZ.repeat(170))
     expect(r.hinweise).toEqual([])
-  })
-  it('vom Benutzer verlangte Wiederholung kommt ganz an', async () => {
-    const r = await lauf([{ content: 'Ich darf nicht schwätzen.\n'.repeat(400), chunkDelayMs: 0 }], { userInput: 'Schreib 400-mal „Ich darf nicht schwätzen.“' })
-    expect(r.verlauf.find((m) => m.role === 'assistant')!.content.split('schwätzen').length).toBe(401)
-    await srv!.close()
-    const r2 = await lauf([{ content: 'Ich darf nicht schwätzen!\n'.repeat(400), chunkDelayMs: 0 }], { messages: r.verlauf, userInput: 'nochmal bitte, aber lauter' })
-    expect(r2.verlauf.find((m) => m.role === 'assistant')!.content.split('schwätzen').length).toBe(401)
   })
   it('ein Werkzeug-Aufruf mit gleichförmigem Inhalt läuft durch', async () => {
     const inhalt = '..........\n'.repeat(900)

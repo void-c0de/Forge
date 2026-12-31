@@ -46,11 +46,8 @@ describe('E2E Electron', () => {
       { content: 'verify ist rot, ich korrigiere.', toolCalls: [{ name: 'edit_file', arguments: { path: 'add.js', start_line: 2, end_line: 2, expected_hash: hashLines(['  return a * b']), new_content: '  return a + b' } }] },
       { toolCalls: [{ name: 'verify', arguments: {} }], usage: { prompt_tokens: 2500, completion_tokens: 40 } },
       { content: '## Fertig\n- Geändert: add.js\n- Prüfbefehl: node check.js → grün\n- Ergebnis: add addiert jetzt.', usage: { prompt_tokens: 3000, completion_tokens: 30 } },
-      // Welle 74: die Antworten oben trugen kein <titel> - gleich nach dem Laufende die versteckte Titel-Nachfrage, vor dem Lernen
+      // Welle 74: die Antworten oben trugen kein <titel> - gleich nach dem Laufende die versteckte Titel-Nachfrage
       { content: '<titel>add() korrigieren</titel>' },
-      // Lernspeicher: nach rot -> fix -> gruen fragt der Kern das Modell nach einer Regel (Zusatzaufruf ohne Tools) - seit der
-      // KV-Cache-Arbeit erst NACH der Abschlussantwort, damit der Zwischenaufruf den Cache-Platz nicht mitten im Lauf belegt
-      { content: 'Beim Addieren a + b statt a - b verwenden; Operator vor dem Abschluss mit dem Test prüfen.' },
       // Schritt 2 (manual): write_file braucht Erlaubnis
       { toolCalls: [{ name: 'write_file', arguments: { path: 'notiz.txt', content: 'hallo' } }] },
       { toolCalls: [{ name: 'verify', arguments: {} }] },
@@ -97,13 +94,9 @@ describe('E2E Electron', () => {
     expect(result.ok, result.error ?? '').toBe(true)
     expect(code).toBe(0)
 
-    // Lernspeicher: Zusatzaufruf (nicht gestreamt, ohne Tools) hat den Regel-Turn bekommen; Punkt liegt im Gedaechtnis
-    const learnReq = srv.requests.find((r) => r.body.stream === false)
-    expect(learnReq?.turn?.content).toContain('Beim Addieren')
-    // Lernaufruf setzt die Unterhaltung fort (KV-Cache): gleiche Tool-Liste, tool_choice auto, weil die Engine der Attrappe unbekannt ist (Welle 73)
-    expect(learnReq?.body.tool_choice).toBe('auto')
-    expect(result.memory.map((m) => m.title)).toContain('Beim Addieren a + b statt a - b verwenden; Operator vor dem Abschluss mit dem Test prüfen')
-    expect(result.memory[0]?.tags).toEqual(expect.arrayContaining(['javascript', 'compiler']))
+    // Welle 85: der Arbeitsstand liegt im Gedaechtnis, ohne dass das Modell dafuer gefragt wurde (jede Antwort oben ist verbraucht, siehe remaining)
+    expect(srv.requests.some((r) => r.body.stream === false)).toBe(false)
+    expect(result.memory.map((m) => m.title)).toContain('add() korrigieren')
     const [a, b] = result.steps
     // Eine Zeile je Schritt mit Verb und Ziel, Prüfung rot und grün, eine Abschlusszeile
     const schritte = a.toolCards.filter((t) => ['read_file', 'edit_file', 'verify'].includes(t.kind))
@@ -129,9 +122,9 @@ describe('E2E Electron', () => {
     const settings = JSON.parse(await readFile(join(data, 'Forge', 'settings.json'), 'utf8')) as { model: { baseUrl: string } }
     expect(settings.model.baseUrl).toBe(srv.url)
     expect(srv.remaining()).toBe(0)
-    // Unsichtbare Harness-Hinweise: "beheben" loest eine Absicht aus -> das MODELL bekommt den Block an der Nutzer-Nachricht ...
+    // Welle 85: „beheben“ loest nichts mehr aus - der Satz kommt genau so beim Modell an ...
     const firstUser = (srv.requests[0].body.messages as { role: string; content: string }[]).find((m) => m.role === 'user')
-    expect(firstUser?.content).toMatch(/^add\(\) subtrahiert statt zu addieren\. Bitte beheben\.\n\n\[Harness\] Erkannte Stichwörter: /)
+    expect(firstUser?.content).toBe('add() subtrahiert statt zu addieren. Bitte beheben.')
     // ... gespeichert wird er Byte fuer Byte gleich (KV-Cache) ...
     expect(result.reload?.userContents[0]).toBe(firstUser?.content)
     // ... aber im Chat (direkt, nach dem Neuladen) und im Markdown-Export steht er nicht.

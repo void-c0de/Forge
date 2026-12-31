@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSmallTalk } from '../src/core/prompts/directives'
+import { isSmallTalk } from '../src/core/title-plauderei'
 
 describe('isSmallTalk', () => {
   it('erkennt Begruessung/Test', () => {

@@ -88,12 +88,17 @@ async function stichwoerter(): Promise<void> {
   const { RULES, RULE_GROUPS } = await import('../../../src/core/prompts/directive-patterns')
   fenster({ name: 'Stichwörter', inhalt: (
     <>
-      <p className="note">Forge erkennt sie in deiner Nachricht und gibt dem Modell einen kurzen Hinweis. Groß und klein und kleine Tippfehler sind egal.</p>
+      <p className="note">Was du meinst, versteht das Modell selbst. Forge führt nur aus, was hier steht, und nur in genau dieser Schreibweise. Eigene Stichwörter legst du am PC an.</p>
       {RULE_GROUPS.map((g) => {
         const je = new Map<string, { hilfe: string; worte: string[] }>()
         for (const r of RULES) if (r.group === g.id) { const e = je.get(r.label); if (e) e.worte.push(...r.examples); else je.set(r.label, { hilfe: r.help, worte: [...r.examples] }) }
         return je.size > 0 && <div key={g.id}><div className="h3">{g.title}</div><Gruppe>{[...je].map(([k, v]) => <div key={k}><span className="t">{[...new Set(v.worte)].slice(0, 5).join(' · ')}<small>{k}: {v.hilfe}</small></span></div>)}</Gruppe></div>
       })}
+      <div className="h3">Quellen</div>
+      <Gruppe>
+        <div><span className="t">#Name<small>Durchsucht diesen Ordner zum Nachschlagen. Der Name muss genau stimmen oder eindeutig so anfangen.</small></span></div>
+        <div><span className="t">github:owner/repo<small>Legt Übersicht und Dateiliste dieses Projekts von GitHub bei.</small></span></div>
+      </Gruppe>
     </>
   ) })
 }

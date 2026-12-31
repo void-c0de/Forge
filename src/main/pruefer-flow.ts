@@ -11,9 +11,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChatMessage, Mode, PrueferAnswer, PrueferChoice, PrueferQuestion, PrueferState, TrustReport } from '../core/types'
 import { PLAN_IMPLEMENT_TEXT, PRUEFER_AUTO_MIN, PRUEFER_CHOICES, PRUEFER_DIR } from '../core/types'
-import { parseDirectives } from '../core/prompts/directives'
 import { todosFromPlanNote } from '../core/prompts/plan'
-import { isLoopRetryInput } from '../core/review/loop-brake'
 import { acceptPrueferTest, discardPrueferTest, tamperedTests } from '../core/verify/pruefer-manage'
 import { isNotOwnMessage, visibleUserText } from '../core/prompts/harness-display'
 import { writeFileAtomicSync } from '../core/fs-atomic'
@@ -65,29 +63,16 @@ export interface PrueferManagerDeps {
 const FIX_PREFIX = 'Der Blind-Tester von Forge hat Fehler im Code gefunden'
 const safeId = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120)
 
-/** Ist die Nachricht ein Ausloeser des Pruefers bzw. ein Fix-Auftrag des Pruefers (zaehlt nicht als Aufgabe)? */
+/** Ist die Nachricht ein Fix-Auftrag des Pruefers (zaehlt nicht als Aufgabe)? Gestartet wird der Pruefer nur per Knopf oder automatisch. */
 export function isPrueferMessage(text: string): boolean {
   const t = text.trim()
-  return t.startsWith(FIX_PREFIX) || !!parseDirectives(t).pruefer
+  return t.startsWith(FIX_PREFIX)
 }
 
-/** Ausloese-Satz ohne eigentliche Aufgabe? ("prüf das unabhängig", "kann ich dem trauen?") */
-export function triggerOnly(text: string): boolean {
-  const rest = text
-    .replace(/pr(?:ü|ue)f(?:e|en|t)?\s+(?:\w+\s+){0,3}unabh(?:ä|ae)ngig\w*|unabh(?:ä|ae)ngig\w*\s+(?:\w+\s+){0,2}pr(?:ü|ue)f(?:en|ung)|kann ich \S+(?: \S+)? (?:ver)?trauen|teste?\s+(?:\w+\s+){0,3}richtig|richtig test\w*|check\w*\s+(?:\w+\s+){0,2}nochmal|nochmal\s+(?:\w+\s+){0,2}check\w*/gi, ' ')
-    .replace(/\b(bitte|mal|jetzt|nochmal|das|es|ganze|alles|und|danke|forge)\b/gi, ' ')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-  return rest.length < 20
-}
-
-/** Gegenpruefung F2: Fortsetzung statt eigener Aufgabe ("weiter", "ja", "Weiter – anders versuchen", "Setze die Schritte oben um.")? */
-export function isContinuationText(text: string): boolean {
-  const t = text.trim()
-  if (!t) return false
-  if (t.startsWith(PLAN_IMPLEMENT_TEXT)) return true
-  if (isLoopRetryInput(t)) return true
-  return (parseDirectives(t).intents ?? []).includes('confirm')
+/** Gegenpruefung F2: Fortsetzung statt eigener Aufgabe? Knopf „Weitermachen“/„Anders versuchen“ (Merkmal an der Nachricht, Welle 85: kein
+ *  Wortvergleich mehr) oder „Setze die Schritte oben um.“ (Knopf „Umsetzen“). */
+export function isContinuationText(text: string, fortsetzt?: boolean): boolean {
+  return !!fortsetzt || text.trim().startsWith(PLAN_IMPLEMENT_TEXT)
 }
 
 /** Hoechstens so viele spaetere Auftraege kommen zur ersten Aufgabe dazu (je TASK_LATER_MAX Zeichen). */
@@ -110,8 +95,7 @@ export function taskFromMessages(messages: readonly ChatMessage[]): string {
     const t = eigeneWorte(ganz, m.zitate) // ein zitiertes „weiter“ oder „prüf das“ gilt nicht
     if (!t) continue
     if (t.startsWith(FIX_PREFIX)) continue
-    if (parseDirectives(t).pruefer && triggerOnly(t)) continue
-    if (isContinuationText(t)) {
+    if (isContinuationText(t, !!m.fortsetzt)) {
       const last = tasks[tasks.length - 1]
       if (last && !last.plan.length && t.startsWith(PLAN_IMPLEMENT_TEXT)) last.plan = (todosFromPlanNote(m.content) ?? []).map((x) => x.title)
       continue
@@ -464,7 +448,7 @@ export class PrueferManager {
     const ganz = visibleUserText(i.userInput).trim()
     const text = eigeneWorte(ganz, i.zitate) // Ausloeser und Fortsetzung stehen in den eigenen Worten, nie im Zitierten
     const aufgabe = aufgabeFuerPruefer(ganz, i.zitate)
-    if (aufgabe && !isPrueferMessage(text) && !isContinuationText(text)) {
+    if (aufgabe && !isPrueferMessage(text) && !isContinuationText(text, i.fortsetzt)) {
       this.runTasks.set(i.runId, aufgabe)
       if (this.runTasks.size > 200) this.runTasks.delete(this.runTasks.keys().next().value!)
     }
@@ -479,12 +463,7 @@ export class PrueferManager {
     }
     // F4: veraenderte Prueftests -> Karte fuer den Benutzer (statt dauerhaft rotem verify)
     this.checkTampered(i.sessionId)
-    if (parseDirectives(text).pruefer && i.mode !== 'plan') {
-      // Stichwort: Aufgabe = diese Nachricht, wenn sie mehr als der Ausloese-Satz ist; sonst die vorige Aufgabe
-      void this.start(i.sessionId, 'stichwort', triggerOnly(text) ? {} : { task: aufgabe, runId: i.runId })
-      return
-    }
     // Welle 72: ohne Slot-Speicher nie von selbst - die Pruefung verdraengte den Chat, danach laese das Modell alles neu ein
-    if (this.d.autoEnabled() && autoTriggerDue(i) && this.d.autoPossible?.(i.sessionId) !== false) this.startWhenAway(i, isContinuationText(text) ? undefined : aufgabe || undefined)
+    if (this.d.autoEnabled() && autoTriggerDue(i) && this.d.autoPossible?.(i.sessionId) !== false) this.startWhenAway(i, isContinuationText(text, i.fortsetzt) ? undefined : aufgabe || undefined)
   }
 }

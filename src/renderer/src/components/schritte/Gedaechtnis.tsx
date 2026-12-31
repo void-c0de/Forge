@@ -8,7 +8,7 @@ import { Icon } from '../ui/Icon'
 import { artVon, geltung, Karte } from '../gedaechtnis/Karte'
 import { Zeile } from './Zeile'
 
-/** "Erinnert <Satz>": Eintraege, die dieser Lauf mitbekommen hat. */
+/** "Erinnert <Satz>": Eintraege, die das Modell in diesem Lauf wirklich gelesen hat (Welle 85: nichts wird mehr vorab ausgesucht). */
 export function ErinnertZeile({ punkte, tokens }: { punkte: MemoryRef[]; tokens?: number }): React.JSX.Element | null {
   const alle = useStore((s) => s.memory)
   if (!punkte.length) return null
@@ -20,7 +20,7 @@ export function ErinnertZeile({ punkte, tokens }: { punkte: MemoryRef[]; tokens?
           {da.map(({ r, p }) => p
             ? <button key={r.id} type="button" className="er" title="Im Gedächtnis ansehen" onClick={() => zeigeImGedaechtnis(r.id)}><Icon name={artVon(p).symbol} size={14} /><span className="nm">{p.title}</span><span className="dim">{geltung(p)}</span></button>
             : <div key={r.id} className="er"><Icon name="list" size={14} /><span className="nm">{r.title}</span><span className="dim">inzwischen vergessen</span></div>)}
-          <div className="dim erh">Passend zum Auftrag ausgesucht{tokens ? `, zusammen ${tokens.toLocaleString('de-DE')} Token` : ''}.</div>
+          <div className="dim erh">Vom Modell im Gedächtnis nachgelesen{tokens ? `, zusammen ${tokens.toLocaleString('de-DE')} Token` : ''}.</div>
         </div>
       )}
     </Zeile>

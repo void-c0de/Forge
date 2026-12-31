@@ -18,7 +18,7 @@ import { readGlobalRules } from './rules'
 import { createKeywordRulesApi } from './keyword-rules'
 import { ordnerErlauben, ordnerNein, satzFuer } from './ordner'
 import { getSession, appendMessages, saveSession, setMessageDelivery, setWunsch, applyAutoTitle, applyModelTitle, flushSession, merkeEigeneNachricht, wantTitle, workspaceDir } from './sessions'
-import { titelAnzeige } from '../core/title'
+import { titelAnzeige, titelStand } from '../core/title'
 import { nachfrageBeenden, type TitelAntwort } from '../core/title-tag'
 import { meldeTitel, titelAusNachfrage, titelFrageNachLauf, titelVon } from './titel'
 import { deliveryTracker } from '../core/delivery'
@@ -63,6 +63,8 @@ import { sharedMcpManager } from '../core/mcp/manager'
 import { runElectronBrowserCheck } from './browser-check'
 import { listPrueferTests } from '../core/verify/pruefer-manage'
 import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { gedaechtnisAnhang } from '../core/memory/uebersicht'
 import { RunMarker, RUN_MARKER_FILE } from './run-marker'
 import { fileViewStore, VIEWS_DIR } from './compressed-views'
 import { createIdleGate } from './idle-gate'
@@ -183,6 +185,8 @@ interface QueuedRun {
   zitate?: NachrichtZitate // Welle 74: zitierte Stellen (stehen vorn in userInput), ihre Bilder als volle Pfade
   keepSessionMode?: boolean // Welle 7: Modus gilt nur fuer diesen Lauf (/plan), die Sitzung behaelt ihren Modus
   fromPlan?: boolean // Welle 14: "Umsetzen" - die letzte Antwort (der Plan) wird zur Todo-Liste
+  fortsetzen?: 'weiter' | 'anders' // Welle 85: Knopf „Weitermachen“ bzw. „Anders versuchen“ (Befehl statt erkanntem Wort)
+  gedaechtnisEintrag?: string // Welle 85: Knopf „Weiterbauen“ - dieser Eintrag liegt als Anhang „Gedächtnis: <Titel>“ bei
   fresh?: boolean // Welle 27 Punkt 1: Fix-Lauf des Pruefers mit frischem kleinem Kontext
   profile?: QualityProfile // Welle 39 Punkt 6: Qualitaetsprofil nur fuer diesen Lauf (fehlt = Chat bzw. Einstellung)
   effort?: EffortChoice // Welle 40: Aufwand nur fuer diesen Lauf (fehlt = Chat bzw. Einstellung)
@@ -327,19 +331,12 @@ function listChanged(): void {
 }
 
 /**
- * Steuerbefehl "/update" bzw. "Update bitte Forge": prueft Forge-Updates und startet die Installation, wenn etwas da ist -
- * ohne Modell und ohne GPU. Funktioniert vom PC wie aus der Android-App (Fernzugriff).
+ * Steuerbefehl "/update": prueft Forge-Updates und startet die Installation, wenn etwas da ist - ohne Modell und ohne GPU. Funktioniert vom
+ * PC wie aus der Android-App (Fernzugriff). Welle 85: nur noch der Befehl selbst, kein freier Satz („Forge aktualisiert?“ startete neu).
  */
 export function updateCommandOf(text: string): boolean {
-  const s = text.trim().toLowerCase()
-  if (s === '/update') return true
-  // Welle 78: jede Wortstellung ("update forge bitte", "kannst du forge mal updaten?"), aber nur, wenn sonst nichts dabeisteht -
-  // "update die README von forge" bleibt ein Auftrag ans Modell
-  const worte = s.replace(/[.,!?:;„“"']/g, ' ').split(/\s+/).filter(Boolean)
-  return worte.length <= 12 && worte.includes('forge') && worte.some((w) => UPDATE_WORT.test(w)) && worte.every((w) => w === 'forge' || UPDATE_WORT.test(w) || UPDATE_FUELLWORT.test(w))
+  return text.trim().toLowerCase() === '/update'
 }
-const UPDATE_WORT = /^(?:(?:ge)?updaten?|upgedatet|geupdatet|updates?|aktualisier(?:e|en|t|ung)?)$/
-const UPDATE_FUELLWORT = /^(?:bitte|mal|jetzt|gleich|sofort|kurz|einmal|kannst|könntest|du|dich|selbst|hey|hi|ok|okay|und|das|den|die|der|ein|neues?|neueste|neuesten|version|stand|auf|am|pc|von|für|nach|einem|mach|mache|starte|start|installier(?:e|en)?|such(?:e|en)?|lad|lade|laden)$/
 
 /** Der Steuerbefehl laeuft als kurzer Auftrag: Benutzer- und Antwort-Nachricht im Chat, danach sofort fertig. */
 async function runUpdateCommand(runId: string, sessionId: string, userInput: string): Promise<void> {
@@ -378,7 +375,7 @@ function selbstGeschrieben(sessionId: string): void {
   try { merkeEigeneNachricht(sessionId) } catch { /* nur die Reihenfolge der Liste */ }
 }
 
-export function startRun(o: { sessionId: string; userInput: string; mode: Mode; model: string; attachments?: string[]; zitate?: NachrichtZitate; keepSessionMode?: boolean; fromPlan?: boolean; fresh?: boolean; profile?: QualityProfile; effort?: EffortChoice; sandbox?: boolean; background?: boolean; nachgereicht?: boolean; steerId?: string }): { runId: string; title: string } {
+export function startRun(o: { sessionId: string; userInput: string; mode: Mode; model: string; attachments?: string[]; zitate?: NachrichtZitate; keepSessionMode?: boolean; fromPlan?: boolean; fortsetzen?: 'weiter' | 'anders'; gedaechtnisEintrag?: string; fresh?: boolean; profile?: QualityProfile; effort?: EffortChoice; sandbox?: boolean; background?: boolean; nachgereicht?: boolean; steerId?: string }): { runId: string; title: string } {
   const runId = randomUUID()
   // "/update" bzw. "Update bitte Forge": Steuerbefehl - kein Agentenlauf, nur Update-Pruefung (und Installation).
   if (!o.fresh && updateCommandOf(o.userInput)) {
@@ -516,6 +513,7 @@ export interface RunEndInfo {
   sessionId: string
   userInput: string
   zitate?: NachrichtZitate // Welle 74: der Pruefer trennt damit die eigenen Worte vom Zitierten
+  fortsetzt?: boolean // Welle 85: Auftrag vom Knopf „Weitermachen“/„Anders versuchen“ - keine eigene Aufgabe
   status: RunSummary['status']
   verifyGreen: boolean
   mode: Mode
@@ -530,6 +528,20 @@ export interface RunEndInfo {
   /** Welle 43: letztes verify war NEUTRAL (kein echter Pruefbefehl) bzw. es gibt aktive Prueftests im Projekt. */
   verifyNeutral?: boolean
   hasPrueferTests?: boolean
+  // ---- Welle 85: Tatsachen für den Arbeitsstand (main/arbeitsstand.ts), alle aus den Ereignissen des Laufs ----
+  /** Prüfer-Fix-Lauf (frischer Kontext): schreibt keinen Arbeitsstand. */
+  fresh?: boolean
+  endReason?: import('../core/types').RunEndReason
+  /** Worte des Modells zum Ergebnis (done.standText). */
+  standText?: string
+  /** Letzter echter Prüflauf: Befehl und ob er grün war. */
+  pruefung?: { befehl: string; gruen: boolean }
+  /** Nicht abgehakte Punkte der letzten Aufgabenliste (fehlt = der Auftrag hatte keine). */
+  offen?: string[]
+  /** Befehl des zuletzt gestarteten Hintergrund-Prozesses. */
+  start?: string
+  /** Rot → nach Änderungen grün (Ereignis „behoben“). */
+  behoben?: { key: string; meldung: string; dateien: string[] }[]
 }
 const runEndListeners = new Set<(i: RunEndInfo) => void>()
 export function onRunEnd(fn: (i: RunEndInfo) => void): () => void {
@@ -1113,6 +1125,8 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   let stageCount = 0
   let verifyNeutral = false
   const changedFiles = new Set<string>()
+  // Welle 85: Tatsachen für den Arbeitsstand
+  const stand: Pick<RunEndInfo, 'endReason' | 'standText' | 'pruefung' | 'offen' | 'start' | 'behoben'> = {}
   const delivery = deliveryTracker(q.runId) // Welle 24: Lesebestaetigung der Benutzer-Nachricht
   const onEvent = (raw: RunEvent): void => {
     const step = delivery(raw)
@@ -1130,9 +1144,12 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
     if (e.type === 'wunsch') {
       try { setWunsch(q.sessionId, e) } catch { /* Persistenz-Fehler nicht fatal - die Anzeige kommt trotzdem */ }
     }
-    if (e.type === 'tasks') stageCount = Math.max(stageCount, e.tasks.length)
+    if (e.type === 'tasks') { stageCount = Math.max(stageCount, e.tasks.length); stand.offen = e.tasks.filter((t) => t.status !== 'done').map((t) => t.title) }
     else if (e.type === 'file_changed') changedFiles.add(e.path)
-    else if (e.type === 'verify_result') verifyNeutral = !!e.neutral
+    else if (e.type === 'verify_result') { verifyNeutral = !!e.neutral; if (!e.neutral && !e.timeout && e.command) stand.pruefung = { befehl: e.command, gruen: e.ok } }
+    else if (e.type === 'behoben') (stand.behoben ??= []).push({ key: e.key, meldung: e.meldung, dateien: e.dateien })
+    else if (e.type === 'tool_call' && e.call.name === 'run_background' && typeof e.call.arguments?.command === 'string') stand.start = e.call.arguments.command.trim().slice(0, 300)
+    else if (e.type === 'done') { stand.endReason = e.reason; stand.standText = e.standText }
     else if (e.type === 'stray_files') recordStrayFiles(q.runId, session.cwd, e.paths)
     if (e.type === 'message') {
       newMessages.push(e.message)
@@ -1229,7 +1246,9 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   // ebenso, dass der Benutzer Dateien ueber die Zeitleiste zurueckgesetzt hat
   const runNote = [box?.note, sitzungsProzesse.hinweis(q.sessionId), q.fresh ? '' : vorschauHinweis(q.sessionId)].filter(Boolean).join('\n')
   await agent.startRun({ ...runOptionsFor({ ...q, cwd: session.cwd, messages: session.messages, cacheHistory: session.stats?.cacheHistory, promptStart: session.promptStart }, settings, model, askPermission), onPromptStart: (p) => savePromptStart(q.sessionId, p), ...boxOpts, ...(runNote ? { runNote } : {}), llmGate: l.weiche.gate, ...(!session.messages.length && session.promptStart ? { cacheTag: `main:${q.sessionId}` } : {}), // neuer Chat mit dem Prompt-Anfang seines Ausgangs-Chats
-    background: sitzungsProzesse.fuer(q.sessionId), ...profileOptions(profile, (q.profile ?? session.profile) === 'gruendlich'), steer: steerSource(q.runId), zwischenantwort: q.zwischen, ...(q.steerId ? { steerId: q.steerId } : {}), askUser, ...(planText ? { planText } : {}), ...(hooks ? { hooks } : {}), ...(q.fresh ? { freshContext: true } : { titleAsk: (t: { smallTalk: boolean; tools: boolean }) => titelFrageNachLauf(q.sessionId, chatPromptFlags(q.sessionId, settings).modelTitle, t) }), waitWatch: true, ...(phases.length ? { waitPhases: phases } : {}) }, onEvent)
+    // Welle 85: für den Überblick über das Gedächtnis (einmal je Chat)
+    ohneOrdner: session.noFolder === true, ...(session.parentId ? { ursprungChat: session.parentId } : {}),
+    background: sitzungsProzesse.fuer(q.sessionId), ...profileOptions(profile, (q.profile ?? session.profile) === 'gruendlich'), steer: steerSource(q.runId), zwischenantwort: q.zwischen, ...(q.steerId ? { steerId: q.steerId } : {}), askUser, ...(planText ? { planText } : {}), ...(q.fortsetzen ? { fortsetzen: q.fortsetzen } : {}), ...(!q.fresh && ['modell', 'eigen'].includes(titelStand(session)) ? { titelSteht: true } : {}), ...(hooks ? { hooks } : {}), ...(q.fresh ? { freshContext: true } : { titleAsk: (t: { smallTalk: boolean; tools: boolean }) => titelFrageNachLauf(q.sessionId, chatPromptFlags(q.sessionId, settings).modelTitle, t) }), waitWatch: true, ...(phases.length ? { waitPhases: phases } : {}) }, onEvent)
   if (summary.status === 'running') {
     summary.status = 'error'
     summary.endedAt = Date.now()
@@ -1242,7 +1261,7 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
     hasPrueferTests = listPrueferTests(session.cwd).some((t) => t.state === 'ok')
   } catch { /* ohne Prueftests */ }
   // Welle 46c: Sandkasten-Aenderungen liegen noch nicht im Projekt - kein automatischer Pruefer auf dem alten Stand
-  emitRunEnd({ runId: q.runId, sessionId: q.sessionId, userInput: q.userInput, ...(q.zitate ? { zitate: q.zitate } : {}), status: summary.status, verifyGreen: summary.verifyGreen, mode: q.mode, stages: stageCount, files: box ? 0 : changedFiles.size, changedFiles: box ? [] : [...changedFiles], profile, verifyNeutral, hasPrueferTests })
+  emitRunEnd({ runId: q.runId, sessionId: q.sessionId, userInput: q.userInput, ...(q.fortsetzen ? { fortsetzt: true } : {}), ...(q.zitate ? { zitate: q.zitate } : {}), status: summary.status, verifyGreen: summary.verifyGreen, mode: q.mode, stages: stageCount, files: box ? 0 : changedFiles.size, changedFiles: box ? [] : [...changedFiles], profile, verifyNeutral, hasPrueferTests, ...(q.fresh ? { fresh: true } : {}), ...stand })
 }
 
 
@@ -1250,12 +1269,14 @@ const engineInfo = engineMemory(dataDir) // Welle 16
 
 /** RunOptions aus Einstellungen + Sitzung - EINE Quelle fuer echte Laeufe und das Vorwaermen (gleicher Prompt-Praefix). */
 function runOptionsFor(
-  q: { runId: string; sessionId: string; cwd: string; mode: Mode; userInput: string; messages: ChatMessage[]; cacheHistory?: RunOptions['cacheHistory']; attachments?: string[]; zitate?: NachrichtZitate; promptStart?: PromptStart; /** nur Vorwaermen eines losen neuen Chats */ folders?: OrdnerSatz },
+  q: { runId: string; sessionId: string; cwd: string; mode: Mode; userInput: string; messages: ChatMessage[]; cacheHistory?: RunOptions['cacheHistory']; attachments?: string[]; gedaechtnisEintrag?: string; zitate?: NachrichtZitate; promptStart?: PromptStart; /** nur Vorwaermen eines losen neuen Chats */ folders?: OrdnerSatz },
   settings: Settings,
   model: Settings['model'],
   askPermission: RunOptions['askPermission']
 ): RunOptions {
-  const attachments = q.attachments?.length ? readAttachments(q.attachments, { visionOk: model.visionOk === true, dataDir: dataDir(), resizer: loadedResizer() }) : undefined
+  const dateien = q.attachments?.length ? readAttachments(q.attachments, { visionOk: model.visionOk === true, dataDir: dataDir(), resizer: loadedResizer() }) : []
+  const eintrag = q.gedaechtnisEintrag ? gedaechtnisAnhang(memoryStore.list(), q.gedaechtnisEintrag, existsSync) : null
+  const attachments = eintrag || dateien.length ? [...(eintrag ? [eintrag] : []), ...dateien] : undefined
   return {
       runId: q.runId,
       sessionId: q.sessionId,
@@ -1337,8 +1358,7 @@ function runOptionsFor(
       globalRules: settings.agent.ruleFiles !== false ? globalRulesText() : '',
       // Welle 72: Prompt-Anfang (Systemprompt + Tool-Liste) dieses Chats - eingefroren beim ersten Auftrag
       ...(settings.agent.chatPromptFreeze === false ? { freezePrompt: false } : q.promptStart ? { promptStart: q.promptStart } : {}),
-      // Welle 60/61: deterministischer Scout & adaptive Thinking-Bremse
-      scout: settings.agent.scout !== false,
+      // Welle 61: adaptive Thinking-Bremse
       adaptiveThinking: settings.agent.adaptiveThinking !== false
   }
 }

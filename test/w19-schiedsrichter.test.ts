@@ -13,10 +13,8 @@ import { runPrueferRegression, runPrueferTests, type RunEnv } from '../src/core/
 import { detectProjectProfile } from '../src/core/verify/project-profile'
 import { verifyTool } from '../src/core/tools/verify'
 import { webSearchTool, SEARX_RETRY, formatUnresponsive } from '../src/core/tools/web_search'
-import { parseDirectives } from '../src/core/prompts/directives'
-import { RULES } from '../src/core/prompts/directive-patterns'
 import { runBlindCheck, blindCompleter } from '../src/main/pruefer'
-import { PrueferManager, autoTriggerDue, taskFromMessages, triggerOnly, type PrueferManagerDeps } from '../src/main/pruefer-flow'
+import { PrueferManager, autoTriggerDue, taskFromMessages, type PrueferManagerDeps } from '../src/main/pruefer-flow'
 import { ALLOWED_CALLS, FORWARD_EVENTS } from '../src/main/remote'
 import { IPC } from '../src/core/ipc-channels'
 import { startMockServer } from './mock-server'
@@ -105,7 +103,6 @@ describe('Welle 19 Punkt 3: Schiedsrichter-Urteil', () => {
     expect(t).toContain('summe([1,2]) liefert 0')
     expect(t).toContain('Entscheidung des Benutzers: leer = 0')
     expect(t).toContain('.forge/pruefer/')
-    expect(parseDirectives(t).pruefer).toBeUndefined()
   })
 })
 
@@ -310,14 +307,6 @@ describe('Welle 19 Punkt 3: echter Ablauf mit Mock-Server (Blind-Tester, Schieds
 })
 
 describe('Welle 19 Punkt 5: Ausloeser', () => {
-  it('Stichwoerter in der Regeltabelle', () => {
-    for (const t of ['prüf das unabhängig', 'kann ich dem trauen?', 'teste das richtig', 'check nochmal', 'Bitte eine unabhängige Prüfung']) expect(parseDirectives(t).pruefer, t).toBe(true)
-    for (const t of ['schreib Tests für parse()', 'nicht unabhängig prüfen', 'der Prüfer ist unabhängig', 'füge eine Prüfung hinzu']) expect(parseDirectives(t).pruefer, t).toBeUndefined()
-    const rule = RULES.find((r) => r.id === 'pruefer')!
-    expect(rule.help).toBeTruthy()
-    for (const e of rule.examples) expect(parseDirectives(e).pruefer, e).toBe(true)
-  })
-
   it('automatisch ab 3 Etappen oder 3 Dateien, nur gruen und nicht im Plan-Modus', () => {
     const i = { status: 'success' as const, verifyGreen: true, mode: 'auto' as const, stages: 0, files: 3 }
     expect(autoTriggerDue(i)).toBe(true)
@@ -328,12 +317,10 @@ describe('Welle 19 Punkt 5: Ausloeser', () => {
     expect(autoTriggerDue({ ...i, mode: 'plan' })).toBe(false)
   })
 
-  it('Aufgabe: letzte echte Benutzernachricht, ohne Ausloese-Satz und ohne Fix-Auftrag', () => {
+  it('Aufgabe: echte Benutzernachrichten ohne Fix-Auftrag (Welle 85: kein Auslöse-Satz mehr, der Prüfer startet per Knopf oder automatisch)', () => {
     const m = (role: ChatMessage['role'], content: string): ChatMessage => ({ role, content, createdAt: 1 })
-    const msgs = [m('user', 'Baue einen Zähler für Wörter.'), m('assistant', '## Fertig'), m('user', fixInstruction('x', [])), m('user', 'prüf das unabhängig')]
+    const msgs = [m('user', 'Baue einen Zähler für Wörter.'), m('assistant', '## Fertig'), m('user', fixInstruction('x', []))]
     expect(taskFromMessages(msgs)).toBe('Baue einen Zähler für Wörter.')
-    expect(triggerOnly('kann ich dem trauen?')).toBe(true)
-    expect(triggerOnly('Baue einen Parser für INI-Dateien und prüf das unabhängig')).toBe(false)
   })
 
   function manager(o: Partial<PrueferManagerDeps> & { flow?: PrueferManagerDeps['runFlow'] } = {}): { m: PrueferManager; events: PrueferState[]; dir: string; started: { task: string }[]; fixes: string[] } {
@@ -378,15 +365,15 @@ describe('Welle 19 Punkt 5: Ausloeser', () => {
     expect(c.started).toEqual([])
   })
 
-  it('Manager: Stichwort nimmt die vorige Aufgabe; Knopf nimmt die Aufgabe des Laufs; zweiter Start wird abgewiesen', async () => {
+  it('Manager: ein Satz startet keinen Prüfer mehr; Knopf nimmt die Aufgabe des Laufs; zweiter Start wird abgewiesen', async () => {
     const a = manager()
     a.m.onRunEnd(end({ runId: 'r0', userInput: 'Baue einen Wortzähler.', files: 0 }))
     a.m.onRunEnd(end({ runId: 'r1', userInput: 'kann ich dem trauen?', files: 0 }))
     await tick()
-    expect(a.started).toEqual([{ task: 'Baue summe().' }]) // aus dem Verlauf der Sitzung (getSession)
+    expect(a.started).toEqual([])
     expect(a.m.start('s1', 'knopf', { runId: 'r0' }).ok).toBe(true)
     await tick()
-    expect(a.started[1]).toEqual({ task: 'Baue summe().\n\nAktueller Auftrag:\nBaue einen Wortzähler.' })
+    expect(a.started[0]).toEqual({ task: 'Baue summe().\n\nAktueller Auftrag:\nBaue einen Wortzähler.' })
     let release!: () => void
     const b = manager({ flow: () => new Promise<TrustReport>((r) => { release = () => r(buildTrustReport({ task: 't', check: check([]), results: [], verdicts: [], discarded: [], foundFiles: [], rounds: 0, win: false })) }) })
     expect(b.m.start('s1', 'knopf').ok).toBe(true)

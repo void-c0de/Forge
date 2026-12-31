@@ -5,12 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ForgeAgent, runDirectiveOpts } from '../src/core/agent'
+import { ForgeAgent } from '../src/core/agent'
 import { foldsIntoToolResult, toOpenAiMessages } from '../src/core/llm/openai-client'
 import { keepReasoningFor, resetEngineRegistry } from '../src/core/llm/engine'
 import { resetKvRegistry } from '../src/core/llm/kvcache'
 import { stableAdditiveLines } from '../src/core/memory/project'
-import { prefixDirectiveSig } from '../src/core/prompts/directive-patterns'
 import { buildSystemPrompt } from '../src/core/prompts/system'
 import { dispatchTool } from '../src/core/tools/registry'
 import {
@@ -214,8 +213,6 @@ describe('Welle 35: Sitzungs-Praefix stabil bei neuen Wissensquellen, Stichwoert
     const history = msgsOf(ev1)
     // Zwischen Nachricht 1 und 2 kommt eine neue Wissensquelle hinzu UND der Benutzer schreibt "alles lesen, ohne Etappen"
     sources = [...sources, { id: 's2', name: 'Zusatz-Doku', path: '/erfunden/b', enabled: true, files: 2, chunks: 4, indexedAt: 2 }]
-    expect(prefixDirectiveSig('Prüfe beispiel.js, alles lesen, ohne Etappen', [], { hasHistory: true })).toBe('')
-    expect(runDirectiveOpts(baseOpts(srv.url), { readAll: true, stages: false })).toMatchObject({ stages: false, readBudget: 0 }) // Welle 72: wirkt nur zur Laufzeit
 
     const ev2 = await runAgent(agent, baseOpts(srv.url, {
       knowledge: knowledge as never,
@@ -231,10 +228,9 @@ describe('Welle 35: Sitzungs-Praefix stabil bei neuen Wissensquellen, Stichwoert
     // Neue Quelle steht im angehaengten Aufgaben-Kontext
     expect(JSON.stringify(srv.requests[1].body.messages)).toContain(HARNESS_CONTEXT_PREFIX)
     expect(JSON.stringify(srv.requests[1].body.messages)).toContain('Zusatz-Doku')
-    // Und "ohne Etappen" hat set_tasks trotzdem zur Laufzeit gesperrt
+    // Welle 85: „ohne Etappen“ im Satz ist kein Schalter mehr - legt das Modell trotzdem Etappen an, laufen sie
     const setTasksRes = ev2.find((e) => e.type === 'tool_result' && e.name === TASKS_TOOL) as Extract<RunEvent, { type: 'tool_result' }>
-    expect(setTasksRes.ok).toBe(false)
-    expect(setTasksRes.output).toContain('nicht verfügbar')
+    expect(setTasksRes.ok).toBe(true)
   })
 
   it('prewarm mit onlyIfCold: sendet keinen zweiten Request, wenn das Praefix schon warm auf dem Slot liegt', async () => {

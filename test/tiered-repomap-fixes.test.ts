@@ -13,7 +13,7 @@ import { readForgeConfig } from '@core/verify/detect'
 import { affectedTests, detectTiers, expandVerifyText, runTiers, testStem } from '@core/verify/tiers'
 import { RepoMap, repoMapBlock, symbolFromSignature, symbolsOf } from '@core/context/repomap'
 import { findSymbolTool } from '@core/tools/find_symbol'
-import { coreSimilarity, errorFingerprints, findKnownFix, fixDate, knownFixNote, storedCore } from '@core/memory/fingerprint'
+import { errorFingerprints, findKnownFix, fixDate, knownFixNote } from '@core/memory/fingerprint'
 import { coreErrorText, errorKey, ERROR_TAG_PREFIX, LEARN_TAG } from '@core/memory/learn'
 import { isHarnessMessage } from '@core/prompts/harness-display'
 
@@ -352,7 +352,7 @@ function point(over: Partial<MemoryPoint>): MemoryPoint {
   return { id: 'p1', title: 'initializer_list hat kein empty()', body: 'std::initializer_list hat kein empty() – size()==0 verwenden.\nFehlerkern: -', tags: ['c++', 'g++', LEARN_TAG], links: [], project: null, createdAt: 0, updatedAt: new Date(2026, 9, 3, 12).getTime(), uses: 0, ...over }
 }
 function fakeMemory(points: MemoryPoint[]): MemoryApi {
-  return { recall: () => [], remember: (i) => point({ id: 'neu', title: i.title, body: i.body, tags: i.tags ?? [] }), list: () => points }
+  return { remember: (i) => point({ id: 'neu', title: i.title, body: i.body, tags: i.tags ?? [] }), list: () => points }
 }
 
 describe('Fehler-Fingerabdruck (rein)', () => {
@@ -367,25 +367,22 @@ describe('Fehler-Fingerabdruck (rein)', () => {
     expect(multi).toHaveLength(2)
     expect(errorFingerprints('VERIFY GRÜN\nok')).toEqual([])
   })
-  it('exakt ueber Tag, sonst aehnlicher Fehlerkern; schon gezeigte Punkte werden uebersprungen', () => {
-    const exact = point({ id: 'e', tags: [LEARN_TAG, ERROR_TAG_PREFIX + errorKey(RED_A)] })
-    expect(findKnownFix(fakeMemory([exact]), RED_B, null)).toMatchObject({ exact: true, point: { id: 'e' } })
+  it('Welle 85: nur der genaue Treffer ueber das Zeichen fehler:<key>; aehnliche Fehlerkerne und fremde Projekte zaehlen nicht mehr', () => {
+    const exact = point({ id: 'e', project: null, tags: [LEARN_TAG, ERROR_TAG_PREFIX + errorKey(RED_A)] })
+    expect(findKnownFix(fakeMemory([exact]), RED_B, null)).toMatchObject({ exact: true, point: { id: 'e' }, kennung: 'e' })
     expect(findKnownFix(fakeMemory([exact]), RED_B, null, new Set(['e']))).toBeNull()
-    const similar = point({ id: 's', body: `Regel.\nFehlerkern: ${coreErrorText(RED_A).replace("'empty'", "'front'")}` })
-    expect(coreSimilarity(storedCore(similar), coreErrorText(RED_A))).toBeGreaterThanOrEqual(0.75)
-    expect(findKnownFix(fakeMemory([similar]), RED_A, null)).toMatchObject({ exact: false, point: { id: 's' } })
-    const fremd = point({ id: 'f', body: 'Regel.\nFehlerkern: undefined reference to vtable for fenster' })
-    expect(findKnownFix(fakeMemory([fremd]), RED_A, null)).toBeNull()
-    // nur gelernte Fixes (Tag compiler) zaehlen; ohne list() kein Treffer
-    expect(findKnownFix(fakeMemory([{ ...exact, tags: [ERROR_TAG_PREFIX + errorKey(RED_A)] }]), RED_A, null)).toBeNull()
-    expect(findKnownFix({ recall: () => [], remember: () => exact }, RED_A, null)).toBeNull()
+    const similar = point({ id: 's', project: null, body: `Regel.\nFehlerkern: ${coreErrorText(RED_A).replace("'empty'", "'front'")}` })
+    expect(findKnownFix(fakeMemory([similar]), RED_A, null)).toBeNull()
+    expect(findKnownFix(fakeMemory([{ ...exact, project: '/erfunden/anderes-projekt' }]), RED_A, '/erfunden/dieses')).toBeNull()
+    expect(findKnownFix(fakeMemory([{ ...exact, project: '/erfunden/dieses' }]), RED_A, '/erfunden/dieses/')).not.toBeNull()
+    // alle schon gelernten Eintraege zaehlen, auch ohne das Zeichen compiler (z. B. aus Reflexionen)
+    expect(findKnownFix(fakeMemory([{ ...exact, tags: ['reflexion', ERROR_TAG_PREFIX + errorKey(RED_A)] }]), RED_A, null)).not.toBeNull()
+    expect(findKnownFix({ remember: () => exact, list: () => [] }, RED_A, null)).toBeNull()
   })
-  it('Hinweistext mit Datum und Regel, ohne Fehlerkern-Zeile', () => {
+  it('Hinweistext: eine Tatsache mit Datum, Titel und Kennung - kein Rat', () => {
     const p = point({ body: 'Nimm size()==0.\nFehlerkern: xyz' })
-    const t = knownFixNote({ point: p, exact: true, fingerprint: 'abc' })
-    expect(t.startsWith(`${HARNESS_KNOWN_FIX_PREFIX}: Derselbe Fehler („abc“) wurde am 03.10.2026`)).toBe(true)
-    expect(t).toContain('Gelernte Lösung: Nimm size()==0.')
-    expect(t).not.toContain('Fehlerkern')
+    const t = knownFixNote({ point: p, exact: true, fingerprint: 'abc', kennung: 'p1' })
+    expect(t).toBe(`${HARNESS_KNOWN_FIX_PREFIX} schon (03.10.2026). Damals notiert: „initializer_list hat kein empty()“ (Eintrag p1).`)
     expect(fixDate(new Date(2026, 0, 5).getTime())).toBe('05.01.2026')
   })
 })
@@ -395,7 +392,7 @@ describe('Bekannte Lösung (Agent)', () => {
   it('verify rot mit bekanntem Fingerabdruck -> Hinweis nach dem roten verify, je Punkt nur einmal', async () => {
     await put('brett.cpp', 'int main() {}\n')
     // Fingerabdruck wie ihn der Lernspeicher speichern wuerde (aus einer erfundenen frueheren Ausgabe)
-    const p = point({ id: 'k1', tags: ['c++', LEARN_TAG, ERROR_TAG_PREFIX + errorKey(RED_A)] })
+    const p = point({ id: 'k1', project: null, tags: ['c++', LEARN_TAG, ERROR_TAG_PREFIX + errorKey(RED_A)] })
     const ev = await run([
       write('int f(std::initializer_list<int> l) { return l.empty(); }\n', 'brett.cpp'),
       verify,
@@ -403,13 +400,11 @@ describe('Bekannte Lösung (Agent)', () => {
       verify,
       write('#include <initializer_list>\nint f(std::initializer_list<int> l) { return l.size() == 0; }\n', 'brett.cpp'), // Welle 17: muss kompilieren (Riegel)
       verify,
-      { content: 'KEINE' }, // learnFromFix nach rot -> gruen
       { content: '## Fertig' }
     ], { knownFixes: true, memory: fakeMemory([p]), verifyCommand: VERIFY_EMPTY, userInput: 'Baue brett.cpp.' })
     const hints = msgs(ev).filter((m) => m.role === 'user' && m.content.startsWith(HARNESS_KNOWN_FIX_PREFIX))
     expect(hints).toHaveLength(1)
-    expect(hints[0].content).toContain('Derselbe Fehler')
-    expect(hints[0].content).toContain('size()==0 verwenden')
+    expect(hints[0].content).toContain('Damals notiert: „initializer_list hat kein empty()“ (Eintrag k1).')
     expect(isHarnessMessage(hints[0])).toBe(true)
     expect(guards(ev, 'known_fix')).toEqual([expect.objectContaining({ detail: 'initializer_list hat kein empty()' })])
     // Hinweis steht direkt nach dem roten verify in der naechsten Anfrage (Welle 20: an das verify-Ergebnis angehaengt)
@@ -420,11 +415,11 @@ describe('Bekannte Lösung (Agent)', () => {
   })
   it('Schalter aus: kein Hinweis', async () => {
     await put('brett.cpp', 'int main() {}\n')
-    const p = point({ id: 'k1', tags: [LEARN_TAG, ERROR_TAG_PREFIX + errorKey(RED_A)] })
+    const p = point({ id: 'k1', project: null, tags: [LEARN_TAG, ERROR_TAG_PREFIX + errorKey(RED_A)] })
     const ev = await run([
       write('int f(std::initializer_list<int> l) { return l.empty(); }\n', 'brett.cpp'), verify,
       write('int f(std::initializer_list<int> l) { return l.size() == 0; }\n', 'brett.cpp'), verify,
-      { content: 'KEINE' }, { content: '## Fertig' }
+      { content: '## Fertig' }
     ], { memory: fakeMemory([p]), verifyCommand: VERIFY_EMPTY })
     expect(msgs(ev).some((m) => m.content.startsWith(HARNESS_KNOWN_FIX_PREFIX))).toBe(false)
     expect(guards(ev, 'known_fix')).toHaveLength(0)

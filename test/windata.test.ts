@@ -236,7 +236,7 @@ describe('Nur lesbar (Windows-Schnellstart/Ruhezustand)', () => {
     const list = store.list()
     expect(list.map((p) => p.title).sort()).toEqual(['Windows-Testpunkt Alpha', 'Windows-Testpunkt Beta'])
     expect(list.every((p) => p.readOnly)).toBe(true)
-    expect(store.recall('Windows-Testpunkt Alpha', null).map((p) => p.title)).toContain('Windows-Testpunkt Alpha')
+    expect(store.read(['aaaa0001']).map((p) => p.title)).toEqual(['Windows-Testpunkt Alpha'])
     // gleicher Titel -> eigene Kopie mit derselben id (spaeter Update statt Dublette)
     const upd = store.remember({ title: 'Windows-Testpunkt Alpha', body: 'Neu unter Linux ergaenzt.' })
     expect(upd.id).toBe('aaaa0001')

@@ -41,21 +41,26 @@ const VORHER: Record<string, string[]> = {
 /** Felder des Schemas ohne Bedienelement in den Einstellungen: Forge pflegt sie selbst bzw. sie werden anderswo durch Ziehen gesetzt. */
 const SELBST = ['settingsVersion', 'ui.panelSizes', 'ui.pinnedProjects', 'ui.projectNames', 'ui.newsSeenId', 'ui.newsToastId', 'knowledge.provider', 'remote.pcId']
 
+/** Welle 85: Schalter ohne Wirkung - was sie taten, macht das Modell jetzt selbst bzw. es entfällt (SPEC.md „Welle 85“). Sie stehen eine Ausgabe
+ *  lang noch im Schema, damit alte settings.json ohne Meldung laden, werden aber nicht mehr gezeigt und nicht mehr gelesen. */
+const ENTFALLEN = ['agent.autoLearn', 'agent.reflectionLearn', 'agent.reproFirst', 'agent.scout', 'knowledge.autoSearch', 'knowledge.autoSearchStrict']
+
 describe('Keine Einstellung verschwindet', () => {
   const da = new Map<string, (typeof ORTE)[number]>()
   for (const o of ORTE) for (const k of keysVon(o.feld)) da.set(k, o)
   it('jede frühere Einstellung hat genau einen neuen Platz', () => {
-    expect(Object.values(VORHER).flat().filter((k) => !da.has(k))).toEqual([])
+    expect(Object.values(VORHER).flat().filter((k) => !da.has(k) && !ENTFALLEN.includes(k))).toEqual([])
+    expect(ENTFALLEN.filter((k) => da.has(k)), 'entfallene Schalter werden nicht mehr gezeigt').toEqual([])
     const alle = ORTE.flatMap((o) => keysVon(o.feld))
     expect(alle.filter((k, i) => alle.indexOf(k) !== i)).toEqual([])
   })
   it('auch jeder andere Schalter des Schemas ist erreichbar', () => {
     const blaetter = Object.entries(DEFAULT_SETTINGS).flatMap(([k, v]) => (v && typeof v === 'object' ? Object.keys(v).map((x) => `${k}.${x}`) : [k]))
-    expect(blaetter.filter((k) => !da.has(k) && !SELBST.includes(k))).toEqual([])
+    expect(blaetter.filter((k) => !da.has(k) && !SELBST.includes(k) && !ENTFALLEN.includes(k))).toEqual([])
   })
   it('die Liste „alter Platz → neuer Platz“ in docs/design ist vollständig', () => {
     const pfad = join(import.meta.dirname, '..', 'docs/design/einstellungen-umzug.md')
-    const zeilen = Object.entries(VORHER).flatMap(([alt, keys]) => keys.map((k) => { const o = da.get(k)!; return `| ${alt} | \`${k}\` | ${o.seite.titel}${o.erweitert ? ', Erweitert' : ''} › ${o.abschnitt.titel} › ${o.feld.name} |` }))
+    const zeilen = Object.entries(VORHER).flatMap(([alt, keys]) => keys.map((k) => { const o = da.get(k); return `| ${alt} | \`${k}\` | ${o ? `${o.seite.titel}${o.erweitert ? ', Erweitert' : ''} › ${o.abschnitt.titel} › ${o.feld.name}` : 'entfallen (Welle 85)'} |` }))
     if (process.env.UMZUG_SCHREIBEN) { require('node:fs').writeFileSync(pfad, `# Einstellungen: alter Platz, neuer Platz\n\nErzeugt und geprüft von \`test/w74-einstellungen.test.tsx\` (neu schreiben: \`UMZUG_SCHREIBEN=1 npx vitest run test/w74-einstellungen.test.tsx\`).\nOrdner zum Nachschlagen, Skills, globale Regeln und gelernte Dateien stehen auf der Seite „Gedächtnis“.\n\n| Früher unter | Schlüssel | Jetzt |\n|---|---|---|\n${zeilen.join('\n')}\n`) }
     expect(existsSync(pfad)).toBe(true)
     const t = readFileSync(pfad, 'utf8')
@@ -91,7 +96,7 @@ describe('Suche', () => {
     expect(suchen('gibtesnichtxyz')).toEqual([])
   })
   it('wer den Namen von früher tippt, findet die Einstellung', () => {
-    for (const [k, alt] of Object.entries(ALTE_NAMEN)) if (!/Igpu$/i.test(k)) expect(suchen(alt).some((o) => keysVon(o.feld).includes(k)), `${k}: ${alt}`).toBe(true)
+    for (const [k, alt] of Object.entries(ALTE_NAMEN)) if (!/Igpu$/i.test(k) && !ENTFALLEN.includes(k)) expect(suchen(alt).some((o) => keysVon(o.feld).includes(k)), `${k}: ${alt}`).toBe(true)
     expect(Object.keys(ALTE_NAMEN).length).toBeGreaterThan(100)
   })
   it('alle alten Sprungziele führen auf eine Seite, die es gibt', () => {

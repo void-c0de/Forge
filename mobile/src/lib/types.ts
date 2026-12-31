@@ -125,6 +125,9 @@ export interface MemoryPoint {
   sessionId?: string
   /** Punkt aus einem nur lesbaren gemeinsamen Datenordner. */
   readOnly?: boolean
+  /** Welle 85: 'benutzer' = steht am Anfang jedes neuen Chats, 'stand' = Arbeitsstand, den Forge nach einem Auftrag festhält. Ein älterer PC schickt beides nicht. */
+  art?: 'benutzer' | 'stand'
+  stand?: import('../../../src/core/types').Arbeitsstand
 }
 
 /** Welle 74: ein Chat heisst jetzt anders (wie src/core/types.ts). by 'forge' = automatisch, 'user' = selbst umbenannt. */
@@ -144,7 +147,8 @@ export type RunEvent =
   | { type: 'permission_request'; runId: string; call: ToolCall; preview?: unknown; why?: string }
   | { type: 'file_changed'; runId: string; path: string; kind: 'created' | 'modified' }
   | { type: 'compressed'; runId: string; removedTokens: number; method: 'drop_tool_outputs' | 'summarize' }
-  | { type: 'done'; runId: string; status: 'success' | 'incomplete' | 'aborted'; finalMessage: string; verifyGreen: boolean; reason?: RunEndReason; canContinue?: boolean }
+  | { type: 'done'; runId: string; status: 'success' | 'incomplete' | 'aborted'; finalMessage: string; verifyGreen: boolean; reason?: RunEndReason; canContinue?: boolean; standText?: string }
+  | { type: 'behoben'; runId: string; key: string; meldung: string; dateien: string[] }
   | { type: 'error'; runId: string; message: string; detail?: string; fatal: boolean; hinweis?: boolean; canContinue?: boolean }
   | { type: 'memory'; runId: string; point: MemoryPoint }
   | { type: 'tool_pending'; runId: string; index: number; name: string; path?: string }

@@ -1,16 +1,14 @@
-// Welle 12c Baustein 8: Fehler-Fingerabdruck -> bekannte Loesung.
-// learnFromFix (learn.ts) speichert nach rot -> gruen eine Regel mit Tag "fehler:<key>" (key = Hash des normalisierten Fehlerkerns)
-// und der Zeile "Fehlerkern: …" im Text. Ist verify spaeter wieder rot, bildet der Harness dieselben Fingerabdruecke (bis zu drei
-// verschiedene Fehlerzeilen der Ausgabe) und sucht im Lernspeicher: erst exakt ueber den Tag, dann sehr aehnliche Fehlerkerne
-// (Wortueberschneidung). Treffer -> Harness-Hinweis "gleicher Fehler wurde am … so geloest: …". Rein, ohne Datei-/Netzzugriff.
+// Welle 12c Baustein 8 / Welle 85: Fehler-Fingerabdruck -> „diese Meldung gab es hier schon“.
+// Ist verify rot, bildet der Harness Fingerabdrücke (bis zu drei verschiedene Fehlerzeilen der Ausgabe, ohne Pfade und Zahlen) und sucht den
+// GENAUEN Treffer: in früher gelernten Einträgen (Zeichen "fehler:<key>") dieses Projekts oder ohne Projekt, und unter „Behoben“ der
+// Arbeitsstände dieses Projekts. Kein Ähnlichkeitsvergleich, nichts aus fremden Projekten. Der Hinweis nennt Tatsachen, keinen Rat.
+// Rein, ohne Datei-/Netzzugriff.
 import { createHash } from 'node:crypto'
 import type { KnownFix, MemoryApi, MemoryPoint } from '../types'
 import { HARNESS_KNOWN_FIX_PREFIX } from '../types'
-import { reflectionHint } from './reflection-learn'
-import { coreErrorText, ERROR_TAG_PREFIX, LEARN_TAG, normalizeErrorLine, STRONG_ERROR_RE } from './learn'
+import { coreErrorText, ERROR_TAG_PREFIX, normalizeErrorLine, STRONG_ERROR_RE } from './learn'
+import { kennungen } from './uebersicht'
 
-/** Ab dieser Wortueberschneidung (Jaccard) gilt ein gespeicherter Fehlerkern als "sehr aehnlich". */
-export const KNOWN_FIX_MIN_SIMILARITY = 0.75
 const MIN_CORE_CHARS = 12
 
 const keyOf = (core: string): string => createHash('sha256').update(core).digest('hex').slice(0, 12)
@@ -33,50 +31,29 @@ export function errorFingerprints(output: string, max = 3): { core: string; key:
   return cores.filter((c) => c.length >= MIN_CORE_CHARS).map((core) => ({ core, key: keyOf(core) }))
 }
 
-const words = (t: string): Set<string> => new Set(t.toLowerCase().match(/[\p{L}\p{N}_]{2,}/gu) ?? [])
-
-/** Wortueberschneidung (Jaccard) zweier Fehlerkerne, 0..1. */
-export function coreSimilarity(a: string, b: string): number {
-  const A = words(a)
-  const B = words(b)
-  if (!A.size || !B.size) return 0
-  let n = 0
-  for (const w of A) if (B.has(w)) n++
-  return n / (A.size + B.size - n)
-}
-
-/** Gespeicherter Fehlerkern eines gelernten Punkts ("Fehlerkern: …" im Text). */
-export function storedCore(p: MemoryPoint): string {
-  const m = /^Fehlerkern:\s*(.+)$/m.exec(p.body)
-  const c = (m?.[1] ?? '').trim()
-  return c === '-' ? '' : c
-}
+const gleich = (a: string | null, b: string | null): boolean => (a ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === (b ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
 /**
- * Bekannte Loesung zur roten Ausgabe. exact = gleicher Fingerabdruck (Tag fehler:<key>), sonst aehnlichster Fehlerkern
- * >= KNOWN_FIX_MIN_SIMILARITY. skip = schon gezeigte Punkt-IDs (je Lauf nur einmal). Projekt: gleicher Ordner vor allgemein.
+ * Gab es diese Meldung hier schon? Nur der genaue Fingerabdruck zählt. Gesucht wird in früher gelernten Einträgen (Zeichen fehler:<key>)
+ * dieses Projekts oder ohne Projekt und unter „Behoben“ der Arbeitsstände dieses Projekts - nie in fremden Projekten.
+ * skip = schon gezeigte Einträge (je Auftrag nur einmal). Dieses Projekt vor „ohne Projekt“, neuere zuerst.
  */
 export function findKnownFix(memory: MemoryApi | undefined, output: string, project: string | null, skip: ReadonlySet<string> = new Set()): KnownFix | null {
-  const list = (memory?.list?.() ?? []).filter((p) => p.tags.includes(LEARN_TAG) && !skip.has(p.id))
+  const alle = memory?.list?.() ?? []
+  const list = alle.filter((p) => !skip.has(p.id) && (p.project === null ? p.art !== 'stand' : gleich(p.project, project)))
   if (!list.length) return null
   const prints = errorFingerprints(output)
   if (!prints.length) return null
-  const rank = (p: MemoryPoint): number => (p.project === project ? 2 : p.project === null ? 1 : 0)
+  const rank = (p: MemoryPoint): number => (p.project === null ? 1 : 2)
   for (const fp of prints) {
-    const exact = list.filter((p) => p.tags.includes(ERROR_TAG_PREFIX + fp.key)).sort((a, b) => rank(b) - rank(a) || b.updatedAt - a.updatedAt)
-    if (exact.length) return { point: exact[0], exact: true, fingerprint: fp.core }
+    const treffer = list
+      .filter((p) => (p.art === 'stand' ? !!p.stand?.behoben?.some((b) => b.key === fp.key) : p.tags.includes(ERROR_TAG_PREFIX + fp.key)))
+      .sort((a, b) => rank(b) - rank(a) || b.updatedAt - a.updatedAt)[0]
+    if (!treffer) continue
+    const b = treffer.stand?.behoben?.find((x) => x.key === fp.key)
+    return { point: treffer, exact: true, fingerprint: fp.core, kennung: kennungen(alle).get(treffer.id) ?? treffer.id, ...(b ? { behoben: { am: b.am, dateien: b.dateien } } : {}) }
   }
-  let best: { p: MemoryPoint; sim: number; core: string } | null = null
-  for (const fp of prints) {
-    for (const p of list) {
-      const sc = storedCore(p)
-      if (sc.length < MIN_CORE_CHARS) continue
-      const sim = coreSimilarity(fp.core, sc)
-      if (sim < KNOWN_FIX_MIN_SIMILARITY) continue
-      if (!best || sim > best.sim || (sim === best.sim && (rank(p) > rank(best.p) || (rank(p) === rank(best.p) && p.updatedAt > best.p.updatedAt)))) best = { p, sim, core: fp.core }
-    }
-  }
-  return best ? { point: best.p, exact: false, fingerprint: best.core } : null
+  return null
 }
 
 /** Datum TT.MM.JJJJ (Ortszeit). */
@@ -86,13 +63,11 @@ export function fixDate(ms: number): string {
   return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()}`
 }
 
-/** Harness-Hinweis mit der gelernten Loesung (ohne die Zeile "Fehlerkern:"). */
+/** Harness-Hinweis: eine Tatsache, kein Rat. Arbeitsstand: wann, und was danach geändert wurde; früher Gelerntes: was damals notiert wurde. */
 export function knownFixNote(fix: KnownFix): string {
-  const rule = fix.point.body.replace(/^Fehlerkern:.*$/m, '').replace(/\s+/g, ' ').trim() || fix.point.title
-  const fp = fix.fingerprint.length > 140 ? fix.fingerprint.slice(0, 139) + '…' : fix.fingerprint
-  const what = fix.exact ? 'Derselbe Fehler' : 'Ein sehr ähnlicher Fehler'
-  // Gewinner-Gedanke aus einer Reflexion: "pruefe zuerst ...; nicht ..."
-  const hint = reflectionHint(fix.point, what, fp, fixDate(fix.point.updatedAt))
-  if (hint) return hint
-  return `${HARNESS_KNOWN_FIX_PREFIX}: ${what} („${fp}“) wurde am ${fixDate(fix.point.updatedAt)} schon einmal behoben. Gelernte Lösung: ${rule.slice(0, 600)} Prüfe zuerst, ob sie hier passt, und wende sie gezielt an, statt neu zu suchen.`
+  if (fix.behoben) {
+    const d = fix.behoben.dateien
+    return `${HARNESS_KNOWN_FIX_PREFIX} am ${fixDate(fix.behoben.am)} schon; danach ${d.length === 1 ? 'wurde' : 'wurden'} ${d.slice(0, 5).join(', ')}${d.length > 5 ? ` (+${d.length - 5})` : ''} geändert (Eintrag ${fix.kennung}).`
+  }
+  return `${HARNESS_KNOWN_FIX_PREFIX} schon (${fixDate(fix.point.updatedAt)}). Damals notiert: „${fix.point.title.replace(/\s+/g, ' ').trim()}“ (Eintrag ${fix.kennung}).`
 }

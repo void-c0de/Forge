@@ -8,7 +8,7 @@ import { ForgeAgent } from '../src/core/agent'
 import { stepToBackgroundSoon } from '../src/core/step-background'
 import { visibleUserText, wieAngezeigt } from '../src/core/prompts/harness-display'
 import {
-  HARNESS_INTERRUPTED_NOTE, HARNESS_NUDGE, HARNESS_STEER_NOTE, HARNESS_STEER_QUESTION_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_OFFEN, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_WEITER,
+  HARNESS_INTERRUPTED_NOTE, HARNESS_NUDGE, HARNESS_STEER_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_OFFEN, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_WEITER,
   type ChatMessage, type RunEvent, type RunOptions, type SteerMessage
 } from '../src/core/types'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
@@ -153,12 +153,18 @@ describe('Wann', () => {
     expect(r.bodies).toHaveLength(2)
     expect(r.done.status).toBe('success')
   })
-  it('Gruß (Auftrag ohne Werkzeuge): die Nachricht bleibt liegen, gleich danach startet der Hauptprozess damit einen eigenen Auftrag', async () => {
+  // Welle 85: „hallo“ sperrt keine Werkzeuge mehr. Die begonnene Antwort läuft zu Ende (sie kündigt nichts an), dann kommt die Nachricht in
+  // denselben Auftrag - wie nach jeder anderen Antwort.
+  it('Gruß: die Antwort läuft zu Ende, danach kommt die Nachricht in denselben Auftrag', async () => {
     let s0: Schreiber | null = null
-    const r = await lauf([{ content: 'Hallo! Was kann ich für dich tun? '.repeat(20), chunkDelayMs: 5 }], (e, s) => { if (!s0 && schreibtText(e)) { s0 = s; s.sag('Baue bitte die Exportseite um.') } }, { userInput: 'hallo' })
-    expect(r.bodies).toHaveLength(1)
+    const gruss = 'Hallo! Was kann ich für dich tun? '.repeat(20)
+    const r = await lauf([{ content: gruss, chunkDelayMs: 5 }, schreibe('seite.txt', 'Export\n'), FERTIG], (e, s) => { if (!s0 && schreibtText(e)) { s0 = s; s.sag('Baue bitte die Exportseite um.') } }, { userInput: 'hallo' })
+    expect(unterbrochen(r)).toBe(0)
+    expect(assistenten(r)[0]!.content).toBe(gruss)
     expect(r.done.status).toBe('success')
-    expect(s0!.wartet()).toBe(true)
+    expect(s0!.wartet()).toBe(false)
+    expect(r.verlauf.filter((m) => m.role === 'user' && m.content.startsWith('Baue bitte die Exportseite um.'))).toHaveLength(1)
+    expect(await readFile(join(cwd, 'seite.txt'), 'utf8')).toBe('Export\n')
   })
   it('bevor das Modell etwas geschrieben hat, gehört die Nachricht einfach zum Auftrag', async () => {
     const r = await lauf([schreibe('seite.txt', 'x\n'), FERTIG], einmal((e) => e.type === 'message', (s) => s.sag('Nimm bitte Tabs.')))
@@ -215,7 +221,7 @@ describe('Antwort', () => {
   })
   it('klingt die Antwort wie die vorige, steht sie trotzdem da', async () => {
     let n = 0
-    const r = await lauf([{ content: 'Die Tabelle steht.' }, { reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Die Tabelle steht.', ...schreibe('seite.txt', 'x\n') }, FERTIG], (e, s) => { if (denktGerade(e) && !n++) s.sag('Steht die Tabelle?') }, { userInput: 'Baue die Tabelle in seite.txt.' })
+    const r = await lauf([{ content: 'Die Tabelle steht.', ...schreibe('seite.txt', 'Tabelle\n') }, { reasoning: denkt(), chunkDelayMs: 4 }, { content: 'Die Tabelle steht.', ...schreibe('seite.txt', 'x\n') }, FERTIG], (e, s) => { if (denktGerade(e) && !n++) s.sag('Steht die Tabelle?') }, { userInput: 'Baue die Tabelle in seite.txt.' })
     expect(assistenten(r).filter((m) => m.content === 'Die Tabelle steht.')).toHaveLength(2)
     expect(r.text.match(/Die Tabelle steht/g)).toHaveLength(2)
   })
@@ -330,10 +336,10 @@ describe('Ausgeschaltet ist alles wie bisher', () => {
   it('nichts wird von selbst unterbrochen, die Hinweise sind die alten, keine neuen Angaben', async () => {
     const r = await lauf([{ reasoning: denkt(6), chunkDelayMs: 4, ...schreibe('seite.txt', 'x\n') }, { content: 'Etwa halb.\nKommt dazu: nichts' }, FERTIG], einmal(denktGerade, (s) => s.sag('Wie weit bist du?')), { zwischenantwort: false })
     expect(unterbrochen(r)).toBe(0)
-    expect(r.bodies[1]!.at(-1)!.content).toContain(HARNESS_STEER_QUESTION_NOTE)
+    expect(r.bodies[1]!.at(-1)!.content).toContain(HARNESS_STEER_NOTE)
     expect(assistenten(r)[1]!.content).toBe('Etwa halb.\nKommt dazu: nichts')
     expect(r.verlauf.some((m) => m.steerId || m.zwischen)).toBe(false)
     expect(r.ev.filter((e) => e.type === 'steer')).toEqual([{ type: 'steer', runId: r.done.runId, id: 'st1', text: 'Wie weit bist du?', state: 'injected' }])
-    expect(r.verlauf.some((m) => m.content === HARNESS_NUDGE)).toBe(true)
+    expect(r.verlauf.some((m) => m.content === HARNESS_NUDGE)).toBe(false) // Welle 85: die Antwort kündigt nichts an, sie beendet den Zug
   })
 })

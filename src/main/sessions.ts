@@ -4,7 +4,7 @@
 // Neues), vor der Datensicherung und beim Beenden (flushSessions) - danach steht wieder alles in <id>.json. Die Chat-Liste kommt aus einem
 // Merkzettel (chat-index.ts) statt aus allen Chat-Dateien.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
-import { basename, join, resolve, isAbsolute } from 'node:path'
+import { basename, join, relative, resolve, isAbsolute } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import type { TrashedChat, ProjectFolder, Session, SessionSummary, SessionMeta, Mode, ChatMessage, ContextStats, ProjectChatsAction, ProjectDeleteResult, DiffStat, SessionRunRecord, RunTelemetry, MessageDelivery } from '../core/types'
 import { SESSION_REQUEST_RUNS_MAX, SESSION_RUN_RECORDS_MAX, TRASH_KEEP_MS, TRASH_PURGE_GRACE_MS, TRASH_UNDO_MS } from '../core/types'
@@ -472,6 +472,18 @@ export function workspaceDir(now: Date = new Date()): string {
 }
 
 /**
+ * Welle 85 („Weiterbauen“ aus einem Eintrag ohne Ordner): der vorhandene Arbeitsordner workspace/<Tag>, in dem ort liegt. null = ort liegt
+ * nicht unter workspace/ oder den Ordner gibt es nicht mehr - dann gilt wie immer der Ordner von heute. Nie ein Ordner außerhalb.
+ */
+export function arbeitsordnerVon(ort: string): string | null {
+  if (!isAbsolute(ort)) return null
+  const teil = relative(workspaceRoot(), resolve(ort))
+  if (!teil || teil.startsWith('..') || isAbsolute(teil)) return null
+  const d = join(workspaceRoot(), teil.split(/[\\/]/)[0]!)
+  try { return statSync(d).isDirectory() ? d : null } catch { return null }
+}
+
+/**
  * Neue Sitzung. Leerer cwd = "Kein Ordner": die Sitzung bekommt den Arbeitsordner von heute (noFolder: true), der nicht
  * in die Projektliste kommt.
  * Wunsch QoL „Ordner -> Projekt“ (opts.autoProject, Einstellung ui.autoProject, Standard an): liegt der Ordner in einem bekannten
@@ -479,10 +491,10 @@ export function workspaceDir(now: Date = new Date()): string {
  * Sonst wird der Ordner ein neues Projekt (ganz vorn). autoProject aus: kein neues Projekt - der Chat bleibt lose (project '').
  * opts.id: einen leeren neuen Chat wiederverwenden (main/neuer-chat.ts) - gleiche Datei, sonst alles wie neu angelegt.
  */
-export function createSession(cwd: string, mode: Mode, model: string, opts: { autoProject?: boolean; loose?: boolean; folders?: ProjectFolder[]; id?: string } = {}): Session {
+export function createSession(cwd: string, mode: Mode, model: string, opts: { autoProject?: boolean; loose?: boolean; folders?: ProjectFolder[]; id?: string; /** Welle 85 „Weiterbauen“: Ort einer früheren Arbeit ohne Ordner */ arbeitsort?: string } = {}): Session {
   if (!cwd.trim()) {
     const now = Date.now()
-    const s: Session = { id: opts.id ?? randomUUID(), title: 'Neue Unterhaltung', cwd: workspaceDir(new Date(now)), mode, model, createdAt: now, updatedAt: now, messages: [], stats: null, noFolder: true }
+    const s: Session = { id: opts.id ?? randomUUID(), title: 'Neue Unterhaltung', cwd: (opts.arbeitsort && arbeitsordnerVon(opts.arbeitsort)) || workspaceDir(new Date(now)), mode, model, createdAt: now, updatedAt: now, messages: [], stats: null, noFolder: true }
     saveSession(s)
     return s
   }

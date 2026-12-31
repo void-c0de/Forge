@@ -17,6 +17,7 @@ import { ticken } from '../lib/native'
 import { filterMobileCommands, slashQueryOf } from '../lib/slash-commands'
 import { etappenSatz } from '../lib/stuecke'
 import type { ChatImage, RunTask } from '../lib/types'
+import { setzeWeiterbau, useWeiterbau } from '../state/weiterbau'
 import { abortRun, beigabenVon, getState, insFeld, NUR_BILD, queueLater, removeQueued, send, sendQueued, set, steerCancel, steerNow, uploadImage, useStore } from '../state/store'
 import { bgVerschieben, dateiHoch, einstellung } from '../state/taten'
 import { fenster, fensterZu, gross, melde, menue } from '../state/ui'
@@ -109,6 +110,7 @@ function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.J
   const [geht, setGeht] = useState(false)
   const [lang, setLang] = useState(false)
   const bilder = useAnhang(id)
+  const bau = useWeiterbau(id) // Welle 85: Eintrag aus „Weiterbauen“
   const zitate = useZitate(id)
   const laeuft = useStore((s) => !!s.activeRunId)
   const da = useStore((s) => s.conn === 'connected')
@@ -186,6 +188,7 @@ function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.J
       <div className={`bx${zu ? ' kl' : ''}`}>
         {mass}
         <Vorschlaege id={id} text={text} marke={marke} setze={schreib} />
+        {bau && !laeuft && <div className="ath"><div className="datei"><span><Icon name="mark" /><small>Gedächtnis: {bau.titel}</small></span><button type="button" aria-label="Gedächtnis-Eintrag entfernen" onClick={() => { ticken(); setzeWeiterbau(id, null) }}><Icon name="x" /></button></div></div>}
         {bilder.length > 0 && (
           <div className="ath">{bilder.map((a) => (
             <Angehaengt key={a.id} a={a} onGross={() => { const l = bilder.filter(istBild); gross(l.map((b) => ({ name: b.name, ...(b.bild ? { url: b.bild } : { datei: b.amPc!.bild!.file }) })), l.indexOf(a)) }}

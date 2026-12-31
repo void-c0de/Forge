@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { alsEntwurf, auftragOhneZitat, eigenerText, kuerzeZitat, lesbar, mitEigenemText, mitZitaten, zitateGueltig, zitatText, zusammen, ZITAT_MODELL_MAX, type Zitat } from '../src/core/zitat'
 import { visibleUserText } from '../src/core/prompts/harness-display'
 import { steerMessage, userInputWithAttachments } from '../src/core/agent'
-import { HARNESS_STEER_NOTE, HARNESS_STEER_QUESTION_NOTE, type ChatImage, type ChatMessage, type Session } from '../src/core/types'
+import { HARNESS_STEER_NOTE, type ChatImage, type ChatMessage, type Session } from '../src/core/types'
 import { toOpenAiMessages } from '../src/core/llm/openai-client'
 import { titleForSend } from '../src/core/title'
 import { sessionToMarkdown } from '../src/main/fork'
@@ -94,13 +94,13 @@ describe('Zitate in der Unterhaltung', () => {
     expect(suche(msg, 'auch hier')).toHaveLength(1)
     expect(suche(msg, 'Aus der Datei')).toHaveLength(0)
   })
-  it('eingespeiste Nachricht: Frage oder Anweisung entscheidet der eigene Text; die Daten gehen mit', () => {
+  it('eingespeiste Nachricht: ein Satz für Frage und Anweisung (das Modell entscheidet); die Daten gehen mit', () => {
     const frage = mitZitaten([{ ...A, text: 'Soll ich das ändern?' }], 'Lass es so.')
     const s = steerMessage({ id: '1', text: frage.text, zitate: frage.zitate })
     expect(s.content).toBe(`${frage.text}\n\n${HARNESS_STEER_NOTE}`)
     expect(s.zitate).toEqual(frage.zitate)
     const q = mitZitaten([A], 'Warum?')
-    expect(steerMessage({ id: '1', text: q.text, zitate: q.zitate }).content).toContain(HARNESS_STEER_QUESTION_NOTE)
+    expect(steerMessage({ id: '1', text: q.text, zitate: q.zitate }).content).toBe(`${q.text}\n\n${HARNESS_STEER_NOTE}`)
   })
 })
 

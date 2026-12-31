@@ -170,11 +170,11 @@ describe('Schleifen-Waechter read_budget', () => {
     expect(guards(ev2)).toHaveLength(0)
   })
 
-  it('Systemprompt nennt das Lese-Budget und die outline/grep-Reihenfolge', async () => {
+  it('Systemprompt nennt die outline/grep-Reihenfolge; das Lese-Budget steht seit Welle 85 nicht mehr darin (es wirkt als Hinweis nach N Lesungen)', async () => {
     await run([{ content: 'ok' }], { readBudget: 5 })
     const sys = String((srv.requests[0].body.messages![0] as { content: string }).content)
-    expect(sys).toContain('Höchstens 5 Lesevorgänge')
-    expect(sys).toContain('Erst outline oder grep')
+    expect(sys).not.toContain('Lesevorgänge')
+    expect(sys).toContain('Finde die Stelle mit outline oder grep und lies dann nur diesen Bereich.')
   })
 })
 

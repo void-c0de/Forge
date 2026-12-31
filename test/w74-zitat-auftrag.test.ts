@@ -5,8 +5,8 @@ import type { ChatMessage } from '../src/core/types'
 
 vi.mock('electron', () => ({}))
 import { aufgabeMitZitat, auftragOhneZitat, eigeneWorte, mitZitaten, type Zitat } from '../src/core/zitat'
-import { HARNESS_STEER_NOTE, HARNESS_STEER_QUESTION_NOTE } from '../src/core/types'
-import { isAnswerOnlyRequest, originalTaskFrom, steerMessage } from '../src/core/agent'
+import { HARNESS_STEER_NOTE } from '../src/core/types'
+import { originalTaskFrom, steerMessage } from '../src/core/agent'
 import { auftragVon } from '../src/core/context/compressor'
 import { criticPrompt } from '../src/core/review/critic'
 import { parseDirectives } from '../src/core/prompts/directives'
@@ -31,7 +31,6 @@ describe('eigene Worte', () => {
       const d = parseDirectives(eigeneWorte(m.content, m.zitate))
       expect(d.labels, t).toEqual([])
       expect(d.github ?? [], t).toEqual([])
-      expect(isAnswerOnlyRequest(eigeneWorte(m.content, m.zitate), d.intents ?? []), t).toBe(false)
     }
   })
 })
@@ -51,11 +50,11 @@ describe('Aufgabe mit den eigenen Worten vorn', () => {
     expect(m.content.length).toBeGreaterThan(4000)
     expect(criticPrompt(aufgabeMitZitat(m.content, m.zitate), 'diff')).toContain('Runde ab statt auf.')
     expect(auftragVon(m)).toContain('Runde ab statt auf.')
-    expect(originalTaskFrom([m, { role: 'assistant', content: 'ok', createdAt: 2 } as ChatMessage, { role: 'user', content: 'weiter', createdAt: 3 } as ChatMessage])).toContain('Runde ab statt auf.')
+    expect(originalTaskFrom([m, { role: 'assistant', content: 'ok', createdAt: 2 } as ChatMessage, { role: 'user', content: 'weiter', createdAt: 3, fortsetzt: 'weiter' } as ChatMessage])).toContain('Runde ab statt auf.')
   })
-  it('„weiter“ mit Zitat ist eine Fortsetzung, ein zitiertes „weiter“ nicht', () => {
+  it('der Knopf „Weitermachen“ ist eine Fortsetzung, ein zitiertes „weiter“ nicht', () => {
     const erste = { role: 'user', content: 'Baue den Zähler um', createdAt: 1 } as ChatMessage
-    expect(originalTaskFrom([erste, u([z('Schritt 2 fehlt noch.')], 'weiter', 3)])).toBe('Baue den Zähler um')
+    expect(originalTaskFrom([erste, { role: 'user', content: 'weiter', createdAt: 3, fortsetzt: 'weiter' }])).toBe('Baue den Zähler um')
     expect(originalTaskFrom([erste, u([z('Ja, mach weiter.')], 'Baue zuerst den Export.', 3)])).toContain('Baue zuerst den Export.')
   })
   it('Harness-Hinweise und Anhänge zählen nicht zum Auftrag', () => {
@@ -65,9 +64,9 @@ describe('Aufgabe mit den eigenen Worten vorn', () => {
 })
 
 describe('Nachricht mitten im Lauf', () => {
-  it('eine Frage in der Notiz ist eine Zwischenfrage; nur zitiert ist keine', () => {
+  it('Welle 85: ein Satz für alles - Frage in der Notiz und nur Zitiertes bekommen denselben Hinweis', () => {
     const q = mitZitaten([z('Der Test prüft das nicht.', { notiz: 'Warum nicht?' })], '')
-    expect(steerMessage({ id: '1', text: q.text, zitate: q.zitate }).content).toContain(HARNESS_STEER_QUESTION_NOTE)
+    expect(steerMessage({ id: '1', text: q.text, zitate: q.zitate }).content).toBe(`${q.text}\n\n${HARNESS_STEER_NOTE}`)
     const nur = mitZitaten([z('Soll ich das ändern?')], '')
     expect(steerMessage({ id: '1', text: nur.text, zitate: nur.zitate }).content).toBe(`${nur.text}\n\n${HARNESS_STEER_NOTE}`)
   })
@@ -77,9 +76,9 @@ describe('Unabhängiger Prüfer', () => {
   const erste = { role: 'user', content: 'Baue eine Funktion rabatt(preis), 10 % ab 100 Euro.', createdAt: 1 } as ChatMessage
   const aend: Partial<Zitat> = { art: 'aenderung', name: 'src/r.js', von: 3, bis: 3 }
   const CODE = 'return preis > 100 ? preis * 0.9 : preis'
-  it('„weiter“ mit einer zitierten Codezeile ist keine Aufgabe', () => {
-    expect(taskFromMessages([erste, u([z(CODE, aend)], 'weiter', 3)])).toBe(erste.content)
-    expect(isContinuationText('weiter')).toBe(true)
+  it('der Knopf „Weitermachen“ ist keine Aufgabe', () => {
+    expect(taskFromMessages([erste, { role: 'user', content: 'weiter', createdAt: 3, fortsetzt: 'weiter' }])).toBe(erste.content)
+    expect(isContinuationText('weiter', true)).toBe(true)
   })
   it('zitierter Code kommt nie zum blinden Tester, der eigene Wunsch immer; Zitate aus dem Gespräch sind als solche gekennzeichnet', () => {
     const t = taskFromMessages([erste, u([z(CODE, aend), z(LANG)], 'Runde ab statt auf.', 3)])

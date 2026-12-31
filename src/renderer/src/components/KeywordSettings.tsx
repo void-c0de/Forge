@@ -2,7 +2,7 @@
 // das live zeigt, welche Regeln ein Satz ausloest (gleiche Erkennung wie der Harness: core/prompts/directive-patterns.ts).
 import React, { useMemo, useState } from 'react'
 import type { CustomKeywordEffect, CustomKeywordRule } from '../../../core/types'
-import { compileCustomRules, customLabel, isKnowledgeQuestion, isSmallTalk, parseDirectives } from '../../../core/prompts/directive-patterns'
+import { compileCustomRules, customLabel, parseDirectives } from '../../../core/prompts/directive-patterns'
 import { HighlightedText } from './Highlight'
 import { openKeywordHelp } from '../state/store'
 import { listeWeg } from '../state/einstellungen'
@@ -26,7 +26,7 @@ export function tryKeywords(text: string, rules: readonly CustomKeywordRule[]): 
   if (!t) return { labels: [], own: [], kind: '' }
   const d = parseDirectives(t, rules)
   const ownLabels = new Set(compileCustomRules(rules).filter((c) => c.re?.test(t)).map((c) => customLabel(c.rule)))
-  const kind = isSmallTalk(t) ? 'Begrüßung/Smalltalk – Antwort ohne Werkzeuge' : isKnowledgeQuestion(t) ? 'Wissensfrage – Antwort ohne Werkzeuge' : d.noTools ? 'ohne Werkzeuge' : ''
+  const kind = d.noTools ? 'ohne Werkzeuge' : ''
   return { labels: d.labels.filter((l) => !ownLabels.has(l)), own: [...ownLabels], kind }
 }
 
@@ -63,11 +63,11 @@ export default function KeywordSettings({ rules, setRules }: { rules: readonly C
       </div>
       <div className="acts">
         <Button small icon="plus" onClick={() => setRules([...rules, { id: newId(), enabled: true, pattern: '', regex: false, label: '', note: '', effect: 'none' }])}>Stichwort hinzufügen</Button>
-        <Button small onClick={() => openKeywordHelp(true)}>Alle eingebauten zeigen</Button>
+        <Button small onClick={() => openKeywordHelp(true)}>Feste Schreibweisen zeigen</Button>
       </div>
       <label className="field">
         <span className="field-label">Einen Satz ausprobieren</span>
-        <input type="text" value={probe} placeholder="Zum Beispiel: fix bitte den Login, kurz antworten" onChange={(e) => setProbe(e.target.value)} />
+        <input type="text" value={probe} placeholder="Zum Beispiel: Prüfbefehl: npm test" onChange={(e) => setProbe(e.target.value)} />
       </label>
       {probe.trim() && (
         <div className="field">

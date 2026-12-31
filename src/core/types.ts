@@ -62,6 +62,9 @@ export interface ChatMessage {
   // Ereignis 'steer'; Folgeauftrag aus mehreren: alle, mit Leerzeichen getrennt), damit die wartende Blase genau durch diese ersetzt wird. zwischen: nur role 'assistant' - Antwort zwischendurch.
   steerId?: string
   zwischen?: import('./zwischen').ZwischenAntwort
+  /** Welle 85: Auftrag vom Knopf „Weitermachen“ ('weiter') bzw. „Anders versuchen“ ('anders'). Geht nie ans Modell; so findet Forge die
+   *  eigentliche Aufgabe am Merkmal statt an einem Wort (ein getipptes „weiter“ ist eine normale Nachricht). */
+  fortsetzt?: 'weiter' | 'anders'
 }
 
 /** Welle 74: angefangene Nachrichten je Chat ('neu' = Startbild) - ueberleben den Neustart (main/entwuerfe.ts). ort/at/ordner: ein neuer Chat, den
@@ -70,7 +73,7 @@ export interface Entwurf { text?: string; zitate?: Zitat[]; /** angehaengte Date
 /** Welle 74: abgeschickte Nachricht, die noch nicht beim Modell ist (nicht zugestellt, eingereiht, wartend). dateien = volle Pfade, lauf = Auftrag,
  *  in dem sie wartet. Nach einem Neustart steht sie als „Nicht zugestellt“ im Chat (core/nachzuegler.ts). Nur Handy: bilder (schon am PC),
  *  sendeId (kam sie doch an, startet der PC nicht doppelt), fromPlan. */
-export interface OffeneNachricht { text: string; at: number; zitate?: NachrichtZitate; dateien?: string[]; lauf?: string; bilder?: ChatImage[]; sendeId?: string; fromPlan?: boolean; /** „/plan“: nur dieser Auftrag laeuft so, auch beim erneuten Senden */ einmal?: Mode }
+export interface OffeneNachricht { text: string; at: number; zitate?: NachrichtZitate; dateien?: string[]; lauf?: string; bilder?: ChatImage[]; sendeId?: string; fromPlan?: boolean; /** Welle 85: Knopf „Weitermachen“ bzw. „Anders versuchen“ - gilt auch beim erneuten Senden, der Text allein ist kein Befehl */ fortsetzen?: 'weiter' | 'anders'; /** „/plan“: nur dieser Auftrag laeuft so, auch beim erneuten Senden */ einmal?: Mode }
 export type Entwuerfe = Record<string, Entwurf>
 
 // ---- Welle 74: Schritt-Zeilen ----
@@ -376,7 +379,8 @@ export interface RunOptions {
   // Einstellung agent.finalBuild Standard AN
   finalBuild?: boolean
   errorContext?: boolean // Standard true: bei verify rot Datei:Zeile aus der Ausgabe ziehen und +-ERROR_CONTEXT_LINES Zeilen mitgeben
-  autoLearn?: boolean // Standard true: am Laufende Erkenntnisse ableiten (remember), nicht nur nach rot->gruen
+  /** Seit Welle 85 ohne Wirkung (Forge lernt nicht mehr von selbst; der Arbeitsstand kostet keinen Modellaufruf). Bleibt eine Ausgabe lang geduldet. */
+  autoLearn?: boolean
   /** Welle 39/72: Auto-Lernen nur nach echtem rot -> gruen bzw. einer Korrektur des Benutzers mitten im Lauf (runs.ts: Standard an;
    *  nur ein ausdruecklich gewaehltes „Gründlich“ lernt auch aus Quellen und Waechter-Hinweisen). */
   autoLearnStrict?: boolean
@@ -407,7 +411,7 @@ export interface RunOptions {
   // Welle 12b: Denkweise + Arbeitsgedaechtnis (je einzeln abschaltbar; im Kern fehlt = AUS, Einstellungen Standard AN)
   effortHints?: boolean // Schwierigkeit schaetzen: leicht -> kurzes Denk-Budget, schwer -> Hinweis + Denken nach rot, 2x rot in Folge -> xhigh-Hinweis
   reflection?: boolean // nach verify rot: Hypothese/Beleg/Aenderung vor dem naechsten Edit; gleiche Hypothese zweimal -> Ansatz wechseln
-  reflectionLearn?: boolean // rot -> Reflexion(en) -> gruen: letzte Reflexion = Gewinner-Gedanke, fruehere = falsche Faehrten -> Wissenspunkt (Tag reflexion)
+  reflectionLearn?: boolean // seit Welle 85 ohne Wirkung (kein selbsttätiges Lernen mehr); bleibt eine Ausgabe lang geduldet
   notes?: boolean // Tool notes: Notizblock des Modells, ueberlebt Etappen und Kompression (Anzeige im Aufgaben-Panel)
   // Welle 12c: schneller pruefen, Code finden, aus frueheren Fehlern lernen (je einzeln abschaltbar; im Kern fehlt = AUS, Einstellungen Standard AN)
   tieredVerify?: boolean // gestufte Pruefung: verify des Modells prueft erst Typecheck geaenderter Dateien + betroffene Tests, volles verify beim Abschluss
@@ -438,6 +442,12 @@ export interface RunOptions {
   commandAllowed?: (command: string) => boolean
   // Plan -> Umsetzen: Text des Plans (letzte Antwort des Plan-Laufs). Der Agent legt daraus die Todo-Liste an (Schritte = Punkte).
   planText?: string
+  /** Welle 85: Der Chat-Titel steht fest (vom Modell gesetzt oder vom Benutzer vergeben, core/title.ts titelStand). Dann bekommt der Chat einmal
+   *  die Zeile „[Harness] Neu: der Chat hat seinen Titel …“. Fehlt = nichts. */
+  titelSteht?: boolean
+  /** Welle 85: Knopf „Weitermachen“ ('weiter') bzw. „Anders versuchen“ ('anders'). Nur dieses Feld stellt die offene Aufgabenliste und die
+   *  ursprüngliche Aufgabe wieder her (bei 'anders' zusätzlich der Hinweis auf einen anderen Ansatz) - kein erkanntes Wort. */
+  fortsetzen?: 'weiter' | 'anders'
   /** Welle 74: alle Ordner des Projekts (live gelesen); fehlt = nur cwd. */
   folders?: import('./ordner').OrdnerSatz
   /** Welle 74: Der Benutzer hat „Darf Forge in den Ordner … schauen?“ mit Ja beantwortet - ins Projekt (bzw. den Chat) aufnehmen.
@@ -447,6 +457,10 @@ export interface RunOptions {
   folderRefusal?: (path: string) => string | null
   /** Welle 46c (Sandkasten): Projektordner fuer den Systemprompt (bleibt byte-gleich, KV-Cache), waehrend cwd der Worktree ist. */
   promptCwd?: string
+  /** Welle 85: Chat ohne Projektordner (der Überblick zeigt dann „Ohne Projektordner gebaut“ mit Ort). */
+  ohneOrdner?: boolean
+  /** Welle 85: Chat, aus dem dieser abgezweigt wurde - sein Arbeitsstand steht wie der eigene nie im eigenen Überblick. */
+  ursprungChat?: string
   /** Welle 46c: zusaetzlicher Hinweis im Laufkontext (nicht im Systemprompt), z. B. der Sandkasten-Ordner. */
   runNote?: string
   // ---- Welle 14 Teil 2: Regel-Hierarchie ----
@@ -467,8 +481,6 @@ export interface RunOptions {
   // Laufs wirken nicht). Fehlt = keine Hooks. Nie Teil des Prompts (KV-Cache unberuehrt), Ergebnisse nur an Tool-Ausgaben angehaengt.
   hooks?: ForgeHooks
   // ---- Welle 60: Geschwindigkeit & Lauf-Roentgen ----
-  /** Deterministischer Scout vor Runde 1: findet passende Dateien/Symbole ohne LLM-Aufruf (< 250 ms) fuer den runContext. */
-  scout?: boolean
   // ---- Welle 61: Qwen 4 35B-A3B Turbo ----
   /** Adaptive Thinking-Bremse pro Runde (reasoning_budget: kurz beim Suchen, mittel beim Editieren, voll nach rotem verify). */
   adaptiveThinking?: boolean
@@ -628,7 +640,12 @@ export type RunEvent =
   | { type: 'compressed'; runId: string; removedTokens: number; method: CompressMethod }
   // Welle 13c: reason = Endgrund bei incomplete (Toast je Grund, sichtbare Assistant-Nachricht), canContinue = "Weiter" anbieten
   // Welle 60: telemetry = Lauf-Roentgen (Prefill/Denken/Antwort/Tools/Verify/Cache)
-  | { type: 'done'; runId: string; status: 'success' | 'incomplete' | 'aborted'; finalMessage: string; verifyGreen: boolean; reason?: RunEndReason; canContinue?: boolean; telemetry?: RunTelemetry }
+  // Welle 85: standText = Worte des Modells für den Arbeitsstand (Anfang der letzten Antwort ohne Überschriften und Code; bei Etappen
+  // „n von m Etappen fertig.“ plus die Zusammenfassung der letzten fertigen Etappe). Nie ein von Forge gebauter Endtext; fehlt, wenn es keinen gibt.
+  | { type: 'done'; runId: string; status: 'success' | 'incomplete' | 'aborted'; finalMessage: string; verifyGreen: boolean; reason?: RunEndReason; canContinue?: boolean; telemetry?: RunTelemetry; standText?: string }
+  // Welle 85: eine Prüfung war rot und ist nach Änderungen grün - Tatsache für den Arbeitsstand (key = Fehler-Fingerabdruck, meldung = erste
+  // Fehlerzeile, dateien = seit Rot geändert). Ersetzt das selbsttätige Lernen (kein Modellaufruf).
+  | { type: 'behoben'; runId: string; key: string; meldung: string; dateien: string[] }
   // Welle 13b: canContinue = die Antwort des Modells brach ab, nachdem der Prompt schon eingelesen war (kein automatischer
   // Neuversuch) - die Oberflaeche bietet "Weiter" an (setzt die Aufgabe mit dem gespeicherten Verlauf fort).
   // Welle 72: telemetry auch beim fatalen Fehler (Messwerte bis dahin)
@@ -841,6 +858,8 @@ export interface ToolResult {
   output: string
   // Phase 3: vom Tool remember gesetzt - der Agent sendet dann ein 'memory'-Event.
   memory?: MemoryPoint
+  // Welle 85: vom Modell ganz gelesene Gedaechtnis-Eintraege (search_docs source="gedächtnis") - der Agent sendet dann 'memory_applied'.
+  memoryRead?: MemoryPoint[]
   // Welle 33 B2: ungekuerzte Ausgabe NUR fuer die Oberflaeche (Tool-Karte/Terminal); das Modell bekommt output (gekuerzt + Log-Pfad).
   full?: string
   // Welle 38: von einem Mehrdatei-Tool (z. B. find_symbol mit new_name) geschriebene absolute Pfade.
@@ -1418,7 +1437,9 @@ export const SettingsSchema = z.object({
       // Welle 17: beim Abschluss einmal mit Linken bauen (CMake/Makefile, 60 s)
       finalBuild: z.boolean().default(true),
       errorContext: z.boolean().default(true),
-      autoLearn: z.boolean().default(true),
+      autoLearn: z.boolean().default(true), // seit Welle 85 nicht mehr gelesen, eine Ausgabe lang geduldet
+      // Welle 85: nach jedem Auftrag mit Änderungen festhalten, was entstand, wo es liegt, was offen ist (kein Modellaufruf)
+      arbeitsstand: z.boolean().default(true),
       projectMemory: z.boolean().default(true),
       // Welle 12a: Kritiker-Runde vor "Fertig", Test-Waechter, erst reproduzieren bei Fehler-Absicht
       criticReview: z.boolean().default(true),
@@ -1610,6 +1631,7 @@ export interface Settings {
     finalBuild?: boolean
     errorContext: boolean
     autoLearn: boolean
+    arbeitsstand?: boolean
     projectMemory: boolean
     criticReview: boolean
     criticSkipGreen?: boolean // Welle 35/72: Kritiker bei sauberem gruenem verify auslassen (Standard an)
@@ -2096,7 +2118,36 @@ export interface MemoryPoint {
   sessionId?: string
   /** true = Punkt stammt aus einem nur lesbaren gemeinsamen Datenordner (Windows-Partition gesperrt); wird nie gespeichert. */
   readOnly?: boolean
+  /** Welle 85: 'benutzer' = vom Benutzer eingetragen (steht im Überblick jedes neuen Chats), 'stand' = Arbeitsstand, den Forge nach einem
+   *  Auftrag mit Änderungen selbst festhält. Fehlt = Notiz des Modells oder älterer Eintrag. */
+  art?: 'benutzer' | 'stand'
+  /** Welle 85: nur bei art 'stand' - was eine Arbeit hinterlassen hat (Tatsachen aus dem Lauf, kein Modellaufruf). */
+  stand?: Arbeitsstand
 }
+
+/** Welle 85: Arbeitsstand eines Chats in einem Ordner. body des Eintrags bleibt freie Notiz - Forge überschreibt sie nie. */
+export interface Arbeitsstand {
+  /** Name stammt noch vom Chat-Titel (folgt einem Titelwechsel); false, sobald der Benutzer ihn ändert. */
+  auto: boolean
+  /** Nur Chats ohne Ordner: gemeinsamer Elternordner der Dateien (absolut). */
+  ort?: string
+  ohneOrdner?: boolean
+  /** Relativ zum Ordner, neueste zuerst, höchstens STAND_MAX_DATEIEN. */
+  dateien: string[]
+  /** n = geänderte Dateien dieses Auftrags. Behalten: das Ergebnis mit dem größten n und die letzten drei. */
+  ergebnisse: { am: number; text: string; n: number }[]
+  /** Tatsache, wenn der letzte Auftrag nicht abschloss (z. B. „abgebrochen“, „Prüfung rot“). */
+  ende?: string
+  /** Befehl des zuletzt gestarteten Hintergrund-Prozesses. */
+  start?: string
+  pruefung?: { befehl: string; gruen: boolean }
+  /** Nicht abgehakte Punkte der letzten Aufgabenliste, höchstens 5. */
+  offen?: string[]
+  /** Rot → nach Änderungen grün: Fingerabdruck der Meldung, erste Fehlerzeile, seitdem geänderte Dateien. Höchstens 5. */
+  behoben?: { key: string; meldung: string; dateien: string[]; am: number }[]
+}
+export const STAND_MAX_DATEIEN = 100
+export const STAND_MAX_ERGEBNIS_ZEICHEN = 300
 
 export interface MemoryIndex {
   version: 1
@@ -2105,12 +2156,14 @@ export interface MemoryIndex {
 
 /** Zugriff des Agenten auf das Gedaechtnis (Core-Schnittstelle, Implementierung in core/memory/store.ts). */
 export interface MemoryApi {
-  /** Relevante Punkte fuer eine Aufgabe (Wortueberschneidung, Projekt bevorzugt). */
-  recall(query: string, project: string | null, limit?: number): MemoryPoint[]
-  /** Neuen Punkt anlegen (oder bei gleichem Titel aktualisieren). */
-  remember(input: { title: string; body: string; tags?: string[]; project?: string | null }): MemoryPoint
-  /** Alle Punkte (optional; Lernspeicher nutzt es fuer die Dedup nach Kern-Fehlertext). */
-  list?(): MemoryPoint[]
+  /** Neuen Punkt anlegen (oder bei gleichem Titel im selben Projekt aktualisieren). art 'benutzer' = Wunsch des Benutzers für jeden Chat. */
+  remember(input: { title: string; body: string; tags?: string[]; project?: string | null; art?: 'benutzer' }): MemoryPoint
+  /** Alle Punkte, neueste zuerst. */
+  list(): MemoryPoint[]
+  /** Welle 85: Einträge ganz lesen (das Modell hat sie über search_docs geholt). Zählt „benutzt“ nur im Arbeitsspeicher. */
+  read?(ids: readonly string[]): MemoryPoint[]
+  /** Welle 85: gezählte Lesevorgänge einmal sichern (am Laufende); meldet nichts an Fenster und App. */
+  sichern?(): void
 }
 
 // ===========================================================================
@@ -2376,26 +2429,16 @@ export const TASKS_TOOL = 'set_tasks'
 /** Welle 8: Stichwoerter, die der Harness in der Nutzer-Nachricht erkennt (src/core/prompts/directives.ts). */
 export interface Directives {
   labels: string[] // deutsche Chip-Texte (Anzeige unter der Nutzer-Nachricht)
-  readOnly?: boolean // "nur lesen" -> Plan-Modus fuer diesen Lauf
-  noVerify?: boolean // "ohne verify" -> kein Auto-Verify, Abschluss ohne gruenes verify erlaubt
-  verifyCommand?: string // "Prüfbefehl: <befehl>"
-  thinking?: 'auto' | 'off' // "gründlich nachdenken" / "ohne Nachdenken"
-  readAll?: boolean // "alles lesen" -> kein Lese-Budget
-  focus?: boolean // "nur <datei>" / "nur diese Dateien" -> Schreiben nur in referenzierte Dateien
-  stages?: boolean // "in Etappen" / "ohne Etappen"
-  remember?: boolean // "merke dir" -> Hinweis, remember aufzurufen
-  web?: boolean // "recherchiere" -> Hinweis, web_search zu nutzen
-  pruefer?: boolean // Welle 19: "prüf das unabhängig" / "kann ich dem trauen?" -> nach dem Lauf startet der unabhaengige Pruefer
-  knowledge?: string[] // "#Name" / "Wissen: Name" -> Wissensquelle gezielt durchsuchen, Treffer als Anhang
-  github?: string[] // Welle 10: "github:owner/repo" oder GitHub-URL -> README + Dateibaum als Anhang
-  learn?: boolean // Welle 11: "lerne aus <datei>" / "merke dir alles aus <datei>" -> Hinweis, learn_from_file zu nutzen
-  crawl?: boolean // Welle 10: "crawle/scrape/speichere die Seite/Doku" -> Hinweis, save_page/crawl_site fuer die URLs zu nutzen
-  urls?: string[] // http(s)-URLs in der Nachricht (fuer den Crawl-Hinweis)
-  // Stichwort-Ausbau (Regeltabelle RULES in prompts/directive-patterns.ts)
-  noTools?: boolean // Wissensfrage/Abbruch/eigene Regel "ohne Tools": Harness lehnt Tool-Aufrufe in diesem Lauf ab
-  knowledgeQuestion?: boolean // reine Wissensfrage ohne Projektbezug ("was ist ein Mutex?")
-  notes?: string[] // Hinweise der erkannten Regeln ans Modell (unsichtbar im Harness-Block der Nutzer-Nachricht)
-  intents?: string[] // IDs der erkannten Absichten/Regeln (fix, feature, explain, ..., custom:<id>)
+  verifyCommand?: string // "Prüfbefehl: <befehl>" am Zeilenanfang
+  knowledge?: string[] // "#Name" -> Wissensquelle gezielt durchsuchen, Treffer als Anhang
+  github?: string[] // Welle 10: "github:owner/repo" -> README + Dateibaum als Anhang
+  // Wirkungen eigener Stichwörter (Einstellungen → Stichwörter); eingebaute Wortregeln gibt es seit Welle 85 nicht mehr
+  readOnly?: boolean // Plan-Modus für diesen Auftrag
+  noVerify?: boolean // kein Auto-Verify in diesem Auftrag
+  noTools?: boolean // Forge lehnt Werkzeug-Aufrufe in diesem Auftrag ab
+  noToolsLabel?: string // Name des Stichworts, das Werkzeuge sperrt (für die Meldung)
+  thinking?: 'auto' // Nachdenken für diesen Auftrag an
+  notes?: string[] // Hinweise der eigenen Stichwörter ans Modell (unsichtbar im Harness-Block der Nutzer-Nachricht)
 }
 /** Eigenes Stichwort (Einstellungen → Stichwörter). pattern: einfacher Text mit * oder (regex=true) ein regulaerer Ausdruck. */
 export type CustomKeywordEffect = 'none' | 'readOnly' | 'noVerify' | 'noTools' | 'thinkHard'
@@ -2408,13 +2451,8 @@ export interface CustomKeywordRule {
   note: string // Hinweis ans Modell
   effect?: CustomKeywordEffect
 }
-/** Antwort des Harness auf Tool-Aufrufe in Laeufen ohne Tools (Smalltalk, Wissensfrage, Abbruch, eigene Regel). */
-export const HARNESS_NO_TOOLS = '[Harness] In diesem Lauf sind keine Werkzeuge vorgesehen (Begrüßung/Wissensfrage/Abbruch). Antworte direkt in normaler Sprache, ohne Tool-Aufrufe.'
-/** Referenzierte Dateien: bis zu dieser Zeilenzahl ganz als Anhang, sonst Umriss; Gesamtgrenze Zeichen/Dateien. */
-export const DIRECTIVE_INLINE_MAX_LINES = 150
-export const DIRECTIVE_MAX_CHARS = 40_000
-export const DIRECTIVE_MAX_FILES = 12
-export const HARNESS_FOCUS_PREFIX = '[Harness] Dateifokus'
+/** Antwort des Harness auf Tool-Aufrufe, wenn ein eigenes Stichwort des Benutzers Werkzeuge für diesen Auftrag sperrt. */
+export const HARNESS_NO_TOOLS = '[Harness] Ein eigenes Stichwort des Benutzers sperrt Werkzeuge für diesen Auftrag. Antworte direkt in normaler Sprache, ohne Tool-Aufrufe.'
 /** Aufgabenabhaengige Bloecke (Gedaechtnis-Treffer, Wissens-Treffer) stehen NICHT im Systemprompt, sondern in dieser Harness-Nachricht
  *  hinter der Nutzer-Nachricht - so bleibt der Prompt-Anfang innerhalb einer Sitzung identisch (KV-Cache-Treffer bei jeder Nachricht). */
 export const HARNESS_CONTEXT_PREFIX = '[Harness] Kontext für diesen Lauf'
@@ -2533,12 +2571,6 @@ export interface TestGuardResult {
   ok: boolean
   reasons: string[] // deutsch, je Grund ein Satz
 }
-/** Erst reproduzieren: Hinweis (Harness-Block der Nutzer-Nachricht) und Ablehnung ohne rot->gruen-Nachweis. */
-export const HARNESS_REPRO_PREFIX = '[Harness] Erst reproduzieren'
-/** Absichten (RULES-IDs), bei denen der rot->gruen-Nachweis verlangt wird. */
-export const REPRO_INTENTS = ['fix', 'broken', 'debug'] as const
-/** So oft lehnt der Harness ohne Nachweis ab; danach wird mit Warnung abgeschlossen (manche Fehler sind nicht per Befehl zeigbar). */
-export const REPRO_MAX_REJECTIONS = 2
 /** Kopfzeilen von verify mit target (gezielter Nachweis, zaehlt NICHT als volles verify). */
 export const VERIFY_TARGET_GREEN = 'VERIFY ZIEL GRÜN'
 export const VERIFY_TARGET_RED = 'VERIFY ZIEL ROT'
@@ -2560,7 +2592,7 @@ export const FORGE_JSON_VERIFY_FORMAT = '{"verify": "<befehl>"}'
  * findet Forge selbst (core/verify/gemerkt.ts); das Modell nennt ihn nur ueber propose_verify, nicht per Hand-forge.json.
  */
 export const NO_VERIFY_HELP = [
-  'So gehst du vor: Nach Änderungen verify aufrufen – ohne Prüfbefehl prüft es die Syntax der geänderten Dateien; grün reicht für ## Fertig.',
+  'So gehst du vor: Nach Änderungen verify aufrufen – ohne Prüfbefehl prüft es die Syntax der geänderten Dateien; grün reicht.',
   'Stärkerer Nachweis: verify target="<Build-/Testbefehl>" – ein grüner Build/Test zählt als Nachweis.',
   `Kennst du den richtigen Prüfbefehl, führe ihn einmal aus und nenne ihn dann mit propose_verify (command, reason): lief er durch, gilt er sofort. forge.json ${FORGE_JSON_VERIFY_FORMAT} nicht selbst schreiben – sie gilt erst nach Freigabe.`,
   'Dieser Hinweis kommt nur einmal. Mehr: search_docs source="forge" query="verify".'
@@ -2649,17 +2681,21 @@ export const REPOMAP_MIN_FILES = 25
 /** Kompakte Karte hoechstens so lang (Zeichen). */
 export const REPOMAP_MAX_CHARS = 3000
 /** Fehler-Fingerabdruck: Hinweis mit der gelernten Loesung (Harness-Nachricht nach den Fehlerstellen). */
-export const HARNESS_KNOWN_FIX_PREFIX = '[Harness] Bekannte Lösung'
+export const HARNESS_KNOWN_FIX_PREFIX = '[Harness] Diese Meldung gab es hier'
 export interface KnownFix {
   point: MemoryPoint
-  exact: boolean // true = gleicher Fingerabdruck (Tag fehler:<key>), false = sehr aehnlicher Fehlerkern
+  exact: boolean // immer true (Welle 85: nur noch der genaue Fingerabdruck, kein Ähnlichkeitsvergleich)
   fingerprint: string // normalisierter Fehlerkern (ohne Pfade/Zeilen/Zahlen)
+  /** Welle 85: Kennung des Eintrags (zum Nachlesen mit search_docs source="gedächtnis"). */
+  kennung: string
+  /** Welle 85: Treffer in „Behoben“ eines Arbeitsstands - wann und welche Dateien danach geändert wurden. */
+  behoben?: { am: number; dateien: string[] }
 }
 
 // ---- Welle 13c: "Hoert nicht mehr mittendrin auf" (Abschluss-Semantik) ----
 /** Antwort ohne Tool-Call, die weder "## Fertig" noch eine Rueckfrage ist: Harness-Hinweis statt Abschluss. */
 export const HARNESS_NUDGE_PREFIX = '[Harness] Kein Tool-Call'
-export const HARNESS_NUDGE = `${HARNESS_NUDGE_PREFIX} – ist die Aufgabe offen, rufe jetzt das nächste Tool auf, sonst schreibe ## Fertig mit Zusammenfassung.`
+export const HARNESS_NUDGE = `${HARNESS_NUDGE_PREFIX} – du hast einen Schritt angekündigt, aber kein Werkzeug aufgerufen. Ruf es jetzt auf; ist nichts mehr zu tun, sag das in einem Satz.`
 /** So viele Hinweise je Lauf (Zaehler nudges, zurueck bei Fortschritt: Aenderung oder gruenes verify); danach gilt die Antwort als Abschlussversuch. */
 export const NUDGE_MAX = 3
 /** Abschlussversuch mit offenen Punkten der Todo-Liste (set_tasks todo) bzw. offenen Notizblock-Punkten ("- [ ]", "TODO"). */
@@ -2680,9 +2716,8 @@ export const HARNESS_STOPPED_NOTE = '\n\n[unterbrochen – der Benutzer hat den 
 export const HARNESS_ABRISS_NOTE = '\n\n[unterbrochen – die Verbindung zum Modell ist abgerissen]'
 /** Welle 78: dasselbe, wenn sich der Text ab hier nur noch endlos wiederholt hat (die Wiederholungen sind weg, einmal steht er da). */
 export const HARNESS_WIEDERHOLT_NOTE = '\n\n[gekürzt – ab hier hat sich derselbe Text nur noch wiederholt]'
-export const HARNESS_STEER_NOTE = `${HARNESS_STEER_PREFIX} – berücksichtige sie ab jetzt (nicht von vorn beginnen), bestätige bei Bedarf kurz in 1 Satz im Text und arbeite mit dem nächsten Tool-Call weiter; verlangt sie das Ende, schließe mit ## Fertig ab.`
-/** Welle 63: Zwischenfrage waehrend eines Laufs - Modell antwortet kurz im normalen Text UND bleibt im selben Schritt im Flow. */
-export const HARNESS_STEER_QUESTION_NOTE = `${HARNESS_STEER_PREFIX} – der Benutzer stellt eine Zwischenfrage. Antworte zuerst kurz im normalen Text direkt auf diese Frage (1–3 Sätze) und mache im SELBEN Schritt mit dem nächsten Tool-Call direkt im laufenden Flow weiter (nicht von vorn beginnen).`
+/** Welle 85: ein Satz für jede Nachricht mitten im Auftrag - ob sie eine Frage, ein Wunsch oder ein Stopp ist, entscheidet das Modell. */
+export const HARNESS_STEER_NOTE = `${HARNESS_STEER_PREFIX} – der Benutzer schreibt das, während du arbeitest. Der Auftrag läuft weiter.`
 /**
  * Welle 84: Nachricht waehrend des Laufs, wenn Forge zwischendurch antwortet. Beginnt wie die anderen beiden (gleiche Erkennung), haengt an
  * der Nachricht des Benutzers und ist nie zu sehen. Die Zeilen „Kommt dazu“, „Erledigt“ und „Nicht geschafft“ liest core/zwischen.ts.

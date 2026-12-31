@@ -65,17 +65,10 @@ beforeEach(() => {
 afterAll(() => rmSync(h.dir, { recursive: true, force: true }))
 
 describe('Welle 67: Steuerbefehl /update', () => {
-  it('updateCommandOf erkennt "/update", "Update bitte Forge" und "Forge aktualisieren" - kein normaler Text', () => {
+  it('updateCommandOf: nur noch der Befehl „/update“ selbst (Welle 85: kein freier Satz, auch keine Frage startet Forge neu)', () => {
     expect(updateCommandOf('/update')).toBe(true)
-    expect(updateCommandOf('  /update ')).toBe(true)
-    expect(updateCommandOf('Update bitte Forge')).toBe(true)
-    expect(updateCommandOf('update bitte forge!')).toBe(true)
-    expect(updateCommandOf('Forge aktualisieren')).toBe(true)
-    expect(updateCommandOf('Forge updaten')).toBe(true)
-    for (const t of ['update forge', 'update forge bitte', 'Forge bitte updaten!', 'kannst du forge mal updaten?', 'Aktualisiere Forge am PC', 'such nach einem Update für Forge', 'mach das Forge Update', 'Bitte Forge auf die neueste Version aktualisieren']) expect(updateCommandOf(t), t).toBe(true)
-    for (const t of ['update die README von Forge', 'update bitte', 'aktualisiere die Pakete', 'Forge', 'baue in Forge ein Update-Fenster ein', 'warum gibt es für Forge kein Update?', 'geht das Update von Forge?', 'gibt es ein Update für Forge?', 'update forge.json', 'mach ein Update-Skript für Forge', 'update nicht forge']) expect(updateCommandOf(t), t).toBe(false)
-    expect(updateCommandOf('Was macht der Updater?')).toBe(false)
-    expect(updateCommandOf('/update jetzt bitte und erklaer mir was')).toBe(false)
+    expect(updateCommandOf('  /Update ')).toBe(true)
+    for (const t of ['Update bitte Forge', 'Forge aktualisieren', 'kannst du forge mal updaten?', 'Forge aktualisiert?', 'update die README von Forge', 'Was macht der Updater?', '/update jetzt bitte und erklaer mir was']) expect(updateCommandOf(t), t).toBe(false)
   })
 
   /** Fest installiertes Forge (Windows) mit Build 114, auf GitHub liegt Build 115. */
@@ -121,7 +114,7 @@ describe('Welle 67: Steuerbefehl /update', () => {
   })
   it('kaputter Download: der Grund steht im Chat, Forge laeuft weiter', async () => {
     const b = aufbau({ datei: 'kaputt' })
-    startRun({ sessionId: 's-w67', userInput: 'update forge bitte', mode: 'manual', model: '' })
+    startRun({ sessionId: 's-w67', userInput: '/update', mode: 'manual', model: '' })
     expect(await antwort()).toMatch(/^Update: Build 115 ließ sich nicht installieren\. Download unvollständig/)
     expect([b.quits(), b.hilfe.length]).toEqual([0, 0])
   })

@@ -353,8 +353,9 @@ describe('Pruefung Welle 14 Teil 3', () => {
 
   it('Etappen: onFinish nur, wenn eine Etappe etwas geaendert hat (im zweiten Versuch zaehlt "ohne Aenderung" als erledigt)', async () => {
     const hooks: ForgeHooks = { onFinish: [{ command: MARK_DONE }] }
-    // beide Etappen melden zweimal "fertig" ohne Aenderung -> Lauf success, aber kein onFinish
-    const ev = await run([SET2, F('nichts'), F('nichts'), F('nichts'), F('nichts')], { hooks, criticReview: false })
+    // beide Etappen sehen zweimal nach und aendern nichts -> Lauf success, aber kein onFinish (Welle 85: ohne Werkzeug-Aufruf bliebe die Etappe offen)
+    const lies = { toolCalls: [{ name: 'read_file', arguments: { path: 'a.txt' } }] }
+    const ev = await run([SET2, lies, F('nichts'), lies, F('nichts'), lies, F('nichts'), lies, F('nichts')], { hooks, criticReview: false })
     expect(doneEv(ev)?.status).toBe('success')
     expect((ev.filter((e) => e.type === 'tasks').at(-1) as Extract<RunEvent, { type: 'tasks' }>).tasks.map((t) => t.status)).toEqual(['done', 'done'])
     expect(hookEvs(ev)).toHaveLength(0)

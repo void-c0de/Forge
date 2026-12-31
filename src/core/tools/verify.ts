@@ -54,7 +54,7 @@ export function verifyTimeoutOf(ctx: { verifyTimeoutSec?: number; commandTimeout
   return typeof v === 'number' && v > 0 ? v : ctx.commandTimeoutSec
 }
 /** Hinweis bei Zeitlimit: kein Rot - gezielter pruefen oder mit Vermerk abschliessen. */
-export const TIMEOUT_NOTE = 'Der Prüfbefehl wurde wegen des Zeitlimits abgebrochen – das ist KEIN Fehler im Code. Prüfe gezielter (verify target="<einzelner Test>") oder schließe mit ## Fertig ab und nenne den Timeout. Das Zeitlimit lässt sich in den Einstellungen erhöhen (verify-Zeitlimit).'
+export const TIMEOUT_NOTE = 'Der Prüfbefehl wurde wegen des Zeitlimits abgebrochen – das ist KEIN Fehler im Code. Prüfe gezielter (verify target="<einzelner Test>") oder nenne dem Benutzer den Timeout. Das Zeitlimit lässt sich in den Einstellungen erhöhen (verify-Zeitlimit).'
 
 /** Welle 12a: Ziel-Befehl eines verify-Aufrufs (leer = volles verify). */
 export function verifyTarget(args: Record<string, unknown> | undefined): string {

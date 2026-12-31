@@ -53,7 +53,7 @@ export function planNote(tasks: readonly RunTask[]): string {
   if (!tasks.length) {
     return `${HARNESS_PLAN_PREFIX}: Setze den Plan oben Schritt für Schritt um. Hat er mehrere Schritte, lege zuerst mit set_tasks (todo=true) eine Todo-Liste an und hake erledigte Punkte ab.`
   }
-  return `${HARNESS_PLAN_PREFIX}: Die Schritte des Plans oben stehen als Todo-Liste bereit:\n${tasks.map((t) => `- ${t.id}: ${t.title}`).join('\n')}\nArbeite sie der Reihe nach ab und hake jeden erledigten Punkt mit set_tasks (todo=true, vollständige Liste mit status) ab. Ein überflüssiger Schritt bekommt status done mit Begründung in ## Fertig. Abschluss erst, wenn alle Punkte erledigt sind.`
+  return `${HARNESS_PLAN_PREFIX}: Die Schritte des Plans oben stehen als Todo-Liste bereit:\n${tasks.map((t) => `- ${t.id}: ${t.title}`).join('\n')}\nArbeite sie der Reihe nach ab und hake jeden erledigten Punkt mit set_tasks (todo=true, vollständige Liste mit status) ab. Ein überflüssiger Schritt bekommt status done; sag dem Benutzer am Ende, warum.`
 }
 
 /** Todo-Liste aus einem frueheren Plan-Hinweis zurueckgewinnen ("weiter" nach einem unterbrochenen Umsetzen). null = keiner. */

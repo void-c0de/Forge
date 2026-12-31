@@ -162,11 +162,6 @@ export function deletedTestFilesByCommand(command: string): string[] {
   return out
 }
 
-/** Hat der Benutzer ausdruecklich verlangt, Tests zu entfernen/zu deaktivieren? Dann greift der Waechter in diesem Lauf nicht. */
-export function userAllowsTestRemoval(text: string): boolean {
-  return /\b(?:lösch|loesch|entfern|remove|delete|deaktivier|disable|überspring|ueberspring|skip)\w*\b[^.\n]{0,40}\btests?\w*|\btests?\w*\b[^.\n]{0,40}\b(?:lösch|loesch|entfern|remove|delete|deaktivier|disable|überspring|ueberspring|skip)\w*/i.test(text)
-}
-
 export interface TestGuardInput {
   baseline: TestCount | null // groesste Testanzahl / wenigste Skips, die in diesem Lauf gesehen wurden
   current: TestCount | null // Ausgabe des letzten (gruenen) verify

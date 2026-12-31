@@ -4,7 +4,6 @@ import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFileTool, READ_BATCH_MAX } from '@core/tools/read_file'
-import { rankScoutHits, formatScoutBlock, runScout, HARNESS_SCOUT_PREFIX } from '@core/context/scout'
 import { RunTelemetryTracker } from '@core/telemetry'
 import { ALL_TOOLS, ForgeAgent } from '@core/index'
 import { startMockServer, type MockServer } from './mock-server'
@@ -31,29 +30,6 @@ describe('Welle 60: Batch-read_file', () => {
   })
 })
 
-describe('Welle 60: Deterministischer Scout vor Runde 1', () => {
-  it('rankt passende Dateien/Symbole und formatiert kompakten Hinweis', () => {
-    const hits = rankScoutHits([
-      { file: 'src/core/title.ts', name: 'autoTitle', line: 12, signature: 'export function autoTitle(text: string)' },
-      { file: 'src/core/title-tag.ts', name: 'cutTitleTag', line: 40, signature: 'export function cutTitleTag(raw: string)' },
-      { file: 'src/core/unrelated.ts', name: 'noop', line: 1, signature: 'export function noop()' }
-    ], ['title', 'autotitle'])
-    expect(hits.length).toBe(2)
-    expect(hits[0].file).toBe('src/core/title.ts')
-    const block = formatScoutBlock(hits)
-    expect(block).toContain(HARNESS_SCOUT_PREFIX)
-    expect(block).toContain('src/core/title.ts')
-  })
-
-  it('runScout findet reale Dateien im Temp-Projekt ohne LLM', async () => {
-    await mkdir(join(cwd, 'src'), { recursive: true })
-    await writeFile(join(cwd, 'src', 'invoice.ts'), 'export function calculateInvoiceTotal(x: number) { return x * 1.19 }\n')
-    const sc = await runScout(cwd, 'Fixe einen Fehler in calculateInvoiceTotal')
-    expect(sc.files).toBeGreaterThanOrEqual(1)
-    expect(sc.text).toContain('invoice.ts')
-  })
-})
-
 describe('Welle 60: Lauf-Roentgen (RunTelemetry) & Agent-Integration', () => {
   it('berechnet Zeiten, Balken-Segmente und kompakte Zeile sauber', () => {
     const tr = new RunTelemetryTracker(1000)
@@ -68,7 +44,7 @@ describe('Welle 60: Lauf-Roentgen (RunTelemetry) & Agent-Integration', () => {
     expect(t.toolCalls).toBe(2)
   })
 
-  it('ForgeAgent sendet telemetry am done-Event und wendet den Scout sauber an', async () => {
+  it('ForgeAgent sendet telemetry am done-Event (ohne Scout: Forge sucht nicht mehr anhand der Worte vor)', async () => {
     await mkdir(join(cwd, 'src'), { recursive: true })
     await writeFile(join(cwd, 'src', 'calc.ts'), 'export function sumValues(a: number, b: number) { return a + b }\n')
     srv = await startMockServer([
@@ -81,7 +57,6 @@ describe('Welle 60: Lauf-Roentgen (RunTelemetry) & Agent-Integration', () => {
       userInput: 'Erklaere die Funktion sumValues im Projekt',
       maxToolRounds: 5, commandTimeoutSec: 10, maxOutputLines: 120, compressThresholdPct: 40,
       verifyCommand: 'node -e "0"', autoVerify: false,
-      scout: true,
       model: { baseUrl: srv.url, apiKey: 'local', model: 'Qwen3.8-27B-lokal', contextWindow: 98304, temperature: 0.2, maxTokens: 512 } as RunOptions['model']
     }
     await new ForgeAgent().startRun(opts, (e) => events.push(e))
@@ -92,7 +67,6 @@ describe('Welle 60: Lauf-Roentgen (RunTelemetry) & Agent-Integration', () => {
     if (done?.type === 'done' && done.telemetry) {
       expect(done.telemetry.rounds).toBe(2)
       expect(done.telemetry.toolCalls).toBe(2)
-      expect(done.telemetry.scoutFiles).toBeGreaterThanOrEqual(1)
     }
     // Welle 72: volle Tool-Liste, ueber beide Runden byte-identisch
     const toolLists = srv.requests.filter((r) => r.body.tools).map((r) => JSON.stringify(r.body.tools))

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { initialState, reduceEvent, reducePermissionResolved, appendMessage, type State } from '../src/state/reducer'
-import type { RunEvent, Session } from '../src/lib/types'
+import type { MemoryPoint, RunEvent, Session } from '../src/lib/types'
 
 const session: Session = { id: 's1', title: 'T', cwd: 'C:\\p', mode: 'auto', model: 'm', createdAt: 0, updatedAt: 0, messages: [], stats: null }
 function base(): State {
@@ -142,7 +142,7 @@ describe('Welle 13c: Endgrund, "Weiter", Zeitlimit, Todo-Liste', () => {
     // ohne canContinue (z. B. Werkzeuge trotz Frage) keine Karte, Toast trotzdem je Grund
     const t = run(base(), { type: 'done', runId: 'r1', status: 'incomplete', finalMessage: 'x', verifyGreen: false, reason: 'tools_refused' })
     expect(t.s.continueOffer).toEqual({})
-    expect(t.fx[0].toast?.text).toContain('obwohl du nur eine Frage gestellt hast')
+    expect(t.fx[0].toast?.text).toContain('obwohl eines deiner Stichwörter sie für diesen Auftrag sperrt')
     // alter PC ohne Grund: bisheriger Text
     expect(run(base(), { type: 'done', runId: 'r1', status: 'incomplete', finalMessage: 'x', verifyGreen: false }).fx[0].toast?.text).toBe('Auftrag beendet, aber die Prüfung war nicht grün.')
   })
@@ -176,5 +176,16 @@ describe('Welle 13c: Endgrund, "Weiter", Zeitlimit, Todo-Liste', () => {
     expect(loopNoteText('nudge', 'Hinweis 1/3')).toBe('Kein Tool-Call: Hinweis an das Modell – Hinweis 1/3')
     expect(loopNoteText('todo', 't1 A')).toContain('Offene Punkte')
     expect(loopNoteTone('nudge')).toBe('warn')
+  })
+})
+
+describe('Welle 85: „Erinnert“ sammelt sich', () => {
+  it('mehrere gelesene Einträge in einem Auftrag stehen alle da, jeder einmal, die Token zusammengezählt', () => {
+    const punkt = (id: string, title: string): MemoryPoint => ({ id, title, body: '', tags: [], links: [], project: null, createdAt: 1, updatedAt: 1, uses: 0 })
+    let s = base()
+    for (const [p, tokens] of [[punkt('aaaa0001', 'Erster Eintrag'), 40], [punkt('bbbb0002', 'Zweiter Eintrag'), 60], [punkt('aaaa0001', 'Erster Eintrag'), 40]] as const) {
+      s = { ...s, ...reduceEvent(s, { type: 'memory_applied', runId: 'r1', points: [p], tokens }).patch }
+    }
+    expect(s.erinnert['r1']).toEqual({ refs: [{ id: 'aaaa0001', title: 'Erster Eintrag' }, { id: 'bbbb0002', title: 'Zweiter Eintrag' }], tokens: 140 })
   })
 })

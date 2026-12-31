@@ -31,27 +31,24 @@ const anstoesse = (ev: RunEvent[]): number => ev.filter((e) => e.type === 'loop_
 const strom = (ev: RunEvent[]): string => ev.flatMap((e) => (e.type === 'token' && e.channel === 'content' ? [e.text] : [])).join('')
 const A = 'In a.txt steht nur eine Zeile: **eins**. Es fehlt nichts.'
 
-describe('dieselbe Antwort nach dem Anstoss', () => {
-  it('beendet den Lauf, steht nur einmal im Chat und laeuft nicht noch einmal ueber den Schirm', async () => {
-    const r = await lauf([lies, { content: A }, { content: A }, { content: A }, { content: A }])
-    expect(anstoesse(r.ev)).toBe(1)
-    expect(srv!.requests).toHaveLength(3)
+// Welle 85: Eine Antwort ohne Werkzeug-Aufruf beendet den Zug. Angestoßen wird nur noch, wer Arbeit bloß ankündigt (abzulesen an der Antwort
+// des Modells, nie an den Worten des Benutzers); wiederholt es die Ankündigung, steht sie trotzdem nur einmal im Chat.
+describe('Antwort ohne Aufruf und der Anstoss nach einer Ankündigung', () => {
+  it('eine fertige Antwort beendet den Lauf sofort: kein Anstoss, keine zweite Anfrage', async () => {
+    const r = await lauf([lies, { content: A }, { content: A }])
+    expect(anstoesse(r.ev)).toBe(0)
+    expect(srv!.requests).toHaveLength(2)
     expect(r.sichtbar).toEqual([A])
     expect(strom(r.ev)).toBe(A)
-    const ende = r.ev.find((e) => e.type === 'done')
-    expect(ende).toMatchObject({ finalMessage: A })
-  })
-  it('auch mit anderer Auszeichnung oder nur dem Anfang davon', async () => {
-    const r = await lauf([lies, { content: A }, { content: '## Fertig\nIn a.txt steht nur eine Zeile: eins. Es fehlt nichts!' }])
-    expect(r.sichtbar).toEqual([A])
-    expect(strom(r.ev)).toBe(A)
+    expect(r.ev.find((e) => e.type === 'done')).toMatchObject({ finalMessage: A })
   })
   it('im Verlauf fuers Modell bleibt alles stehen: angehaengt, nichts umgeschrieben', async () => {
-    const r = await lauf([lies, { content: A }, { content: A }])
+    const W = 'Ich werde die Datei jetzt ergänzen.'
+    const r = await lauf([lies, { content: W }, { content: W }, { content: A }])
     await srv!.close()
-    await lauf([{ content: '## Fertig\n- Ergebnis: ok' }], { messages: r.verlauf, userInput: 'danke' })
+    await lauf([{ content: 'Gern.' }], { messages: r.verlauf, userInput: 'danke' })
     const gesendet = (srv!.requests[0]!.body as { messages: { role: string; content: string }[] }).messages.filter((m) => m.role === 'assistant' && m.content)
-    expect(gesendet.map((m) => m.content)).toEqual([A, A])
+    expect(gesendet.map((m) => m.content)).toEqual([W, W, A])
   })
   it('nach einer Aenderung laeuft trotzdem die Pruefung, ihr Schritt ist zu sehen', async () => {
     const r = await lauf([{ toolCalls: [{ name: 'write_file', arguments: { path: 'b.txt', content: 'zwei\n' } }] }, { content: 'b.txt ist angelegt.' }, { content: 'b.txt ist angelegt.' }], { verifyCommand: 'node -e "process.exit(0)"' })
@@ -59,16 +56,11 @@ describe('dieselbe Antwort nach dem Anstoss', () => {
     expect(r.sichtbar).toEqual(['b.txt ist angelegt.'])
     expect(buildItems(r.verlauf).some((i) => i.msg.toolCalls?.some((c) => c.name === 'verify'))).toBe(true)
   })
-  it('sagt die zweite Antwort etwas Neues, bleibt sie stehen; fast gleiche beenden den Lauf', async () => {
-    const B = 'In a.txt steht nur eine Zeile: **eins**. Es fehlt also wirklich nichts.'
-    const r = await lauf([lies, { content: A }, { content: B }, { content: A }])
-    expect(anstoesse(r.ev)).toBe(1)
-    expect(r.sichtbar).toEqual([A, B])
-  })
-  it('ein Auftrag, zu dem noch gar nichts getan wurde, bekommt weiter bis zu drei Anstoesse - ohne Wiederholung im Chat', async () => {
-    const r = await lauf([{ content: 'Das klingt machbar.' }, { content: 'Das klingt machbar.' }, { toolCalls: [{ name: 'write_file', arguments: { path: 'a.txt', content: 'eins\nzwei\n' } }] }, { content: '## Fertig\n- Geändert: a.txt\n- Ergebnis: ok' }])
-    expect(anstoesse(r.ev)).toBe(2)
-    expect(r.sichtbar.filter((x) => x.startsWith('Das klingt'))).toHaveLength(1)
+  it('auch ohne ein Werkzeug vorher: „Das klingt machbar.“ ist eine Antwort und beendet den Zug', async () => {
+    const r = await lauf([{ content: 'Das klingt machbar.' }, { content: 'Das klingt machbar.' }])
+    expect(anstoesse(r.ev)).toBe(0)
+    expect(srv!.requests).toHaveLength(1)
+    expect(r.sichtbar).toEqual(['Das klingt machbar.'])
   })
   it('angekuendigte Arbeit wird weiter angestossen, eine Wiederholung davon aber nicht gezeigt', async () => {
     const W = 'Ich werde die Datei jetzt ergänzen.'

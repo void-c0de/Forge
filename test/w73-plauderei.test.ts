@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
 import { ForgeAgent } from '@core/index'
-import { isPlainChat } from '@core/agent'
 import { plainFinish } from '@core/run-end'
 import type { ChatMessage, RunEvent, RunOptions } from '@core/types'
 import { buildItems } from '../src/renderer/src/components/ChatView'
@@ -41,19 +40,12 @@ describe('Plaudern beendet den Lauf mit der ersten Antwort', () => {
     })
   }
 
-  it('ein Auftrag oder eine Ankündigung wird weiter angestupst', async () => {
-    expect(nudges(await run('Ergänze in a.txt die Zeile zwei und ändere den Rest nicht.', [{ content: 'Das klingt machbar.' }, { content: '## Fertig\n- Geändert: a.txt\n- Ergebnis: ok' }]))).toBe(1)
+  it('Welle 85: angestoßen wird nur, wer Arbeit ankündigt - gleich, was der Benutzer geschrieben hat', async () => {
+    expect(nudges(await run('Ergänze in a.txt die Zeile zwei und ändere den Rest nicht.', [{ content: 'Das klingt machbar.' }, { content: '## Fertig\n- Geändert: a.txt\n- Ergebnis: ok' }]))).toBe(0)
     await srv!.close()
     expect(nudges(await run('der knopf ist zu klein', [{ content: 'Ich schaue mir das an und mache ihn größer.' }, { content: '## Fertig\n- Geändert: -\n- Ergebnis: ok' }]))).toBe(1)
-  })
-
-  it('isPlainChat: Auftragsverb, höfliche Bitte, leere Antwort und angekündigte Arbeit sind kein Plaudern', () => {
-    expect(isPlainChat('hallo moiin', [], 'Moin!')).toBe(true)
-    expect(isPlainChat('ändere die Farbe', [], 'Okay.')).toBe(false)
-    expect(isPlainChat('kannst du den Server beenden', [], 'Okay.')).toBe(false)
-    expect(isPlainChat('der Test ist rot', ['fix'], 'Okay.')).toBe(false)
-    expect(isPlainChat('hm', [], '  ')).toBe(false)
-    for (const a of ['Ich werde das prüfen.', 'Als Nächstes lese ich die Datei.', "I'll check that."]) expect(isPlainChat('hm', [], a), a).toBe(false)
+    await srv!.close()
+    expect(nudges(await run('hallo moiin', [{ content: 'Ich schaue mir das an.' }, { content: 'Alles gut.' }]))).toBe(1)
   })
 })
 

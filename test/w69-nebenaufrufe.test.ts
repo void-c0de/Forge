@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { chatCompletion } from '../src/core/llm/openai-client'
 import { adaptiveThinkingBudget, THINKING_BUDGET_EDIT, THINKING_BUDGET_EXPLORE } from '../src/core/llm/thinking-budget'
 import { summarize } from '../src/core/context/compressor'
-import { deriveRule } from '../src/core/memory/learn'
 import { resetEngineRegistry } from '../src/core/llm/engine'
 import { resetKvRegistry } from '../src/core/llm/kvcache'
 import { type ChatMessage, type ModelConfig } from '../src/core/types'
@@ -62,17 +61,5 @@ describe('Zusammenfassung', () => {
     const v = verlauf()
     const r = await summarize(v, cfg(srv.url), undefined, { conversation: { prefix: v } })
     expect(r.some((m) => m.content.includes('Zweiter Versuch klappt.'))).toBe(true)
-  })
-})
-
-describe('Prompt-Anfang bleibt stabil', () => {
-  it('Lernen als Fortsetzung schickt die Bilder des Verlaufs unveraendert mit, sonst Platzhalter', async () => {
-    srv = await startMockServer([{ content: 'KEINE' }, { content: 'KEINE' }])
-    const model = cfg(srv.url, { visionOk: true })
-    const bild = { ...user('Bild'), images: [{ name: 'b.png', file: 'fehlt.png', w: 8, h: 8, tokens: 10 }] } as unknown as ChatMessage
-    const input = { errorOutput: 'Fehler', changes: ['+ x'] } as Parameters<typeof deriveRule>[1]
-    await deriveRule(model, input, undefined, { prefix: [bild] })
-    expect(JSON.stringify(srv.requests[0].body.messages)).toContain('Datei fehlt') // Bild-Zweig (hier ohne Datei), nicht "nicht gesendet"
-    expect(srv.requests[0].body.reasoning_budget_tokens).toBe(0)
   })
 })

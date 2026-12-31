@@ -2,9 +2,27 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w85",
+      "welle": "85",
+      "datum": "2026-12-31",
+      "titel": "Dein Modell versteht dich, Forge baut nur",
+      "punkte": [
+        "Dein Satz geht unverändert ans Modell. Forge sucht keine Wörter mehr heraus und legt wegen „Fahrrad“ oder „safe“ nichts Unpassendes dazu.",
+        "Forge hält nach jedem Auftrag mit Änderungen fest, was gebaut wurde, wo es liegt und was noch fehlt. Ein neuer Chat sieht davon einen kurzen Überblick und schlägt den Rest selbst nach. Ausschalten kannst du es in den Einstellungen unter „Wissen & Werkzeuge“.",
+        "Neu im Gedächtnis: der Filter „Gebaut“ und der Knopf „Weiterbauen“. Er öffnet einen neuen Chat, der genau dort weitermacht.",
+        "Was in jedem Chat gelten soll, schaltest du an der Karte ein: „In jedem Chat zeigen“.",
+        "Titel entstehen wie bisher. Das Modell weiß jetzt, dass sie nur ein Schild in der Liste sind.",
+        "Anders als bisher: „nur lesen“ oder „ohne Prüfung“ im Satz liest das Modell, fest sperrt nur noch „/plan“ oder ein Schalter. Forge aktualisierst du mit „/update“ oder dem Knopf, Dateien hängst du mit @ an.",
+        "Aus behobenen Fehlern leitet Forge keine eigenen Regeln mehr ab. Das spart bis zu zwei Anfragen je Auftrag, schon Gelerntes bleibt.",
+        "Bitte auch die Handy-App aktualisieren: „Weitermachen“ und „Anders versuchen“ wirken am Handy sonst nur wie getippter Text."
+      ]
+    },
+    {
       "id": "w84",
       "welle": "84",
       "datum": "2026-12-31",
+      "build": 119,
+      "app": 81,
       "titel": "Forge antwortet dir, während es arbeitet",
       "punkte": [
         "Schreib einfach weiter, während Forge arbeitet: Es antwortet dir kurz und macht danach am selben Auftrag weiter.",

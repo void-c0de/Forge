@@ -1,4 +1,5 @@
 // Welle 10: Uebersicht aller Stichwoerter, die der Harness in der Nachricht erkennt (/stichwoerter, Drei-Punkte-Menue).
+// Welle 85: Forge deutet keine Wörter mehr - hier steht nur noch, was eine feste Schreibweise hat und von Forge ausgeführt wird.
 import React from 'react'
 import { useStore, openKeywordHelp, openSettings } from '../state/store'
 import { RULES, RULE_GROUPS, type KeywordRule } from '../../../core/prompts/directive-patterns'
@@ -7,10 +8,9 @@ import Dialog from './ui/Dialog'
 
 // Feste Zeilen (Dateien, Quellen, Befehle); die Stichwort-Regeln kommen aus der Regeltabelle RULES (eine Quelle der Wahrheit).
 const FILES_GROUP: { title: string; rows: [string, string][] } = { title: 'Dateien und Quellen', rows: [
-  ['src/main.cpp, `util.h`', 'Datei im Projekt wird gesucht und als Anhang mitgegeben (bis 150 Zeilen ganz, sonst Umriss). Nicht gefundene werden gemeldet.'],
   ['@datei', 'Vorschlagsliste aus dem Projekt, Datei wird angehängt.'],
-  ['#Name, Wissen: Name, aus der Quelle Name', 'Wissensquelle (Gedächtnis → Quellen) gezielt durchsuchen, Treffer als Anhang.'],
-  ['github:owner/repo, GitHub-URL', 'README und Dateibaum des Repos als Anhang. Werkzeuge: github_search, github_read, github_fetch_repo.']
+  ['#Name', 'Wissensquelle (Gedächtnis → Quellen) gezielt durchsuchen, Treffer als Anhang. Der Name muss genau stimmen oder eindeutig so anfangen.'],
+  ['github:owner/repo', 'README und Dateibaum des Repos als Anhang. Adressen im Text liest das Modell selbst.']
 ] }
 const COMMANDS_GROUP: { title: string; rows: [string, string][] } = { title: 'Befehle (/ am Anfang)', rows: [
   ['/neu, /plan, /prüfen, /komprimieren, /modell, /skill, /export, /denken, /lernen <datei>, /stichwörter, /init', 'Schnellbefehle; „/“ tippen zeigt das Menü. /init schlägt eine FORGE.md für das Projekt vor (du gibst sie frei).']
@@ -42,7 +42,7 @@ export default function KeywordHelp(): React.JSX.Element | null {
   if (!open) return null
   return (
     <Dialog className="kw-help" title="Stichwörter" onClose={() => openKeywordHelp(false)}
-      note={<>Forge erkennt sie in deiner Nachricht und gibt dem Modell einen kurzen Hinweis. Groß und klein, ae statt ä und kleine Tippfehler sind egal. <button type="button" className="link-btn" onClick={() => { openKeywordHelp(false); openSettings(true, 'stichwoerter') }}>Eigene Stichwörter</button>.</>}>
+      note={<>Was du meinst, versteht das Modell selbst. Forge führt nur aus, was hier steht, und nur in genau dieser Schreibweise. <button type="button" className="link-btn" onClick={() => { openKeywordHelp(false); openSettings(true, 'stichwoerter') }}>Eigene Stichwörter</button>.</>}>
         <div className="kw-help-body">
           {keywordHelpGroups(custom ?? []).map((g) => (
             <section key={g.title}>

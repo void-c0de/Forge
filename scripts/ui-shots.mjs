@@ -182,6 +182,11 @@ const SCENES = [
   { name: 'einstellungen-erweitert', size: [1000, 4200], run: async (p) => { await store(p, 'openSettings', true, 'stichwoerter'); await p.waitForTimeout(400) } },
   { name: 'einstellungen-suche', run: async (p) => { await store(p, 'openSettings', true); await p.fill('.set-kopf input', 'schrift'); await p.waitForTimeout(300) } },
   { name: 'gedaechtnis', run: async (p) => { await store(p, 'openMemory', 'aaaaaa01'); await p.waitForTimeout(400) } },
+  // Welle 85: Arbeitsstand („Gebaut“) mit „Weiterbauen“, Schalter „In jedem Chat zeigen“, Anhang am Eingabefeld
+  { name: 'gedaechtnis-gebaut', run: async (p) => { await store(p, 'openMemory'); await p.click('.ga button:has-text("Gebaut")'); await p.waitForTimeout(300); await p.click('.gz >> nth=0'); await p.click('.gz >> nth=1'); await p.waitForTimeout(300) } },
+  { name: 'gedaechtnis-gebaut-hell', light: true, run: async (p) => { await store(p, 'openMemory'); await p.click('.ga button:has-text("Gebaut")'); await p.waitForTimeout(300); await p.click('.gz >> nth=0'); await p.click('.gz >> nth=1'); await p.waitForTimeout(300) } },
+  { name: 'weiterbauen', run: async (p) => { await store(p, 'openMemory', 'bbbbbb01'); await p.waitForTimeout(400); await p.click('.sbtn:has-text("Weiterbauen")'); await p.waitForTimeout(500) } },
+  { name: 'weiterbauen-hell', light: true, run: async (p) => { await store(p, 'openMemory', 'bbbbbb01'); await p.waitForTimeout(400); await p.click('.sbtn:has-text("Weiterbauen")'); await p.waitForTimeout(500) } },
   { name: 'gedaechtnis-datei-hell', light: true, run: async (p) => { await store(p, 'openMemory'); await p.fill('.gf input', 'datei'); await p.waitForTimeout(300); await p.click('.gz >> nth=0'); await p.waitForTimeout(200) } },
   { name: 'gedaechtnis-regeln', run: async (p) => { await store(p, 'openMemory'); await p.click('[data-tab="regeln"]'); await p.waitForTimeout(400) } },
   { name: 'gedaechtnis-quellen', light: true, run: async (p) => { await store(p, 'openMemory'); await p.click('[data-tab="quellen"]'); await p.waitForTimeout(400); await p.click('.gz >> nth=0') } },

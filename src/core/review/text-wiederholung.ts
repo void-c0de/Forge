@@ -221,37 +221,6 @@ export function klingtFertig(text: string): boolean {
   return /(?:[.!?…]["“”'»)\]*_`]*|\p{Extended_Pictographic}\uFE0F?)\s*$/u.test(letzte)
 }
 
-// ---- Hat der Benutzer selbst Wiederholung verlangt? Dann ist die Bremse fuer diesen Auftrag aus. ----
-const SCHREIB = /(?<![\p{L}])(?:schreib|gib|gebe|sag|wiederhol|druck|tipp|nenn|zähl|zaehl|erzeug|generier|füll|fuell|kopier|print|write|say|repeat|output|type|generate|fill)(?:e|en)?(?![\p{L}])/iu
-const OFT = /(?<![\p{L}\d.,])(?:\d{2,}|\d{1,3}(?:\.\d{3})+|[6-9]|sechs|sieben|acht|neun|zehn|zwölf|zwanzig|dreißig|vierzig|fünfzig|\p{L}*hundert|\p{L}*tausend|six|seven|eight|nine|ten|twenty|fifty|hundred|thousand)\s*[-–]?\s*(?:mal|x|×|times)(?![\p{L}])(?!\s*\d)|(?<![\p{L}\d.,])\d[\d.]*\s+(?:gleiche|identische|dieselbe|same|identical|nullen|einsen|leerzeichen|sternchen|punkte|striche|zeros|ones)\p{L}*|lorem ipsum|(?<![\p{L}])(?:blind|füll|fuell|platzhalter|dummy)[- ]?texte?(?![\p{L}])/iu
-// Ab 20 zaehlt es auch ohne Schreib-Wort: „200x hallo bitte“, „mach mal 300 mal …“, „100 Einladungskarten“, „spam mir …“, „eine Seite voll mit …“
-const AB_20 = String.raw`(?<![\p{L}\d.,])(?:[2-9]\d|\d{3,}|\d{1,3}(?:\.\d{3})+|zwanzig|dreißig|vierzig|fünfzig|\p{L}*hundert|\p{L}*tausend|twenty|fifty|hundred|thousand)`
-const VIEL = [
-  AB_20 + String.raw`\s*[-–]?\s*(?:mal|x|×|times)(?!\p{L})(?!\s*\d|\s+(?:schnell|langsam|größ|klein|mehr|besser|so|fast|slow|bigg|larg|small|more)\p{L}*)`,
-  AB_20 + String.raw`\s+(?:\p{L}+\s+){0,2}(?:kopien|exemplare|etiketten|\p{L}+karten|aufkleber|copies|labels)(?!\p{L})`,
-  AB_20 + String.raw`\s+(?:(?:leere|gleiche|empty)\p{L}*\s|(?:\p{L}+\s+)?(?:zeilen|lines)[^.!?]{0,60}(?:gleich|leer|selb|same|identi))`,
-  String.raw`(?<!\p{L})(?:spam(?:me)?\s+(?:mir|mich)|(?:seite|bildschirm)\s+(?:voll|mit\s+(?:de[mn]\s+(?:wort|satz)|„))|auf\s+eine\s+ganze\s+seite)(?!\p{L})`
-].map((r) => new RegExp(r, 'iu'))
-/** „Der Test lief 200 mal gut“, „du hast das schon 50 mal geschrieben“ */
-const SCHON = /(?<![\p{L}])(?:ha(?:be|st|t|ben|tte\p{L}*)|lief\p{L}*|war\p{L}*|wurde\p{L}*|schon|ha[sd]|have|was|were|ran|already)(?![\p{L}])/iu
-const ENDLOS = /(?<![\p{L}])(?:immer wieder|immer und immer|endlos\p{L}*|unendlich\p{L}*|ohne (?:ende|pause)|pausenlos|ununterbrochen|nonstop|dauerschleife|so oft (?:du|wie)|möglichst oft|bis ich stop\p{L}*|over and over|forever|endless\p{L}*|infinite\p{L}*|as (?:often|many times) as)(?![\p{L}])/iu
-const NICHT = /(?<![\p{L}])(?:nicht|nie|niemals|kein\p{L}*|not|\p{L}+n['’]t|never)(?![\p{L}])/iu
-const NICHT_DIREKT = /(?<![\p{L}])(?:nicht|nie|niemals|kein\p{L}*|not|\p{L}+n['’]t|never)\s+(?:(?:mehr|immer|gleich|so|schon)\s+)?$/iu
-const HOER_AUF = /(?<![\p{L}])(?:hör\p{L}*|hoer\p{L}*|stop)(?![\p{L}])/iu
-/** „schreib 200-mal …“, „wiederhole das endlos“, „100 gleiche Zeilen“, „Blindtext“. „Schreib nicht immer wieder dasselbe“ zaehlt nicht. */
-export function verlangtWiederholung(auftrag: string): boolean {
-  // Was wiederholt werden soll, steht oft in Anfuehrungszeichen und darf „nicht“ enthalten („Ich darf nicht schwätzen“)
-  const text = auftrag.slice(0, 20_000).replace(/„[^“”"\n]{1,300}[“”"]|“[^”\n]{1,300}”|"[^"\n]{1,300}"|»[^«\n]{1,300}«|(?<![\p{L}])'[^'\n]{1,300}'(?![\p{L}])/gu, '„…“')
-  return text.split(/(?<=[.!?])\s+|\n+/).some((s) => {
-    const gewollt = (r: RegExp): boolean => { const m = r.exec(s); if (!m) return false; const vor = s.slice(0, m.index); return !NICHT_DIREKT.test(vor) && !HOER_AUF.test(vor) }
-    if (!SCHON.test(s) && VIEL.some(gewollt)) return true
-    if (!SCHREIB.test(s)) return false
-    if (gewollt(OFT)) return true
-    const endlos = ENDLOS.exec(s)
-    return !!endlos && !NICHT.test(s.slice(0, endlos.index)) && !HOER_AUF.test(s)
-  })
-}
-
 // ---- Hinweise ans Modell (eigene Nachricht nach der gekuerzten Antwort) ----
 export const HARNESS_WIEDERHOLUNG_PREFIX = '[Harness] Wiederholung'
 /** nr = zum wievielten Mal ohne Fortschritt; beim zweiten Mal ein anderer naechster Schritt, ab WIEDERHOLUNG_HALT nur der Vermerk, dass der
@@ -260,7 +229,7 @@ export function wiederholungsHinweis(nr: number, o: { denken: boolean; gespraech
   const was = o.denken ? 'Dein Nachdenken hat sich nur noch wörtlich wiederholt und wurde beendet.' : 'Deine Antwort hat sich am Ende nur noch wörtlich wiederholt und wurde dort beendet. Alles davor steht schon da, schreib es nicht noch einmal.'
   const weiter = nr >= WIEDERHOLUNG_HALT ? 'Der Auftrag hält hier an, der Benutzer entscheidet, wie es weitergeht.' : o.gespraech
     ? nr < 2 ? (o.denken ? 'Antworte jetzt direkt.' : 'Schreib nur noch, was an der Antwort fehlt.') : 'Geh es anders an: Fass in höchstens drei Sätzen zusammen, was noch fehlt, und hör dann auf.'
-    : nr < 2 ? 'Mach genau dort weiter, jetzt direkt mit dem nächsten Tool-Call. Ist alles getan, schließe mit ## Fertig ab.' : 'Lass diese Stelle aus und nimm einen anderen nächsten Schritt: Lies eine Datei neu, teile die Arbeit in kleinere Stücke oder nutze ein anderes Werkzeug. Kommst du nicht weiter, schließe mit ## Fertig ab und nenne in einem Satz, was offen ist.'
+    : nr < 2 ? 'Mach genau dort weiter, jetzt direkt mit dem nächsten Tool-Call. Ist alles getan, sag das in einem Satz.' : 'Lass diese Stelle aus und nimm einen anderen nächsten Schritt: Lies eine Datei neu, teile die Arbeit in kleinere Stücke oder nutze ein anderes Werkzeug. Kommst du nicht weiter, nenne in einem Satz, was offen ist.'
   return `${HARNESS_WIEDERHOLUNG_PREFIX}${nr < 2 ? '' : nr < WIEDERHOLUNG_HALT ? ' (zum zweiten Mal)' : ' (zum dritten Mal)'}: ${was} ${weiter}`
 }
 /** Ab so vielen Malen ohne Fortschritt haelt der Auftrag an (Grund 'loop', Karte mit „Weiter“). */

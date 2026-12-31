@@ -31,12 +31,12 @@ keinem der Ordner, fragt Forge den Benutzer von selbst – rufe das Werkzeug ein
 - `mcp` – Angebundene MCP-Server (stdio und Streamable HTTP) nutzen: `action="list"`, `action="call"` oder `action="read_resource"`.
 
 ## Planen und Rückfragen
-- `set_tasks` – Etappen (große Aufgaben) oder mit `todo=true` eine Todo-Liste.
+- `set_tasks` – Größeres in Etappen teilen oder mit `todo=true` eine Liste zum Abhaken.
 - `notes` – Notizblock für diesen Auftrag.
-- `ask_user` – Rückfrage mit Antwort-Auswahl bei echter Mehrdeutigkeit.
+- `ask_user` – Rückfrage mit Antwort-Auswahl.
 
 ## Gedächtnis und Regeln
-- `remember` – dauerhaft merken (gelernter Fakt, behobene Fehlerursache).
+- `remember` – festhalten, was in einem späteren Chat hilft (`immer=true`: gilt ab jetzt in jedem Chat). Frühere Einträge liest du mit `search_docs source="gedächtnis"`.
 - `learn_from_file` – Regeln/Fakten aus einer Datei lernen (nur auf Wunsch des Benutzers).
 - `keyword_rules` – eigene Stichwörter verwalten (add nur auf Bitte des Benutzers).
 - `use_skill` – Schritt-Anleitung eines Skills laden.

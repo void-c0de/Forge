@@ -199,8 +199,8 @@ describe('Regel-Hierarchie (Praefix)', () => {
   })
 
   it('ohne Regel-Dateien bzw. ruleFiles=false: Systemprompt wie vorher (keine leeren Bloecke)', async () => {
-    const plain = buildSystemPrompt(cwd, GREEN, '', '', { readBudget: 8, stages: false, projectMemory: '' })
-    expect(buildSystemPrompt(cwd, GREEN, '', '', { readBudget: 8, stages: false, projectMemory: '', globalRules: '', repoRules: '' })).toBe(plain)
+    const plain = buildSystemPrompt(cwd, GREEN, '', '', { stages: false, projectMemory: '' })
+    expect(buildSystemPrompt(cwd, GREEN, '', '', { stages: false, projectMemory: '', globalRules: '', repoRules: '' })).toBe(plain)
     await run([{ content: 'Hallo!' }], { userInput: 'hallo', ruleFiles: false, globalRules: '- wird ignoriert' })
     const sys = systemOf(0)
     expect(sys).not.toContain('Globale Regeln')

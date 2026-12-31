@@ -2,6 +2,7 @@
 import type { Screen } from '../state/reducer'
 import { createSession, getState, go, openSession, send } from '../state/store'
 import { startModus } from '../state/startmodus'
+import { setzeWeiterbau } from '../state/weiterbau'
 import { fensterZu, melde, menueZu, meldungWeg, schliesseOberstes } from '../state/ui'
 import { chatHinaus, type Tab } from './ebenen'
 
@@ -34,6 +35,16 @@ export async function neuerChat(cwd = '', text = ''): Promise<boolean> {
   const s = getState().session
   if (!s || (s.id === vor && getState().screen !== 'chat')) return false
   return text ? send(text) : true
+}
+/** Welle 85 „Weiterbauen“: neuer Chat am Ort der Arbeit (Projekt des Eintrags, sonst ohne Ordner); der Eintrag hängt an der ersten Nachricht. */
+export async function weiterbauen(p: { id: string; title: string; project: string | null }): Promise<void> {
+  if (!verbunden()) { melde('Sobald dein PC da ist, geht es weiter'); return }
+  fensterZu(); menueZu()
+  const vor = getState().session?.id
+  await createSession(p.project ?? '', await startModus(), p.id)
+  const s = getState().session
+  if (!s || (s.id === vor && getState().screen !== 'chat')) return
+  setzeWeiterbau(s.id, { id: p.id, titel: p.title })
 }
 /** Zurueck-Taste: erst was obenauf liegt, dann der Chat, dann die Startseite. false = nichts mehr offen (App in den Hintergrund). */
 export function zurueck(): boolean {

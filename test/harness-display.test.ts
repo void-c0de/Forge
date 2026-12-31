@@ -3,21 +3,22 @@ import { describe, expect, it } from 'vitest'
 import * as core from '../src/core/prompts/harness-display'
 import * as app from '../mobile/src/lib/harness'
 import { userInputWithAttachments } from '../src/core/agent'
-import { directivesNote, parseDirectives, SMALLTALK_NOTE } from '../src/core/prompts/directives'
+import { directivesNote, parseDirectives } from '../src/core/prompts/directives'
 
 const att = (name: string, content: string) => ({ path: `/p/${name}`, name, content, truncated: false, chars: content.length })
-const none = { found: [], missing: [], skipped: [] }
+// Texte, wie sie in ALTEN Chats gespeichert sind (bis Welle 84 legte Forge sie zu erkannten Wörtern bei) - sie bleiben ausgeblendet
+const ALT_STICHWORT = '[Harness] Erkannte Stichwörter: Referenzierte Dateien liegen als Anhang bei (a.h); kleine ganz, große als Umriss – lies nur fehlende Bereiche nach.'
+const ALT_PLAUDEREI = '[Harness] Das ist eine Begrüßung/ein Test ohne Arbeitsauftrag. Antworte normal, kurz und freundlich auf Deutsch (z. B. was du im Projekt tun kannst). Rufe KEINE Tools auf, schreibe keinen Code und ändere nichts.'
 
 // So baut agent.ts die Nutzer-Nachricht: Eingabe + "\n\n" + Harness-Block + Anhaenge
 function agentContent(input: string, attachments = [att('a.h', 'int a;')]): string {
-  const note = directivesNote(parseDirectives(input), { found: ['a.h'], missing: [], skipped: [] })
-  return userInputWithAttachments(`${input}\n\n${note}`, attachments)
+  return userInputWithAttachments(`${input}\n\n${ALT_STICHWORT}`, attachments)
 }
 
 const CASES: string[] = [
   agentContent('fix bitte a.h'),
   agentContent('erkläre a.h', [att('a.h', 'x\n\n[Harness] im Anhang bleibt\n```inner```'), att('b.md', '# Doku\n```js\nlet x\n```')]),
-  `hallo\n\n${SMALLTALK_NOTE}`,
+  `hallo\n\n${ALT_PLAUDEREI}`,
   'nur Text',
   '[Harness] Kontext für diesen Lauf:\nGedächtnis …',
   'Text\n\n[Anhang: x.ts] (gekürzt auf 10 Zeichen)\n```ts\nabc\n```',
@@ -59,7 +60,9 @@ describe('splitUserContent', () => {
     expect(app.isHarnessMessage({ role: 'user', content: c })).toBe(core.isHarnessMessage({ role: 'user', content: c }))
     expect(app.withoutHarness(c)).toBe(core.withoutHarness(c))
   })
-  it('Harness-Block enthaelt erkannte Absichten (Modell bekommt sie weiter)', () => {
-    expect(directivesNote(parseDirectives('refactor bitte, kurz antworten'), none)).toMatch(/^\[Harness\] Erkannte Stichwörter: .*Refactoring.*kurz und knapp/)
+  it('Welle 85: der Hinweis-Block nennt nur noch, was ein Befehl ist (eigenes Stichwort, Prüfbefehl) - Wörter des Benutzers deutet Forge nicht', () => {
+    expect(directivesNote(parseDirectives('refactor bitte, kurz antworten'))).toBe('')
+    const eigen = [{ id: 'k1', enabled: true, pattern: 'refactor', note: 'In kleinen Schritten.' }]
+    expect(directivesNote(parseDirectives('refactor bitte\nPrüfbefehl: npm test', eigen))).toBe('[Harness] Erkannte Stichwörter: Eigenes Stichwort „refactor“: In kleinen Schritten. Prüfbefehl für diesen Auftrag: npm test')
   })
 })

@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFile
 import { writeFileAtomicSync } from '../fs-atomic'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import type { MemoryApi, MemoryIndex, MemoryPoint } from '../types'
+import type { Arbeitsstand, MemoryApi, MemoryIndex, MemoryPoint } from '../types'
 
 const STOP = new Set(['der', 'die', 'das', 'und', 'oder', 'ein', 'eine', 'ist', 'nicht', 'mit', 'von', 'für', 'fuer', 'auf', 'in', 'im', 'zu', 'bei', 'den', 'dem', 'des', 'es', 'the', 'a', 'an', 'of', 'to', 'is', 'for', 'and', 'or', 'kein', 'keine', 'hat', 'wird', 'werden', 'wenn', 'dann', 'auch', 'nur', 'als', 'wie', 'muss', 'sollte', 'kann'])
 
-/** Woerter fuer Suche/Verlinkung: klein, ohne Satzzeichen, ohne Stoppwoerter, min. 3 Zeichen. */
+/** Woerter fuer die Verlinkung: klein, ohne Satzzeichen, ohne Stoppwoerter, min. 3 Zeichen. */
 export function words(text: string): Set<string> {
   const out = new Set<string>()
   for (const w of text.toLowerCase().split(/[^\p{L}\p{N}_:+#.-]+/u)) {
@@ -18,17 +18,22 @@ export function words(text: string): Set<string> {
   return out
 }
 
-export function scorePoint(p: MemoryPoint, q: Set<string>, project: string | null): number {
-  if (q.size === 0) return 0
-  const t = words(p.title + ' ' + p.tags.join(' '))
-  const b = words(p.body)
-  let s = 0
-  for (const w of q) {
-    if (t.has(w)) s += 3
-    else if (b.has(w)) s += 1
-  }
-  if (s > 0 && project && p.project && p.project.toLowerCase() === project.toLowerCase()) s += 2
-  return s
+/** Welle 85: Arbeitsstand als Kopfzeilen der .md-Datei (eine Zeile je Angabe), damit die Datei allein vollständig ist. */
+function standKopf(p: MemoryPoint): string[] {
+  const st = p.stand
+  const eine = (t: string): string => t.replace(/\s+/g, ' ').trim()
+  if (!st) return p.art ? [`- art: ${p.art}`] : []
+  return [
+    '- art: stand',
+    ...(st.ort ? [`- ort: ${st.ort}`] : []),
+    ...st.ergebnisse.map((e) => `- ergebnis: ${new Date(e.am).toISOString().slice(0, 10)} ${eine(e.text)} (${e.n} ${e.n === 1 ? 'Datei' : 'Dateien'})`),
+    ...(st.ende ? [`- ende: ${eine(st.ende)}`] : []),
+    ...(st.dateien.length ? [`- dateien: ${st.dateien.join(', ')}`] : []),
+    ...(st.start ? [`- start: ${eine(st.start)}`] : []),
+    ...(st.pruefung ? [`- pruefung: ${eine(st.pruefung.befehl)} (${st.pruefung.gruen ? 'grün' : 'rot'})`] : []),
+    ...(st.offen?.length ? [`- offen: ${st.offen.map(eine).join('; ')}`] : []),
+    ...(st.behoben ?? []).map((b) => `- behoben: ${eine(b.meldung)} -> ${b.dateien.join(', ')}`)
+  ]
 }
 
 export function renderMarkdown(p: MemoryPoint): string {
@@ -39,6 +44,7 @@ export function renderMarkdown(p: MemoryPoint): string {
     `- tags: ${p.tags.join(', ')}`,
     `- projekt: ${p.project ?? '-'}`,
     `- verweise: ${p.links.join(', ')}`,
+    ...standKopf(p),
     `- angelegt: ${new Date(p.createdAt).toISOString()}`,
     `- geaendert: ${new Date(p.updatedAt).toISOString()}`,
     ''
@@ -46,83 +52,22 @@ export function renderMarkdown(p: MemoryPoint): string {
   return head.join('\n') + '\n' + p.body.trim() + '\n'
 }
 
-/** Tags "immer geltender" Regeln: vom Lernspeicher (learn.ts LEARN_TAG 'compiler') und aus Dateien gelernte Regeln
- *  (learn-files.ts LEARN_TAG_RULE 'regel'). Hier als Text, damit store.ts keine weiteren Module importiert. */
 const tagsRein = (l: readonly string[]): string[] => [...new Set(l.map((t) => String(t).toLowerCase().trim()).filter(Boolean))]
-export const ALWAYS_ON_TAGS = ['compiler', 'regel']
-/** Hoechstens so viele Gedaechtnis-Punkte je Auftrag (davon hoechstens MAX_RULES_PER_TASK Regeln). */
-export const MAX_MEMORY_PER_TASK = 8
-export const MAX_RULES_PER_TASK = 6
 
 function normProject(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 
+type Kern = Pick<MemoryPoint, 'title' | 'project' | 'art' | 'sessionId'>
 /**
- * Gedaechtnis fuer EINEN Auftrag auswaehlen (nach recall): recall fragt mit Aufgabe + Sprache + Projekttyp und findet so auch
- * Punkte, die nur ueber "c++" passen - etwa Wissen aus einem ganz anderen C++-Projekt. Hier bleibt nur, was zur AUFGABE passt:
- * - Regeln (Tag compiler/regel) ohne Projekt oder aus diesem Projekt: immer (Sprach-/Build-Regeln), hoechstens MAX_RULES_PER_TASK
- * - Punkte dieses Projekts: ab einem Titel-/Tag-Treffer der Aufgabe (Score >= 3)
- * - alles andere (allgemein oder aus FREMDEN Projekten, auch deren Regeln): nur bei deutlicher Ueberschneidung (Score >= 4,
- *   z. B. zwei Titelwoerter oder Titel + Text)
- * Reihenfolge wie geliefert, insgesamt hoechstens `max`.
+ * Welle 85: Sind das derselbe Eintrag? Gleicher Titel UND gleiches Projekt UND gleiche Art; bei einem Arbeitsstand zusätzlich derselbe
+ * Chat. Vorher zählte nur der Titel - dann hätten zwei gleichnamige Arbeiten in zwei Projekten einander überschrieben.
  */
-/** words() plus die Teile zusammengesetzter Woerter ("mini-spiel-engine" -> auch mini, spiel, engine). */
-function looseWords(text: string): Set<string> {
-  const out = words(text)
-  for (const w of Array.from(out)) {
-    if (!/[-.:+#]/.test(w)) continue
-    for (const part of w.split(/[-.:+#]+/)) if (part.length >= 3 && !STOP.has(part)) out.add(part)
-  }
-  return out
-}
-
-/** Wie scorePoint (Titel/Tags 3, Text 1), aber mit Teilen zusammengesetzter Woerter auf beiden Seiten und ohne Projektbonus. */
-function taskScore(p: MemoryPoint, q: Set<string>): number {
-  const t = looseWords(p.title + ' ' + p.tags.join(' '))
-  const b = looseWords(p.body)
-  let s = 0
-  for (const w of q) {
-    if (t.has(w)) s += 3
-    else if (b.has(w)) s += 1
-  }
-  return s
-}
-
-export function selectForTask(points: MemoryPoint[], task: string, project: string | null, max = MAX_MEMORY_PER_TASK): MemoryPoint[] {
-  const q = looseWords(task)
-  const here = project ? normProject(project) : null
-  const out: MemoryPoint[] = []
-  let rules = 0
-  for (const p of points) {
-    if (out.length >= max) break
-    const own = !!(here && p.project && normProject(p.project) === here)
-    const foreign = !!(here && p.project && !own)
-    const isRule = p.tags.some((t) => ALWAYS_ON_TAGS.includes(t))
-    const s = taskScore(p, q)
-    let keep: boolean
-    if (isRule && !foreign) keep = rules < MAX_RULES_PER_TASK || s >= 4
-    else if (own) keep = s >= 3
-    else keep = s >= 4
-    if (!keep) continue
-    if (isRule && !foreign) rules++
-    out.push(p)
-  }
-  return out
-}
-
-/** Kurzliste fuer den Systemprompt (knapp halten: < 1k Token). */
-export function formatForPrompt(points: MemoryPoint[], maxChars = 2500): string {
-  if (!points.length) return ''
-  const lines: string[] = []
-  let used = 0
-  for (const p of points) {
-    const line = `- ${p.title}: ${p.body.replace(/\s+/g, ' ').trim().slice(0, 240)}`
-    if (used + line.length > maxChars && lines.length) break
-    lines.push(line)
-    used += line.length
-  }
-  return lines.join('\n')
+export function gleicherEintrag(a: Kern, b: Kern): boolean {
+  if (a.title.trim().toLowerCase() !== b.title.trim().toLowerCase()) return false
+  if ((a.project ? normProject(a.project) : '') !== (b.project ? normProject(b.project) : '')) return false
+  if ((a.art ?? '') !== (b.art ?? '')) return false
+  return a.art !== 'stand' || (a.sessionId ?? '') === (b.sessionId ?? '')
 }
 
 /** Liest index.json eines Gedaechtnis-Ordners nur lesend (fehlend/kaputt = leer). Bodies aus den .md-Dateien. */
@@ -153,6 +98,8 @@ export class MemoryStore implements MemoryApi {
   private points: MemoryPoint[] | null = null
   /** Punkte aus nur lesbaren Ordnern (gemeinsamer Datenordner auf gesperrter NTFS-Partition) - nie gespeichert. */
   private overlay: MemoryPoint[] | null = null
+  /** Welle 85: „benutzt“ wurde gezählt, steht aber noch nicht auf der Platte (sichern()). */
+  private gezaehlt = false
   onChange?: (points: MemoryPoint[]) => void
 
   /**
@@ -180,14 +127,14 @@ export class MemoryStore implements MemoryApi {
       }
       for (const d of dirs) {
         for (const pt of readMemoryIndex(d)) {
-          if (this.overlay.some((o) => o.id === pt.id || o.title.toLowerCase() === pt.title.toLowerCase())) continue
           if (pt.project && this.mapProject) pt.project = this.mapProject(pt.project)
+          if (this.overlay.some((o) => o.id === pt.id || gleicherEintrag(o, pt))) continue
           this.overlay.push({ ...pt, readOnly: true })
         }
       }
     }
     if (!this.overlay.length) return own
-    const extra = this.overlay.filter((o) => !own.some((p) => p.id === o.id || p.title.toLowerCase() === o.title.toLowerCase()))
+    const extra = this.overlay.filter((o) => !own.some((p) => p.id === o.id || gleicherEintrag(p, o)))
     return extra.length ? [...own, ...extra] : own
   }
 
@@ -228,11 +175,40 @@ export class MemoryStore implements MemoryApi {
     return readMdBody(this.dir(), id)
   }
 
-  private save(): void {
+  /** still = nur Zähler geändert: schreiben, aber nichts an Fenster und App melden. */
+  private save(still = false): void {
     const d = this.ensureDir()
     const list = this.load()
     writeFileAtomicSync(join(d, 'index.json'), JSON.stringify({ version: 1, points: list } satisfies MemoryIndex, null, 2))
-    this.onChange?.(this.all())
+    this.gezaehlt = false
+    if (!still) this.onChange?.(this.all())
+  }
+
+  /**
+   * Welle 85: Einträge ganz lesen (das Modell holt sie über search_docs). Schreibt nichts auf die Platte: „benutzt“ zählt nur im
+   * Arbeitsspeicher, sichern() schreibt es einmal am Laufende. Reihenfolge wie angefragt, Unbekanntes fehlt.
+   */
+  read(ids: readonly string[]): MemoryPoint[] {
+    const alle = this.all()
+    const out: MemoryPoint[] = []
+    for (const id of ids) {
+      const p = alle.find((x) => x.id === id)
+      if (!p || out.includes(p)) continue
+      p.uses = (p.uses ?? 0) + 1
+      if (!p.readOnly) this.gezaehlt = true
+      out.push(p)
+    }
+    return out
+  }
+
+  /** Welle 85: gezählte Lesevorgänge sichern - ohne Meldung an Fenster und App (reine Zähler-Änderung). */
+  sichern(): void {
+    if (!this.gezaehlt) return
+    try {
+      this.save(true)
+    } catch {
+      /* Zaehler ist nicht kritisch */
+    }
   }
 
   private writeMd(p: MemoryPoint): void {
@@ -247,29 +223,12 @@ export class MemoryStore implements MemoryApi {
     return this.all().find((p) => p.id === id)
   }
 
-  recall(query: string, project: string | null, limit = 8): MemoryPoint[] {
-    const q = words(query)
-    const scored = this.all()
-      .map((p) => ({ p, s: scorePoint(p, q, project) }))
-      .filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s || b.p.updatedAt - a.p.updatedAt)
-      .slice(0, limit)
-    if (scored.length) {
-      for (const x of scored) x.p.uses++
-      try {
-        this.save()
-      } catch {
-        /* Zaehler ist nicht kritisch */
-      }
-    }
-    return scored.map((x) => x.p)
-  }
-
   /** Verwandte Punkte: Wortueberschneidung in Titel/Tags (max. 3), symmetrisch verlinkt. */
   private autoLink(p: MemoryPoint): void {
+    if (p.art === 'stand') return // Welle 85: ein Arbeitsstand verweist auf nichts (ein gemeinsames Titelwort ist kein Zusammenhang)
     const mine = words(p.title + ' ' + p.tags.join(' '))
     const cands = this.load()
-      .filter((o) => o.id !== p.id)
+      .filter((o) => o.id !== p.id && o.art !== 'stand')
       .map((o) => {
         const theirs = words(o.title + ' ' + o.tags.join(' '))
         let n = 0
@@ -288,17 +247,21 @@ export class MemoryStore implements MemoryApi {
     }
   }
 
-  remember(input: { title: string; body: string; tags?: string[]; project?: string | null }): MemoryPoint {
+  remember(input: { title: string; body: string; tags?: string[]; project?: string | null; art?: 'benutzer' }): MemoryPoint {
     const title = input.title.replace(/\s+/g, ' ').trim().slice(0, 120)
     const body = input.body.trim().slice(0, 2000)
     if (!title) throw new Error('remember: title fehlt')
     const tags = tagsRein(input.tags ?? []).slice(0, 8)
     const now = Date.now()
     const list = this.load()
-    let p = list.find((x) => x.title.toLowerCase() === title.toLowerCase())
-    // Gleicher Titel nur im nur lesbaren Ordner: eigene Kopie mit derselben id anlegen - spaeter beim Nachtragen ist das
+    // Welle 85: derselbe Eintrag = gleicher Titel im selben Projekt und von derselben Art (gleicherEintrag), nicht mehr der Titel allein
+    // Ohne Angabe eines Projekts (project fehlt) ist der vorhandene Eintrag mit diesem Titel gemeint, wo immer er liegt.
+    const neu: Kern = { title, project: input.project ?? null, ...(input.art ? { art: input.art } : {}) }
+    const selber = (x: MemoryPoint): boolean => gleicherEintrag(input.project === undefined ? { ...x, project: null } : x, neu)
+    let p = list.find(selber)
+    // Gleicher Eintrag nur im nur lesbaren Ordner: eigene Kopie mit derselben id anlegen - spaeter beim Nachtragen ist das
     // ein Update desselben Punkts statt einer Dublette.
-    const ro = !p ? this.all().find((x) => x.readOnly && x.title.toLowerCase() === title.toLowerCase()) : undefined
+    const ro = !p ? this.all().find((x) => x.readOnly && selber(x)) : undefined
     if (ro) {
       const { readOnly: _ro, ...copy } = ro
       p = { ...copy, tags: [...ro.tags], links: [...ro.links] }
@@ -310,7 +273,7 @@ export class MemoryStore implements MemoryApi {
       p.updatedAt = now
       if (input.project !== undefined) p.project = input.project
     } else {
-      p = { id: randomBytes(4).toString('hex'), title, body, tags, links: [], project: input.project ?? null, createdAt: now, updatedAt: now, uses: 0 }
+      p = { id: randomBytes(4).toString('hex'), title, body, tags, links: [], project: input.project ?? null, createdAt: now, updatedAt: now, uses: 0, ...(input.art ? { art: input.art } : {}) }
       list.push(p)
     }
     this.autoLink(p)
@@ -319,13 +282,45 @@ export class MemoryStore implements MemoryApi {
     return p
   }
 
+  /**
+   * Welle 85: Arbeitsstand anlegen (ohne id) oder fortschreiben (mit id). Der Name folgt `title` nur, solange stand.auto gilt; die freie
+   * Notiz (body) fasst Forge nie an. null = den Eintrag mit dieser id gibt es nicht (mehr) oder er ist kein Arbeitsstand.
+   */
+  schreibeStand(input: { id?: string; title: string; project: string | null; sessionId: string; stand: Arbeitsstand; am?: number }): MemoryPoint | null {
+    const list = this.load()
+    const title = input.title.replace(/\s+/g, ' ').trim().slice(0, 120)
+    const now = input.am ?? Date.now()
+    let p: MemoryPoint | undefined
+    if (input.id) {
+      p = list.find((x) => x.id === input.id)
+      if (!p || p.art !== 'stand') return null
+      if (p.stand?.auto !== false && title) p.title = title
+      p.stand = { ...input.stand, auto: p.stand?.auto !== false }
+      p.updatedAt = now
+    } else {
+      if (!title) return null
+      p = { id: randomBytes(4).toString('hex'), title, body: '', tags: [], links: [], project: input.project, createdAt: now, updatedAt: now, uses: 0, sessionId: input.sessionId, art: 'stand', stand: input.stand }
+      list.push(p)
+    }
+    this.writeMd(p)
+    this.save()
+    return p
+  }
+
   /** Welle 74: einen Eintrag an Ort und Stelle aendern (Satz, Text, Geltung, Stichwoerter). null = es gibt ihn nicht (mehr). */
-  update(id: string, patch: { title?: string; body?: string; project?: string | null; tags?: string[] }): MemoryPoint | null {
+  update(id: string, patch: { title?: string; body?: string; project?: string | null; tags?: string[]; art?: 'benutzer' | null }): MemoryPoint | null {
     const p = this.load().find((x) => x.id === id)
     if (!p) return null
     const title = patch.title?.replace(/\s+/g, ' ').trim().slice(0, 120)
+    // Welle 85: von Hand umbenannter Arbeitsstand folgt dem Chat-Titel nicht mehr
+    if (title && title !== p.title && p.stand) p.stand = { ...p.stand, auto: false }
     if (title) p.title = title
-    if (patch.body !== undefined) p.body = patch.body.trim().slice(0, 2000) || p.title
+    // Welle 85: „In jedem Chat zeigen“ an/aus - ein Arbeitsstand bleibt, was er ist
+    if (patch.art !== undefined && p.art !== 'stand') {
+      if (patch.art) p.art = patch.art
+      else delete p.art
+    }
+    if (patch.body !== undefined) p.body = patch.body.trim().slice(0, 2000) || (p.art === 'stand' ? '' : p.title)
     if (patch.project !== undefined) p.project = patch.project
     if (patch.tags) p.tags = tagsRein(patch.tags)
     p.updatedAt = Date.now()

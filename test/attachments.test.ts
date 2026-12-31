@@ -200,9 +200,8 @@ describe('Agent mit Anhang (Mock-Server)', () => {
     await done
     const userEv = events.find((e) => e.type === 'message' && e.message.role === 'user') as { message: ChatMessage }
     expect(userEv.message.attachments).toBeUndefined()
-    // Nutzer-Text vorn; "Erklär" ergibt einen unsichtbaren Harness-Hinweis (Absicht erklären), keinen Anhang
-    expect(userEv.message.content.startsWith('Erklär mir die API.\n\n[Harness] Erkannte Stichwörter:')).toBe(true)
-    expect(userEv.message.content).not.toContain('[Anhang:')
-    expect(userEv.message.directives).toEqual(['erklären'])
+    // Welle 85: der Text geht unverändert ans Modell - kein Hinweis aus einem Wort, kein Anhang
+    expect(userEv.message.content).toBe('Erklär mir die API.')
+    expect(userEv.message.directives).toBeUndefined()
   })
 })

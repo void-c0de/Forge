@@ -18,14 +18,14 @@
 ### Ablauf einer `run()`-Schleife (Phasen)
 
 1. **Vorbereitung & Direktiven:**
-   - `parseDirectives` (`prompts/directive-patterns.ts`) + `resolveFileRefs` (`prompts/directives.ts`) werten Stichwörter, Absichten (`intents`) und Dateinamen in der Nutzer-Nachricht aus (`runDirectiveOpts` passt `mode`, `verifyCommand`, `readBudget`, `stages` für diesen Lauf an – der Prompt-Anfang bleibt).
+   - `parseDirectives` (`prompts/directive-patterns.ts`) erkennt seit Welle 85 nur noch, was eine feste Schreibweise hat: „Prüfbefehl: <befehl>“ am Zeilenanfang, `#Quelle`, `github:owner/repo` und die eigenen Stichwörter des Benutzers. Was der Benutzer meint, entscheidet das Modell – Forge deutet keine Wörter (keine Absichten, keine Dateinamen aus dem Fließtext, keine Schätzung der Schwierigkeit). „Weitermachen“ und „Anders versuchen“ kommen als Feld `fortsetzen`, „Weiterbauen“ als Feld `gedaechtnisEintrag` (Anhang „Gedächtnis: <Titel>“).
    - `buildSystemPrompt` (`prompts/system.ts`) erzeugt beim ersten Auftrag den Systemprompt, danach je Chat eingefroren (`PromptStart`, `prompts/prompt-start.ts`; Änderungen nur als `[Harness] Neu: …`) (inkl. Plattform-Hinweis, `TITLE_RULE` falls `modelTitle`, direkter Stil).
-   - Dynamischer Lauf-Kontext (`HARNESS_CONTEXT_PREFIX`) wird gesammelt: Arbeitsordner, Prüf-Info, globale & Projekt-`FORGE.md` / `CLAUDE.md` / `AGENTS.md`, Skills-Übersicht, Repo-Karte (`repomap.ts`), Memory-Auswahl (`memory/store.ts`), Wissens-Auto-Suche (`knowledge/index.ts`), Git-Working-Tree (`git/working-tree.ts`), MCP-Übersicht, Recherche-Anstoß (`web-assist.ts`), Datei-Anhänge (`userInputWithAttachments`).
+   - Dynamischer Lauf-Kontext (`HARNESS_CONTEXT_PREFIX`) wird gesammelt: Arbeitsordner, Prüf-Info, globale & Projekt-`FORGE.md` / `CLAUDE.md` / `AGENTS.md`, Skills-Übersicht, Datei-Anhänge (`userInputWithAttachments`). Einmal je Chat hinter der ersten Nachricht (Schlüssel in `PromptStart.short`: `beginn`, `karte`, `mcp`, `immer`, `regeln`, `titel`): der Überblick über das Gedächtnis (`memory/uebersicht.ts`, rein aus der Liste der Einträge – nie aus den Worten der Nachricht) mit Git-Zeile, die Repo-Karte (`repomap.ts`), die MCP-Übersicht. Es gibt keine Auswahl nach Wortgleichheit, keine Wissens-Vorabsuche und keinen Scout mehr.
    - Falls `fromPlan`: `todosFromPlanNote` wandelt den vorherigen Plan in eine Todo-Liste um.
 2. **Runden-Schleife (`round = 0 .. maxToolRounds`):**
    - Jeder Modellaufruf (Runde, Kritiker, Zusammenfassung, Lernen) läuft durch `opts.llmGate`, falls gesetzt (`bg-tasks.ts`: GPU-Slot, Vorrang des Hauptchats, Wiederholung nach Unterbrechung).
    - Prüft Kontextgröße (`tokensOf` / `ContextLimits`); bei Überschreiten der Schwelle automatische Kompression (`dropToolOutputs` → `compactHistory` → ggf. `summarize`, Ziel 45 % der Schwelle, speichert `CompressedView`).
-   - Sendet Request über `streamChat` (`llm/openai-client.ts`) mit der eingefrorenen Tool-Liste (oder ohne Tools bei `noTools`/Smalltalk).
+   - Sendet Request über `streamChat` (`llm/openai-client.ts`) mit der eingefrorenen Tool-Liste (ohne Tools nur bei `noTools` eines eigenen Stichworts).
    - Streamt Tokens (`token`-Event), `reasoning_content`, `progress` (`progressEmitter`), Titel-Tag-Schnitt (`TitleTagStream` aus `title-tag.ts`).
    - Bleibt das Modell in einer Antwort bei demselben Text hängen, beendet `gebremst` (`llm/gebremst.ts`) nur diese Anfrage und kürzt auf ein Mal (`review/text-wiederholung.ts`, SPEC 3.17c); der Lauf geht mit einem Hinweis weiter, erst das 3. Mal ohne Fortschritt hält an.
    - Parst Tool-Calls (native OpenAI `tool_calls` oder Text-Fallback `parseToolCallsFromText`).
@@ -43,15 +43,14 @@
      - `subfolderRules` (`memory/rules.ts`) lädt ggf. lokale `FORGE.md` im Unterordner.
    - Nach `verify`:
      - Bei Rot: `parseErrorSites` (`verify/errorsites.ts`), `findKnownFix` (`memory/fingerprint.ts`), ggf. `runErrorWebAssist` (`verify/web-assist.ts`), Reflexions-Anforderung (`review/reflection.ts`), Eskalation des Denkaufwands (`prompts/effort.ts`).
-     - Bei Rot → Grün: `learnFromFix` (`memory/learn.ts`) + `learnFromReflections` (`memory/reflection-learn.ts`).
+     - Bei Rot → Grün: Ereignis `behoben` (Fingerabdruck, Meldung, seitdem geänderte Dateien) – daraus schreibt der Hauptprozess den Arbeitsstand. Gelernt wird nichts mehr von selbst (kein Modellaufruf nach dem Laufende außer der Titel-Nachfrage).
    - Nach `set_tasks` (ohne `todo: true`): Startet **Etappen-Schleife** (`stageNote`, `stage-cards.ts`), führt jede Etappe nacheinander aus (max. 12 Etappen, bis zu 2 Versuche pro Etappe).
 4. **Fall B – Modell antwortet ohne Tool-Calls (Abschluss-Prüfung / Quality-Gates):**
-   - Ist es eine Rückfrage/Nudge-Situation? Bei fehlendem Tool-Call mitten in offener Arbeit → `HARNESS_NUDGE` (bis `NUDGE_MAX = 3`).
-   - **Offene Todos / Notizen:** `openTaskTitles` / `openNoteItems` → Abschluss abgelehnt (`openTodoNote`).
-   - **Erst reproduzieren (`verify/repro.ts`):** Bei Bugfix-Absicht ohne roten Nachweis → abgelehnt (`reproRejectNote`).
+   - Eine Antwort ohne Tool-Call beendet den Zug. Angestoßen (`HARNESS_NUDGE`) wird nur bei kaputtem Tool-Call oder wenn die Antwort des Modells Arbeit bloß ankündigt (vorerst behalten, bis am echten Modell gemessen; liest nie die Worte des Benutzers).
+   - **Offene Todos:** `openTaskTitles` → einmal als Tatsache genannt (`openTodoNote`); bleibt es dabei, endet der Auftrag als unvollständig mit „Offen: …“. Der Notizblock wird nicht mehr durchsucht.
    - **Kompilier-/Syntaxfehler (`compileRejectNote`):** Offene Syntax-/LSP-Fehler in geänderten Dateien → abgelehnt (bis `SYNTAX_MAX_REJECTIONS = 3`).
    - **Auto-Verify & Gestufte Prüfung (`verify/tiers.ts`):** Wenn Code geändert wurde und `verify` noch nicht grün lief, führt der Harness `verify` (bzw. Stufen) selbst aus. Bei Rot → zurück in die Schleife!
-   - **Test-Wächter (`verify/testguard.ts`):** Prüft ob Tests gelöscht/übersprungen/auskommentiert wurden → abgelehnt (`testGuardNote`).
+   - **Test-Wächter (`verify/testguard.ts`):** Prüft, ob Tests gelöscht/übersprungen/auskommentiert wurden → einmal als Tatsache genannt (`testGuardNote`); danach gilt die Entscheidung des Modells, die Zeile „Test-Wächter: …“ bleibt sichtbar.
    - **Streuner-Binaries (`tools/stray-binaries.ts`):** Meldet neu entstandene `a.out`/`.exe`/`.o` im Projektordner.
    - **Kritiker-Runde (`review/critic.ts`):** Nach grünem `verify` prüft ein frischer Tool-freier Aufruf den Diff (`CRITIC_OK` vs. `CRITIC_FAIL`, max. `CRITIC_MAX_ROUNDS = 2`).
    - **`onFinish`-Hooks (`core/hooks.ts`)**: Laufen am Ende.
@@ -64,8 +63,8 @@
 | Datei | Aufgabe |
 |---|---|
 | `prompts/system.ts` | `buildSystemPrompt(opts)`: fester, byte-stabiler Systemprompt (Rolle, Regeln, Plattform, optional `TITLE_RULE`, `directStyle`). **Nichts Lauf-Dynamisches hier einbauen!** |
-| `prompts/directive-patterns.ts` | Node-freie Erkennung (auch im Renderer für blaue Hervorhebung `Highlight.tsx` & `KeywordHelp.tsx` genutzt!): `KEYWORDS`, `RULE_GROUPS`, `parseDirectives(text, customRules)` erkennt Stichwörter (`nur lesen`, `ohne verify`, `Prüfbefehl: ...`, `nur <datei>`, `alles lesen`, `in Etappen`, `ohne Etappen`, `ohne Nachdenken`, `gründlich nachdenken`, `merke dir`, `lerne aus`, `recherchiere`, `crawle die Doku`, `unabhängig prüfen`) sowie Absichten (`fix`, `debug`, `feature`, `refactor`, `explain`, `review`, `test`, `perf`, `docs`, `plan`) und Dateinamen (`PATH_RE`). |
-| `prompts/directives.ts` | `resolveFileRefs` (liest erwähnte Dateien klein ganz / groß als Umriss), `directivesNote` (baut `[Harness] Erkannte Stichwörter: …`), `SMALLTALK_NOTE`. |
+| `prompts/directive-patterns.ts` | Node-frei (auch im Renderer für die blaue Hervorhebung und `KeywordHelp.tsx`): `RULES` (nur noch „Prüfbefehl“), `RULE_GROUPS`, `parseDirectives(text, custom)`, `directiveSpans`, eigene Stichwörter (`compileCustomRules`). Seit Welle 85 ohne Wortregeln. |
+| `prompts/directives.ts` | `directivesNote` (Hinweise der eigenen Stichwörter ans Modell); reicht `parseDirectives`, `directiveSpans`, `RULES` weiter. Der Plauder-Merker `isSmallTalk` liegt in `core/title-plauderei.ts` und dient nur noch dem Titel. |
 | `prompts/effort.ts` | `estimateDifficulty` (`leicht`/`mittel`/`schwer`), `effortNote`, `escalateNote` (nach `EFFORT_ESCALATE_RED_STREAK = 2` roten Verifies). |
 | `prompts/harness-display.ts` | Node-frei. Filtert interne `[Harness]`-Nachrichten und Anhänge für die UI-Anzeige (`splitUserContent`, `visibleUserText`, `withoutHarness`), während das Modell alles unverändert sieht. |
 | `prompts/plan.ts` | `parsePlanSteps`, `planTodos`, `planNote`, `todosFromPlanNote` — überführt Plan-Modus-Antwort in Todo-Liste („Plan umsetzen“). |

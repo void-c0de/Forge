@@ -17,7 +17,8 @@ import { getState, openMemory, openSettings, setStateForTests } from '../src/ren
 import Gedaechtnis from '../src/renderer/src/components/gedaechtnis/Gedaechtnis'
 import FrageHost from '../src/renderer/src/components/ui/Frage'
 import { ausschnitt, gliedern, istNeu } from '../src/renderer/src/components/gedaechtnis/daten'
-import { MemoryStore, selectForTask } from '../src/core/memory/store'
+import { MemoryStore } from '../src/core/memory/store'
+import { benutzerZeilen } from '../src/core/memory/uebersicht'
 import { readProjectRules, writeProjectRules } from '../src/main/rules'
 import { ladeModellBeimStart, type ModellStartDeps } from '../src/main/modell-start'
 import { DEFAULT_SETTINGS } from '../src/preload/api'
@@ -144,7 +145,7 @@ describe('Die Seite', () => {
     await tut(() => $('.gn').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
     const neu = getState().memory.find((p) => p.title === 'Schreibe Kommentare auf Deutsch')!
     expect(neu).toMatchObject({ project: null, tags: ['regel'] })
-    expect(selectForTask([neu], 'Baue eine Seite', A).length).toBe(1) // kommt wirklich in jeden Auftrag
+    expect(benutzerZeilen([neu], A)).toEqual(['Schreibe Kommentare auf Deutsch']) // steht wirklich im Überblick jedes neuen Chats
     expect(zeile(neu.title).getAttribute('aria-expanded')).toBe('true')
     expect(zeile(neu.title).querySelector('.r')!.textContent).toBe('neu')
   })

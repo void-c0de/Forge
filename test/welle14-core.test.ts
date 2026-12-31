@@ -142,7 +142,7 @@ describe('Plan -> Umsetzen (Punkt 2)', () => {
     expect(planFromMessages([{ role: 'user', content: 'plane' }, { role: 'assistant', content: PLAN }])).toBe(PLAN.trim())
     expect(planFromMessages([{ role: 'assistant', content: PLAN }, { role: 'user', content: 'neue Frage' }])).toBe('')
     // der Knopf-Text loest kein Stichwort "Plan" aus (sonst bekaeme das Modell einen Plan-Hinweis)
-    expect(parseDirectives(PLAN_IMPLEMENT_TEXT).intents ?? []).toEqual([])
+    expect(parseDirectives(PLAN_IMPLEMENT_TEXT)).toEqual({ labels: [] })
   })
 
   it('"Umsetzen": Todo-Liste aus dem Plan, "## Fertig" mit offenen Punkten abgelehnt, nach Abhaken success', async () => {

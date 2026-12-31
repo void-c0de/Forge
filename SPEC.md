@@ -467,7 +467,7 @@ declare global { interface Window { forge: ForgeApi } }
   bindet sie still ein; Zeiger und Zuordnung werden nachgezogen (neue Regel vor die alte, max. 3 je Laufwerk).
 - **Nur lesbar** (nur Nicht-Windows; NTFS durch Schnellstart/Ruhezustand gesperrt, Schreibtest schlägt fehl): `ResolvedDataDir.readOnlyDir`,
   Forge schreibt in den Standardordner, liest Einstellungen (falls dort keine) und Wissenspunkte (`MemoryStore`-Overlay,
-  `MemoryPoint.readOnly = true`, in der Liste und `recall`; Löschen → deutscher Fehler) aus dem gemeinsamen Ordner und vermerkt
+  `MemoryPoint.readOnly = true`, in der Liste und beim Nachlesen (Welle 85, vorher `recall`); Löschen → deutscher Fehler) aus dem gemeinsamen Ordner und vermerkt
   `<Standard>/nachtragen.json { target, since, rules? }`. Erster Start mit schreibbarem Ordner: `mergeLocalInto(since)` trägt nach
   (`since = 0` = Übernahme bei gesperrter Partition → alles).
 - **fstab** („Windows-Laufwerk immer einbinden“): `WINDATA_FSTAB_PREVIEW → FstabPlan` (Zeile
@@ -657,7 +657,7 @@ Systemprompt unverändert; die Tool-Liste ändert sich nur über die Einstellung
   (`markRepoFileDirty`) neu, entfernt gelöschte. Kompakte Karte `repoMapBlock` (Dateien nach Verweisen anderer Dateien auf ihre
   Top-Level-Symbole, je Datei bis 8 Namen, ≤ `REPOMAP_MAX_CHARS` 3000 Zeichen) steht ab `REPOMAP_MIN_FILES` (25) Quelldateien in der
   Kontext-Nachricht `[Harness] Kontext für diesen Lauf` (nicht bei Smalltalk/ohne Tools). Tool `find_symbol` (3.3).
-- **Gewinner-Gedanke (`reflectionLearn`, nur mit `reflection` und Gedächtnis; Einstellung `settings.agent.reflectionLearn`, Standard an):**
+- **Gewinner-Gedanke (`reflectionLearn`, nur mit `reflection` und Gedächtnis; Einstellung `settings.agent.reflectionLearn`, Standard an):** *(Welle 85: entfallen - Forge lernt nicht mehr von selbst, siehe „Arbeitsstand statt selbsttätigem Lernen“)*
   Jede gelesene Reflexion (Hypothese/Beleg/Änderung) wird mit `errorKey` des roten verify, auf das sie antwortet, mitgeschrieben. Wird verify
   danach grün (rot → Änderung → grün), ist die letzte Reflexion der Gewinner, frühere mit gleichem Fingerabdruck und anderer Hypothese sind
   falsche Fährten (`src/core/memory/reflection-learn.ts`). Statt `learnFromFix` (kein Modellaufruf) entsteht `memory.remember` mit Titel
@@ -667,7 +667,7 @@ Systemprompt unverändert; die Tool-Liste ändert sich nur über die Einstellung
   `knownFixes`-Treffer auf einen Reflexions-Punkt liefert „Prüfe zuerst: <Hypothese> …; Nicht die Ursache war damals: …“.
 - **Bekannte Lösung (`knownFixes`, nur mit Gedächtnis, nicht im Plan-Modus):** Bei jedem roten verify (auch Auto-Verify und rote
   Schnellstufe) bildet `errorFingerprints(output)` bis zu drei normalisierte Fehlerkerne (ohne Pfade, Dateinamen, Zeilen/Spalten; der
-  erste = `coreErrorText`, Schlüssel = `errorKey` wie `learnFromFix`). `findKnownFix` sucht in `memory.list()` unter den gelernten Fixes
+  erste = `coreErrorText`, Schlüssel = `errorKey` wie `learnFromFix`). *(Welle 85: nur noch der genaue Treffer, Text als Tatsache - siehe unten.)* `findKnownFix` sucht in `memory.list()` unter den gelernten Fixes
   (Tag `compiler`): exakt über Tag `fehler:<key>`, sonst den ähnlichsten gespeicherten „Fehlerkern:“ (Jaccard ≥ 0.75); gleicher
   Projektordner vor allgemein, neuere zuerst; jeder Punkt höchstens einmal je Lauf. Treffer → Harness-Nachricht `knownFixNote`
   (`[Harness] Bekannte Lösung: Derselbe Fehler („…“) wurde am TT.MM.JJJJ schon einmal behoben. Gelernte Lösung: …`) direkt nach den
@@ -1512,7 +1512,7 @@ llama.cpp läuft mit `--parallel 1` (ein Cache-Platz). Ziel: sichtbar machen, wa
 - **Bewusste Neuaufbauten:** Etappe (frischer Kontext), Kompression (seit Welle 72 nicht mehr: Moduswechsel, Einstellungen, FORGE.md),
   erster Request nach einem Lauf mit Etappen (`REASON_AFTER_STAGES`: wieder der volle Verlauf; nur wenn der Platz nicht schon vorgewärmt
   ist, `CacheHint 'after_stages'`, `miss=false`).
-  Lernen nach rot→grün und Auto-Lernen am Laufende laufen als **Fortsetzung der Unterhaltung** (`LearnConversation`): Präfix des
+  *(Welle 85: Lernen nach rot→grün und Auto-Lernen sind entfallen; geblieben ist „Aus Dateien lernen“.)* Lernen nach rot→grün und Auto-Lernen am Laufende liefen als **Fortsetzung der Unterhaltung** (`LearnConversation`): Präfix des
   nächsten Requests (Systemprompt + `historyFor` mit den Nachrichten des Laufs) + Harness-Nachricht `LEARN_HARNESS_PREFIX`, dieselbe
   Tool-Liste mit `tool_choice: "none"` (antwortet das Modell trotzdem mit Tool-Call, wird er ignoriert; nur der Text zählt). Sie
   verlängern den Cache statt ihn zu ersetzen. Zusammenfassung und Lernen aus Datei haben eigene Prompts und belegen den Platz; nach
@@ -1548,7 +1548,7 @@ llama.cpp läuft mit `--parallel 1` (ein Cache-Platz). Ziel: sichtbar machen, wa
   `[Harness] Testprogramm im Projekt` an der Tool-Ausgabe und Ereignis `stray_files { runId, paths }`. Die Fertig-Karte zeigt die
   Liste mit „Aufräumen“ → IPC `run:clean-stray` (runId) → `{ removed, kept }`; main löscht nur gemeldete, noch binäre Dateien im
   Projektordner (`main/stray-files.ts`), nie automatisch, nicht über den Fernzugriff.
-- **Eigentest-Lernen** (`core/memory/own-test-learn.ts`, Einstellung `reflectionLearn`): ein Testbefehl (`run_command` bzw. `verify`
+- **Eigentest-Lernen** *(Welle 85: entfallen - Forge lernt nicht mehr von selbst, siehe „Arbeitsstand statt selbsttätigem Lernen“)* (`core/memory/own-test-learn.ts`, Einstellung `reflectionLearn`): ein Testbefehl (`run_command` bzw. `verify`
   mit target), der mindestens zweimal rot war, wird nach einer Änderung grün → Wissenspunkt im Format des Gewinner-Gedankens
   (Gewinner = Gedanke der Runde mit der letzten Änderung, „Nicht die Ursache war“ = Gedanken der gescheiterten Versuche; Tags
   `reflexion`, `fingerprint:<key>`, `eigentest`), ohne Modellaufruf, für den ganzen Lauf über Etappen hinweg.
@@ -2165,3 +2165,197 @@ Rechnen ohne Oberfläche: `core/neuigkeiten.ts` (PC und Handy). PC: `components/
   - „Liest den Verlauf **noch einmal** ein, 25 %“ in der Signalfarbe steht nur da, wenn das Modell etwas liest, das es in diesem Chat schon gelesen hatte: `CachePrediction.bekannt` (`ganz` = davon schon einmal gelesen, `doppelt` = liest es jetzt noch einmal; fehlt
     `doppelt`, ist unbekannt, was der Server noch hat). Sobald er seinen Fortschritt meldet, gelten seine Zahlen (`lib/cache.ts` `nochEinmal`). Schwelle wie in der Analyse (`nennenswert`: ab 200 Token und 1,5 %). Neue Etappe, neuer Chat: ruhige Farbe.
 - Tests: `test/w83-jetzt-senden.test.tsx`, `test/w83-papierkorb.test.ts`, `test/w83-geloeschte-chats.test.tsx`, `test/w83-wartezeile.test.tsx`.
+
+## Welle 85 – Das Modell versteht, Forge führt aus
+
+Grundsatz: Die Worte des Benutzers gehen unverändert ans Modell. Forge legt einmal je Chat hin, was es gibt (gleich, egal was der Benutzer
+schreibt), führt aus, was das Modell aufruft, und hält nach einem Auftrag mit Änderungen selbst fest, was entstanden ist. Tauscht man in einer
+Nachricht nur die Wörter aus, darf sich nichts ändern, was Forge beilegt.
+
+### Speicher (`core/types.ts`, `core/memory/store.ts`, `core/memory/einordnung.ts`)
+- `MemoryPoint` hat zwei freiwillige Felder; ältere Fassungen überlesen sie, vorhandene Einträge werden nicht umgeschrieben:
+  `art?: 'benutzer' | 'stand'` (fehlt = Notiz des Modells oder älterer Eintrag) und `stand?: Arbeitsstand` (auto, ort, ohneOrdner, dateien,
+  ergebnisse, ende, start, pruefung, offen, behoben). `body` bleibt freie Notiz; Forge überschreibt sie nie. Die Stand-Angaben stehen als
+  Kopfzeilen mit in der `.md`-Datei.
+- Derselbe Eintrag = `gleicherEintrag(a, b)`: gleicher Titel UND gleiches Projekt UND gleiche Art, beim Arbeitsstand zusätzlich derselbe Chat.
+  Gilt beim Schreiben (`remember`), für Einträge aus dem nur lesbaren Ordner und beim Zusammenführen zweier Datenordner
+  (`main/datamerge.ts`, Projekt über die Laufwerks-Zuordnung verglichen; Art und Stand wandern mit). `remember` ohne Angabe eines Projekts meint
+  den vorhandenen Eintrag mit diesem Titel.
+- `MemoryStore.schreibeStand` legt einen Arbeitsstand an oder schreibt ihn fort; der Name folgt dem Chat-Titel nur, solange der Benutzer ihn
+  nicht geändert hat (`stand.auto`). Ein Arbeitsstand wird nie mit anderen Einträgen verknüpft.
+- `MemoryStore.read(ids)` zählt „benutzt“ nur im Arbeitsspeicher; `sichern()` schreibt es einmal (am Laufende) und meldet nichts an Fenster und App.
+- Einordnung beim Lesen (`klasse`): benutzer (Art `benutzer`, oder alter Eintrag mit Zeichen `regel` ohne `importiert`, ohne Chat und ohne Projekt),
+  stand, datei (`importiert`), fehler (früher selbsttätig Gelerntes: `compiler`, `fehler:…`, `fingerprint:…`, `gelernt`, `lauf`, `reflexion`,
+  `eigentest`), sonst notiz.
+- Kanäle (`main/ipc.ts`): `MEMORY_ADD` („Etwas merken“, PC und App) setzt Art `benutzer`, außer der Aufruf bringt Zeichen mit, die nur Forge vergibt.
+  `MEMORY_UPDATE` nimmt `art: 'benutzer' | null` („In jedem Chat zeigen“). `MEMORY_RESTORE` („Rückgängig“) behält Art und Arbeitsstand.
+
+### Überblick und Nachlesen statt Wortauswahl (`core/memory/uebersicht.ts`, `core/agent.ts`, `core/tools/search_docs.ts`, `core/tools/remember.ts`)
+- Weggefallen: Auswahl von Gedächtnis-Einträgen nach Wortgleichheit mit der Nachricht (`recall`, `selectForTask`, `formatForPrompt`), die
+  Auto-Suche in den Wissensquellen, der Scout vor Runde 1 und das Recherche-Rezept. Nichts davon liest mehr die Worte des Benutzers.
+- `gedaechtnisBlock(punkte, { cwd, ohneOrdner, eigenerChat, klein })` ist rein: Eingabe ist nur die Liste der Einträge und der Ordner des Chats.
+  Inhalt: „Vom Benutzer eingetragen“ (ganz, zusammen höchstens 1.500 Zeichen), „In diesem Projekt gebaut“ (höchstens 8 Zeilen, ohne Ordner 6 mit
+  Ort, neueste zuerst, Ergebnis des Auftrags mit den meisten Dateien), „Notizen zu diesem Projekt“ (höchstens 6, nur der Titel), sonst eine
+  Zählzeile. Zeile höchstens 180 Zeichen, Block höchstens 3.500 (Kontextfenster unter 32.000 Token: die Hälfte; gekürzt wird zuerst bei den Notizen).
+  Kennung = Anfang der id (mindestens 4 Zeichen, eindeutig), Datum fest TT.MM.JJJJ. Der Arbeitsstand des eigenen Chats und seines Ursprungs fehlt.
+  Leeres Gedächtnis: kein Block.
+- Ort im Prompt: erster Teil der Nachricht „[Harness] Kontext für diesen Lauf“ hinter der ersten Nachricht des Chats, genau einmal
+  (`promptState.beginn`). Berechnet wird er nur bei Lieferung, nie in `prefixParts` (Vorwärmen und Titel-Nachfrage bleiben gleich). Alte Chats
+  bekommen ihn einmal an der nächsten Nachricht; ihr Anfang (Systemprompt, Werkzeugliste, Verlauf) bleibt Byte für Byte. Prüfer-Fix-Läufe bekommen
+  keinen. Nach dem Zusammenfassen kommt er frisch berechnet nach, sofern die Zusammenfassung ihn verdrängt hat.
+- Weitere Schlüssel: `karte` (Repo-Karte genau einmal, sobald das Projekt `REPOMAP_MIN_FILES` Quelldateien hat), `mcp` (Server-Liste nur bei
+  Änderung), `immer` (Stand der Benutzer-Einträge; ändert der Benutzer sie im laufenden Chat, steht einmal „[Harness] Neu: vom Benutzer ins
+  Gedächtnis eingetragen: „…““ bzw. „gilt nicht mehr: „…““ an der Nachricht). Die Git-Zeile kommt nur zusammen mit dem Überblick.
+- Wissensquellen: im Systemprompt nur noch Pflichtsatz und Namensliste (`knowledgePromptBlock`), unabhängig von `knowledge.autoSearch`.
+- `search_docs source="gedächtnis"` (auch `gedaechtnis`, `memory`; eine gleichnamige Quelle des Benutzers gewinnt): Kennung(en) → ganze Einträge
+  (höchstens 3 bzw. 6.000 Zeichen je Aufruf, je Eintrag 4.000, der Rest als Zeilen); Wörter → Einträge, in denen alle vorkommen (höchstens 8
+  Zeilen, ein einzelner Treffer ganz); `*` → alle Zeilen (höchstens 60); kein Treffer → die 10 neuesten Titel. Lesen schreibt nichts auf die Platte;
+  nur ganz Gelesenes erzeugt `memory_applied` (Zeile „Erinnert“, mehrere sammeln sich am PC und in der App).
+- `remember`: neue Beschreibung, Parameter `title`, `body`, `immer` (`tags` wird weiter angenommen). `immer=true` → Art `benutzer`, gilt überall.
+  Grenzen 1.500 Zeichen und 15 Zeilen. In alten Chats wird der geänderte Parameter nicht angekündigt (`params:remember` still gesetzt).
+- `RunOptions.ohneOrdner`, `RunOptions.ursprungChat` (aus der Sitzung); `MemoryApi`: `list()` Pflicht, `read(ids)`, `sichern()`; `recall` entfällt.
+
+### Arbeitsstand statt selbsttätigem Lernen (`core/memory/arbeitsstand.ts`, `main/arbeitsstand.ts`, `core/agent.ts`, `core/memory/fingerprint.ts`)
+- Weggefallen (jeweils ein Modellaufruf bzw. ungefragtes Schreiben): `learnFromFix`, `learnFromRun` samt Lern-Mitschrift, das Lernen aus
+  Reflexionen (`reflection-learn.ts`), der Eigentest-Tracker (`own-test-learn.ts`) und das Nachtragen gelernter Zeilen in `FORGE.md`.
+  Nach dem Laufende gibt es nur noch eine Modellanfrage: die versteckte Titel-Nachfrage. Vorhandene Einträge und Zeilen unter „## Gelernt“
+  bleiben stehen und gelten weiter. `agent.autoLearn` und `agent.reflectionLearn` bleiben eine Ausgabe lang im Schema, werden aber nicht mehr gelesen.
+- Neu: Einstellung `agent.arbeitsstand` (Standard an, „Festhalten, was gebaut wurde“). Nach jedem Auftrag mit geänderten Dateien schreibt der
+  Zuhörer am Laufende (`onRunEnd`) einen Arbeitsstand - nicht im Plan-Modus, nicht im Prüfer-Fix-Lauf, nicht aus dem Sandkasten (meldet 0 Dateien).
+- Zuordnung nur aus Tatsachen, je Ordner, in dem die geänderten Dateien liegen (Hauptordner oder weiterer Ordner des Chats):
+  a) Eintrag dieses Chats oder seines Ursprungs-Chats (`parentId`) für den Ordner → fortschreiben; b) sonst liegen ALLE jetzt geänderten Dateien
+  schon in der Dateiliste eines Eintrags dieses Ordners → den neuesten solchen fortschreiben, sein Name bleibt; c) sonst neuer Eintrag.
+  Chats ohne Ordner: ein Eintrag je Chat (`ohneOrdner`, `ort` = gemeinsamer Elternordner seiner Dateien); b gilt dort nicht über Chats hinweg.
+- Inhalt: Name = Chat-Titel (ohne Titel die ersten 60 Zeichen des Ergebnisses); er folgt einem Titelwechsel über `onTitel`, bis der Benutzer ihn
+  ändert (`titel.ts` bleibt unberührt). Ergebnis = `done.standText`: nur Worte des Modells (Anfang der letzten Antwort ohne Überschriften und
+  Code, höchstens 300 Zeichen; bei Etappen „n von m Etappen fertig.“ plus die Worte zur letzten fertigen Etappe). Endtexte von Forge zählen nie.
+  Behalten werden das Ergebnis des Auftrags mit den meisten Dateien und die letzten drei. Endet der Auftrag nicht mit Erfolg, bleibt das alte
+  Ergebnis stehen und `ende` nennt die Tatsache (abgebrochen, mit Fehler beendet, Prüfung rot, Rundenlimit erreicht …). Dazu Dateien (höchstens
+  100), Start-Befehl (`run_background`), letzter Prüfbefehl mit grün/rot, offene Punkte der letzten Aufgabenliste (höchstens 5) und Behobenes.
+- Ereignis `behoben` (`key`, `meldung`, `dateien`): eine Prüfung war rot und ist nach Änderungen grün. `RunEndInfo` trägt dafür `fresh`,
+  `endReason`, `standText`, `pruefung`, `offen`, `start`, `behoben`. Die Zeile „Gemerkt: …“ erscheint nur beim ersten Anlegen.
+- „Bekannte Lösungen nennen“ (`agent.knownFixes`): nur noch der genaue Fingerabdruck - in früher gelernten Einträgen (Zeichen `fehler:<key>`)
+  dieses Projekts oder ohne Projekt und unter „Behoben“ der Arbeitsstände dieses Projekts. Kein Ähnlichkeitsvergleich, nichts aus fremden
+  Projekten. Text als Tatsache: „[Harness] Diese Meldung gab es hier schon (TT.MM.JJJJ). Damals notiert: „…“ (Eintrag …).“ bzw.
+  „[Harness] Diese Meldung gab es hier am TT.MM.JJJJ schon; danach wurde … geändert (Eintrag …).“ Einmal je Eintrag und Auftrag.
+
+### Keine Wort-Regeln mehr; Knöpfe als Befehl (`core/prompts/directive-patterns.ts`, `core/title-plauderei.ts`, `core/agent.ts`, `main/runs.ts`)
+- Weggefallen ist die ganze Tabelle eingebauter Wortregeln samt Verneinungs-Schicht: Absichten (fix, debug, feature, erklären, Review, Plan,
+  dringend, Frage, Wissensfrage), Antwortform (kurz, nur Code, Sprache, Tabelle, Liste), Gespräch (ja/weiter, stopp, Plauder-Sperre), Schalter
+  aus einem Satz (nur lesen, nur diese Datei, ohne Prüfung, ohne/gründlich nachdenken, alles lesen, ohne/in Etappen), Werkzeug-Hinweise (merke
+  dir, lerne aus, recherchiere, Seite speichern, Stichwort anlegen, unabhängig prüfen), „Quelle: X“/„laut Doku X“, GitHub-Adressen im Fließtext
+  und Dateinamen ohne @ als Auslöser (`resolveFileRefs`, „Nicht gefunden: X“). Damit entfallen auch: die Schätzung der Schwierigkeit aus der
+  Nachricht (`estimateDifficulty`, `effortNote`, `effortFromHistory`), „Erst reproduzieren“ (`core/verify/repro.ts`, der Auslöser war die
+  erkannte Fehler-Absicht), der Feststeck-Web-Stupser (`stuckWebNudge`), `userAllowsTestRemoval`, `verlangtWiederholung`, `isSteerQuestion`,
+  `isAnswerOnlyRequest`, `isPlainChat`, `hasAuftragVerb`, der Prüfer-Start per Satz und der freie Update-Satz.
+- Geblieben ist, was eine eindeutige Schreibweise hat (`parseDirectives`): „Prüfbefehl: <befehl>“ nur auf Deutsch und nur am Zeilenanfang
+  (läuft ohne Rückfrage), `#Name` (genauer Name, id oder ein Namensanfang, der auf GENAU EINE eingeschaltete Wissensquelle passt; sonst
+  passiert nichts, kein Chip „unbekannt“), `github:owner/repo` und die eigenen Stichwörter des Benutzers mit allen Wirkungen (nur lesen, ohne
+  Prüfung, ohne Werkzeuge, gründlich denken). `RULES` enthält nur noch den Prüfbefehl. `updateCommandOf` kennt nur „/update“.
+- Eigenes Stichwort „ohne Werkzeuge“: nach zwei abgelehnten Runden endet der Auftrag (`tools_refused`) mit „Dein Stichwort „…“ sperrt Werkzeuge
+  für diesen Auftrag; das Modell wollte trotzdem welche benutzen.“
+- Plauder-Merker: `isSmallTalk` liegt mit allem, was es braucht, unverändert in `core/title-plauderei.ts` und geht in `agent.ts` nur noch an die
+  drei Titel-Stellen (kein Titel beim Plaudern). Er sperrt keine Werkzeuge und hält keine Neuigkeiten, Modus-Hinweise oder Ordner-Meldungen zurück.
+- Fortsetzen ist ein Befehl: `RUN_START` und `RunOptions` tragen `fortsetzen?: 'weiter' | 'anders'` (Knöpfe „Weitermachen“ und „Anders
+  versuchen“; der sichtbare Text bleibt „weiter“ bzw. „Weiter – anders versuchen“). Nur dieses Feld stellt die offene Aufgabenliste und die
+  ursprüngliche Aufgabe für Gegenlesen, Etappen und Prüfer wieder her; bei 'anders' kommt der Hinweis auf einen anderen Ansatz dazu. Die
+  Nachricht bekommt das Merkmal `ChatMessage.fortsetzt` (geht nie ans Modell). Ein getipptes „weiter“ ist eine normale Nachricht.
+- Nachricht mitten im Auftrag, ein Satz für alles: „[Harness] Nachricht während des Laufs – der Benutzer schreibt das, während du arbeitest.
+  Der Auftrag läuft weiter.“ (Mit „Antwort zwischendurch“ gelten weiter deren eigene Sätze.)
+- Was eine Antwort ohne Werkzeug-Aufruf bedeutet, liest Forge nur noch an der Antwort des Modells ab, nie an den Worten des Benutzers: kündigt
+  sie Arbeit an („Ich schaue …“, „Als Nächstes …“), wird wie bisher angestoßen (höchstens `NUDGE_MAX`); sonst beendet sie den Zug. Besteht die
+  Antwort nur aus `<titel>…</titel>`: ein Neuversuch ohne Nachdenken, danach gilt der Titeltext als Antwort. Bleibt die Antwort auch nach dem
+  Neuversuch leer: sichtbarer Satz „Das Modell hat keine Antwort geliefert …“ und Ende `no_answer` mit „Weitermachen“.
+- Nach zwei roten Prüfungen in Folge darf das Modell wieder voll nachdenken und liest „[Harness] Denkaufwand für diese Runde: verify war 2× in Folge rot.“
+
+### Ende eines Auftrags ohne Wortlisten (`core/agent.ts`, `core/types.ts`, `core/review/text-wiederholung.ts`, `core/prompts/plan.ts`)
+- Eine Antwort ohne Werkzeug-Aufruf beendet den Zug. Weiter geht es nur aus messbaren Gründen: Antwort abgeschnitten, Antwort leer (ein
+  Neuversuch), Werkzeug-Aufruf kaputt, endlose Wiederholung, eine Nachricht des Benutzers wartet, Dateien geändert und noch nicht grün geprüft
+  (Auto-Prüfung, Syntax- und Abschluss-Build mit unveränderten Grenzen). Was der Benutzer geschrieben hat, spielt dafür keine Rolle.
+- Vorerst unverändert, bis am echten Modell gemessen: der Anstoß bei einer bloßen Ankündigung („Ich schaue …“, „Als Nächstes …“; höchstens
+  `NUDGE_MAX`) und das Lese-Budget. Der Anstoß liest nur die Antwort des Modells. Neuer Text: „[Harness] Kein Tool-Call – du hast einen Schritt
+  angekündigt, aber kein Werkzeug aufgerufen. Ruf es jetzt auf; ist nichts mehr zu tun, sag das in einem Satz.“
+- Gekürzte Wiederholung gilt als festgefahren, AUSSER die gekürzte Antwort klingt fertig (`klingtFertig`, liest nur die Form), kündigt nichts an
+  und entweder lief in diesem Auftrag noch kein Werkzeug oder auch der Teil davor klingt fertig. Im Hinweistext gilt „Gespräch“ = noch kein
+  Werkzeug gelaufen oder Plan-Modus.
+- Offene Punkte der eigenen Liste: einmal je Auftrag als Tatsache („[Harness] Offene Punkte: In deiner Liste noch offen: t2 …; t3 …. Sind sie
+  erledigt, hake sie ab; bleiben sie offen, sag es dem Benutzer.“). Danach gilt die Entscheidung des Modells: ohne Gegenlesen endet der Auftrag
+  als unvollständig (`open_todos`, „Offen: …“, mit „Weitermachen“), nie als fertig. Der Notizblock wird nicht mehr nach „TODO“ durchsucht.
+- Test-Wächter: einmal als Tatsache („… War das gewünscht, schließ ab; sonst stell sie wieder her.“). Bleibt das Modell dabei, endet der Auftrag
+  mit der sichtbaren Zeile „Test-Wächter: …“. Die Ausnahme per Satz des Benutzers gibt es nicht mehr.
+- Etappen: Ein Versuch ohne einen einzigen Werkzeug-Aufruf und ohne geänderte Datei zählt nicht als Erfolg. Passiert das auch im zweiten
+  Versuch, bleibt die Etappe offen und der Auftrag endet als unvollständig (`stage_failed`, „Weitermachen“). Hat das Modell nachgesehen und
+  nichts ändern müssen, gilt wie bisher „(ohne Änderung)“. Zweiter Versuch als Tatsache: „Im ersten Versuch: kein Werkzeug-Aufruf und keine
+  geänderte Datei.“
+- Forge-Texte, die neue Chats erreichen, verlangen kein „## Fertig“ mehr (Etappen-Hinweis, Wiederholungs-Hinweis, Zeitlimit-Hinweis von verify,
+  „Kein Prüfbefehl“, Modus-Hinweis, „Umsetzen“, set_tasks-Ausgabe, Kompilier-Hinweis). Die Erkennung von „## Fertig“ bleibt für alte Chats und
+  für „Antwort zwischendurch“; deren Texte (`HARNESS_ZWISCHEN_*`) sind hier nicht angefasst.
+- Modus-Hinweis: „[Harness] Modus: plan (nur lesen). Ändern, Befehle und verify sind gesperrt. Beantworte die Frage oder schreib einen
+  nummerierten Plan.“ und „[Harness] Modus: auto. Du kannst wieder ändern und ausführen.“
+
+### Systemprompt, Werkzeug-Texte, Titel-Zeile, Hinweis für alte Chats (`core/prompts/system.ts`, `core/prompts/prompt-start.ts`)
+- Neuer Systemprompt (nur neue Chats; alte behalten ihren eingefrorenen Anfang Byte für Byte). Mit Stil-Satz, Etappen-Zeile und Titel-Regel
+  höchstens 800 Token (Forges Schätzung). Er sagt: Was der Benutzer meint, entscheidet das Modell; eine Antwort ohne Werkzeug-Aufruf beendet
+  den Zug; nachfragen nur, wenn ein Irrtum Daten oder viel Arbeit kosten würde. Weggefallen sind die Einordnung „Auftrag oder nicht“ (Regel 0),
+  „lokales Modell – Urteil nicht verlässlich“, die nummerierten Regeln zum Prüfen (jetzt eine Zeile), das feste Abschlussformat mit
+  „## Fertig“, der Satz zum Lese-Budget (das Budget selbst wirkt weiter als Hinweis nach N Lesungen) und der Etappen-Zwang („GENAU EINMAL“).
+  Platzhalter: Prüfbefehl (Wortlaut wie bisher), Etappen-Zeile nur mit „Große Aufträge in Etappen“, Stil-Satz nur mit „Knapp und direkt
+  arbeiten“ (ohne „rein technisch und“), `TITLE_RULE` unverändert, Regeldateien (globale FORGE.md, FORGE.md des Projekts, CLAUDE.md/AGENTS.md)
+  an gleicher Stelle. Dahinter wie bisher und im Wortlaut unverändert: Wissensquellen-Satz mit Namen, Skill-Liste, weitere Ordner.
+- Werkzeug-Texte: `ask_user` „Fragt den Benutzer etwas mit Auswahl (1–4 Fragen, je 2–4 Optionen; „Sonstiges“ ergänzt Forge).“,
+  `set_tasks` „Teilt Größeres in Etappen, die Forge nacheinander aufruft (max. 12). Mit todo=true eine Liste zum Abhaken (status=done).“
+  Das Handbuch fürs Modell (`docs/llm/arbeitsweise.md`, `werkzeuge.md`) ist mitgezogen.
+- Alte Chats, einmal an der nächsten Nachricht (Schlüssel `regeln`; neue Chats haben ihn mit `REGELN_STAND` im Start-Stand): „[Harness] Neu: du
+  entscheidest selbst, was der Benutzer meint und welche Werkzeuge du brauchst, auch bei Fragen; „## Fertig“ ist nicht mehr nötig – eine
+  Antwort ohne Werkzeug-Aufruf beendet deinen Zug.“ (Der Halbsatz zum Lese-Budget aus dem Plan fehlt, weil das Budget vorerst bleibt.)
+  War in einem alten Chat „Vor dem Auftrag nachschlagen“ aus, kommt dort einmal „Wissensquellen/Skills – seit Beginn dieser Unterhaltung neu
+  hinzugekommen: …“; in allen anderen alten Chats gibt es keine Meldung zu Quellen und Skills.
+- Titel-Zeile, einmal je Chat (Schlüssel `titel`): Steht zu Beginn eines Auftrags der Titel fest (`RunOptions.titelSteht`, aus der Sitzung:
+  `titelStand` = `modell` oder `eigen`) und kennt der Chat die Titel-Regel (oder eine versteckte Titel-Frage), steht in der Zeile
+  „[Harness] Neu: …“: „der Chat hat seinen Titel – er ist nur das Schild in der Chat-Liste; schreib von dir aus keinen <titel> mehr“.
+  Sie kommt nur in dem Zustand, in dem ein Titel aus einer normalen Antwort ohnehin nie zählt (`mitModellTitel`, Weg `tag`); die versteckte
+  Nachfrage und „Titel neu finden“ bleiben unberührt. Kein Titel-Code ist geändert (`title-tag.ts`, `title.ts`, `title-regeln.ts`,
+  `title-woerter.ts`, `main/titel.ts`).
+- Beide Hinweise stehen als Teil der einen Zeile „[Harness] Neu: …“ (mehrere Angaben mit „; “ getrennt), sind in der Anzeige unsichtbar,
+  kommen nach dem Zusammenfassen noch einmal und nie im Prüfer-Fix-Lauf.
+
+### Oberfläche, Handy, Einstellungen, Hilfe (`renderer/components/gedaechtnis/*`, `renderer/state/weiterbauen.ts`, `mobile/src/blatt/Punkt.tsx`, `main/sessions.ts`, `main/runs.ts`)
+- **Seite „Gedächtnis“:** neuer Filter „Gebaut“ (`artVon` → `Gebaut` für `art: 'stand'`). Die Karte eines Arbeitsstands zeigt nur Tatsachen aus
+  dem Eintrag (`standZeilen`: Stand, Zuletzt, Nicht abgeschlossen, Ort, Dateien, Offen, Start, Prüfung), die Herkunft („Aus „<Chat>““ bzw.
+  „Chat gelöscht“ – der Eintrag bleibt, weil die Dateien bleiben) und die Knöpfe „Weiterbauen“, „Bearbeiten“, „Vergessen“. Arbeitsstände
+  aus Chats ohne Ordner stehen in der eigenen Gruppe „Ohne Projektordner gebaut“, nicht unter „Überall“.
+- **Schalter „In jedem Chat zeigen“** auf jeder anderen Karte (PC und App): setzt bzw. löscht `art: 'benutzer'` über `MEMORY_UPDATE`. Bei einem
+  älteren Eintrag, den `klasse` nur am Zeichen „regel“ als Eintrag des Benutzers erkennt, fällt beim Ausschalten auch dieses Zeichen weg; zieht
+  so ein Eintrag über „Gilt für“ in ein Projekt, bekommt er `art: 'benutzer'`, damit er einer bleibt. Die Zeile zeigt rechts „in jedem Chat“
+  bzw. „passt nicht mehr hinein“ (`ohnePlatz`: zusammen höchstens `UEBERBLICK_BENUTZER_MAX` Zeichen je Ort).
+- **Knopf „Weiterbauen“** (PC: `state/weiterbauen.ts`, App: `state/weiterbau.ts` und `ui/gehen.ts`): neuer Chat am Ort der Arbeit, am
+  Eingabefeld hängt „Gedächtnis: <Titel>“. Beim Senden trägt `RUN_START` das freiwillige Feld `gedaechtnisEintrag` (Kennung); der Hauptprozess
+  legt den Eintrag als Anhang bei (`gedaechtnisAnhang`, derselbe Text wie beim Nachlesen, `path: 'gedaechtnis:<id>'`). Er hängt an genau einer
+  Nachricht. Projekt-Eintrag: Chat in diesem Ordner. Eintrag ohne Ordner: Chat ohne Ordner; `SESSION_CREATE` bekommt ebenfalls nur die Kennung
+  und nimmt den vorhandenen Ordner `workspace/<Tag>` wieder (`arbeitsordnerVon`: nie ein Ordner außerhalb von `workspace/`; gibt es ihn nicht
+  mehr, gilt der Ordner von heute). Es entsteht kein Projekt. Ein älterer PC überliest beide Felder, eine ältere App schickt sie nicht.
+- **Texte:** unter der Liste „Jeder neue Chat bekommt eine kurze Übersicht: deine Einträge und was in seinem Ordner gebaut wurde. Alles andere
+  findet das Modell über die Suche.“; „Erinnert“ im Chat: „Vom Modell im Gedächtnis nachgelesen“; Fortschrittszeile `known_fix`: „Diese Meldung
+  gab es hier schon“; Laufende `tools_refused`: „… obwohl eines deiner Stichwörter sie für diesen Auftrag sperrt.“
+- **Einstellungen:** Nicht mehr gezeigt und nicht mehr gelesen, eine Ausgabe lang im Schema geduldet: `agent.autoLearn`,
+  `agent.reflectionLearn`, `agent.reproFirst`, `agent.scout`, `knowledge.autoSearch`, `knowledge.autoSearchStrict`
+  (`test/w74-einstellungen.test.tsx`, Liste `ENTFALLEN`; `docs/design/einstellungen-umzug.md` nennt sie „entfallen (Welle 85)“). Neue Hilfetexte
+  für „Nachdenken anpassen“, „Tests schützen“, „Stichwörter erkennen“, „Bekannte Lösungen nennen“.
+- **Hilfe „Stichwörter“ (PC und App):** nennt nur noch, was Forge ausführt: `@datei`, `#Name`, `github:owner/repo`, „Prüfbefehl: …“, eigene
+  Stichwörter, /-Befehle. Dateinamen im Fließtext, „Wissen: Name“ und GitHub-Adressen stehen nicht mehr darin.
+- **Bilder:** `npm run ui-shots -- <Ordner> --nur=gedaechtnis-gebaut,gedaechtnis-gebaut-hell,weiterbauen,weiterbauen-hell`.
+- Tests: `test/w85-oberflaeche.test.tsx`, `mobile/test/w85-weiterbauen.test.ts`.
+
+### Gegenprobe (Welle 85)
+
+- **Knöpfe am Handy bleiben Befehle:** `OffeneNachricht.fortsetzen` merkt sich „Weitermachen“ bzw. „Anders versuchen“. Kam der Knopfdruck
+  nicht am PC an, schickt „Noch einmal senden“ das Feld wieder mit; nach einem Stopp vor der Zustellung wandert der Text nicht ins
+  Eingabefeld (dort wäre er nur noch ein getipptes Wort). Test: `mobile/test/w85-knopf-neu-senden.test.ts`.
+- **Echter alter Chat:** `test/fixtures/w85-alter-chat.json` ist ein Chat, den der Code vor Welle 85 (Stand 376aa31) geschrieben hat:
+  Verlauf, eingefrorener Anfang, letzte Anfrage, Gedächtnis-Ordner; erfundene Daten, Pfade als `@@CWD@@`/`@@DATEN@@`.
+  `test/w85-alter-chat-echt.test.ts` setzt ihn mit dem heutigen Code fort: Systemprompt, Werkzeugliste und jede alte Nachricht kommen
+  Zeichen für Zeichen wieder, Neues hängt nur hinten an; der alte Gedächtnis-Ordner bleibt beim Laden und nach einem Auftrag Datei für Datei gleich.
+- **Wörter tauschen:** `test/w85-gegenprobe-tausch.test.ts` schickt 22 Sätze mit allem eingeschaltet (Gedächtnis mit passenden Wörtern,
+  Wissensquelle, Etappen, Gegenlesen, Titel) als erste und als spätere Nachricht: die Anfrage ist bis auf den Satz selbst gleich.
+- **Mitten im Auftrag:** „Antwort zwischendurch“ (3.18a) deutet die Nachricht ebenfalls nicht mehr; `willAufhoeren` und `HARNESS_ZWISCHEN_STOPP` gibt es nicht mehr. Dort bleibt `## Fertig` das
+  Zeichen des Modells für das Ende, weil eine Antwort ohne Werkzeug-Aufruf sonst „geht weiter“ heißt. `sagtZu` liest nur die Antwort des Modells, nie die Worte des Benutzers.

@@ -194,7 +194,7 @@ describe('prompt-start (rein)', () => {
   })
   it('modeNote: auto ohne Vorgeschichte still, zurueck auf auto mit klarer Freigabe', () => {
     expect(modeNote('auto', undefined)).toBe('')
-    expect(modeNote('auto', 'plan')).toContain('Du darfst wieder ändern')
+    expect(modeNote('auto', 'plan')).toBe('[Harness] Modus: auto. Du kannst wieder ändern und ausführen.')
     expect(modeNote('plan', 'plan')).toContain('plan (nur lesen)')
     expect(modeNote('plan', 'auto', true)).toContain('gilt nur für diesen Auftrag')
     expect(modeNote('manual', 'manual')).toBe('')

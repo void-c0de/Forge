@@ -37,7 +37,7 @@ Ordner zum Nachschlagen, Skills, globale Regeln und gelernte Dateien stehen auf 
 | Agent | `agent.outputToFile` | Verhalten, Erweitert › Grenzen › Lange Ausgaben in eine Datei legen |
 | Agent | `agent.finalBuild` | Verhalten, Erweitert › Prüfbefehl › Am Ende einmal ganz bauen |
 | Agent | `agent.errorContext` | Verhalten, Erweitert › Prüfbefehl › Fehlerstelle gleich mitgeben |
-| Agent | `agent.autoLearn` | Wissen & Werkzeuge › Gedächtnis › Aus Aufträgen lernen |
+| Agent | `agent.autoLearn` | entfallen (Welle 85) |
 | Agent | `agent.projectMemory` | Wissen & Werkzeuge, Erweitert › Lernen › FORGE.md des Projekts benutzen |
 | Agent | `agent.ruleFiles` | Wissen & Werkzeuge, Erweitert › Lernen › Weitere Regeldateien benutzen |
 | Agent | `agent.readBudget` | Verhalten, Erweitert › Grenzen › Lesen ohne Änderung |
@@ -54,10 +54,10 @@ Ordner zum Nachschlagen, Skills, globale Regeln und gelernte Dateien stehen auf 
 | Qualität | `agent.projectToolPath` | Verhalten, Erweitert › Grenzen › Werkzeuge aus dem Projekt nehmen |
 | Qualität | `agent.prueferRegression` | Verhalten, Erweitert › Tests und zweite Prüfung › Diese Tests immer mitlaufen lassen |
 | Qualität | `agent.testGuard` | Verhalten, Erweitert › Tests und zweite Prüfung › Tests schützen |
-| Qualität | `agent.reproFirst` | Verhalten, Erweitert › Tests und zweite Prüfung › Fehler erst zeigen, dann beheben |
+| Qualität | `agent.reproFirst` | entfallen (Welle 85) |
 | Qualität | `agent.effortHints` | Modell › Nachdenken › Nachdenken anpassen |
 | Qualität | `agent.reflection` | Verhalten, Erweitert › Tests und zweite Prüfung › Nach Rot erst die Ursache nennen |
-| Qualität | `agent.reflectionLearn` | Wissen & Werkzeuge, Erweitert › Lernen › Aus falschen Vermutungen lernen |
+| Qualität | `agent.reflectionLearn` | entfallen (Welle 85) |
 | Qualität | `agent.notes` | Verhalten, Erweitert › Grenzen › Notizblock für das Modell |
 | Qualität | `agent.tieredVerify` | Verhalten, Erweitert › Prüfbefehl › Erst das Schnelle prüfen |
 | Qualität | `agent.repoMap` | Wissen & Werkzeuge, Erweitert › Lernen › Übersicht des Projekts |
@@ -92,8 +92,8 @@ Ordner zum Nachschlagen, Skills, globale Regeln und gelernte Dateien stehen auf 
 | Wissen | `knowledge.maxResults` | Wissen & Werkzeuge, Erweitert › Nachschlagen › Treffer je Suche im Wissen |
 | Wissen | `knowledge.chunkChars` | Wissen & Werkzeuge, Erweitert › Nachschlagen › Länge eines Abschnitts |
 | Wissen | `knowledge.maxFileKb` | Wissen & Werkzeuge, Erweitert › Nachschlagen › Größte Datei |
-| Wissen | `knowledge.autoSearch` | Wissen & Werkzeuge › Gedächtnis › Vor dem Auftrag nachschlagen |
-| Wissen | `knowledge.autoSearchStrict` | Wissen & Werkzeuge, Erweitert › Nachschlagen › Nur klar Passendes beilegen |
+| Wissen | `knowledge.autoSearch` | entfallen (Welle 85) |
+| Wissen | `knowledge.autoSearchStrict` | entfallen (Welle 85) |
 | Wissen | `memory.learnDir` | Wissen & Werkzeuge, Erweitert › Lernen › Lernordner |
 | Wissen | `memory.learnOnStart` | Wissen & Werkzeuge, Erweitert › Lernen › Lernordner beim Start lesen |
 | Wissen | `memory.registerAsKnowledge` | Wissen & Werkzeuge, Erweitert › Lernen › Lernordner auch zum Nachschlagen |

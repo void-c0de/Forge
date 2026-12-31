@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MemoryStore, words, formatForPrompt } from '@core/memory/store'
+import { MemoryStore, words } from '@core/memory/store'
 import { rememberTool } from '@core/tools/remember'
 import { buildSystemPrompt } from '@core/prompts/system'
 import type { ToolContext } from '@core/types'
@@ -51,18 +51,6 @@ describe('MemoryStore', () => {
     expect((await readdir(dir)).filter((f) => f.endsWith('.md'))).toHaveLength(2)
   })
 
-  it('recall findet nach Wortueberschneidung, bevorzugt das Projekt, zaehlt uses', () => {
-    const m = new MemoryStore(() => dir)
-    const a = m.remember({ title: 'initializer_list hat kein empty()', body: 'size()', tags: ['c++'], project: 'C:\\andere' })
-    const b = m.remember({ title: 'initializer_list: size() statt empty()', body: 'gleiches Thema', tags: ['c++'], project: 'C:\\proj' })
-    m.remember({ title: 'npm test hängt', body: 'vitest run', tags: ['vitest'] })
-    const r = m.recall('Warum meckert der Compiler bei initializer_list und empty()?', 'C:\\proj')
-    expect(r.map((p) => p.id)).toEqual([b.id, a.id])
-    expect(m.get(b.id)?.uses).toBe(1)
-    expect(m.recall('etwas ganz anderes', null)).toEqual([])
-    expect([...words('Der Fehler ist in std::format – siehe CMake!')]).toEqual(['fehler', 'std::format', 'siehe', 'cmake'])
-  })
-
   it('importLoose nimmt von Hand angelegte .md-Dateien auf', async () => {
     await writeFile(join(dir, 'deadbeef.md'), '# Handgeschrieben\n\n- tags: notiz, test\n\nInhalt hier.\n')
     const m = new MemoryStore(() => dir)
@@ -71,17 +59,6 @@ describe('MemoryStore', () => {
     expect(m.importLoose()).toBe(0)
   })
 
-  it('formatForPrompt bleibt knapp; Systemprompt enthaelt Gedaechtnis-Block nur wenn vorhanden', () => {
-    const m = new MemoryStore(() => dir)
-    const p = m.remember({ title: 'Regel A', body: 'Sehr '.repeat(100) + 'lang.', tags: [] })
-    const txt = formatForPrompt([p], 200)
-    expect(txt.startsWith('- Regel A: Sehr Sehr')).toBe(true)
-    expect(txt.length).toBeLessThanOrEqual(260)
-    expect(formatForPrompt([])).toBe('')
-    expect(buildSystemPrompt('C:\\p', 'npm test')).not.toContain('Gedächtnis aus früheren Sitzungen')
-    expect(buildSystemPrompt('C:\\p', 'npm test', txt)).toContain('Gedächtnis aus früheren Sitzungen (beachte diese Regeln):\n- Regel A')
-    expect(buildSystemPrompt('C:\\p', 'npm test')).toContain('rufe remember auf')
-  })
 })
 
 describe('remember-Tool', () => {
@@ -101,10 +78,10 @@ describe('remember-Tool', () => {
     const fence = await rememberTool.run({ title: 'main.cpp', body: ['```cpp', 'int main(){}', '```'].join('\n') }, ctx(m))
     expect(fence.ok).toBe(false)
     expect(fence.output).toContain('Code-Block')
-    const many = await rememberTool.run({ title: 'datei', body: Array.from({ length: 12 }, (_, i) => `zeile ${i}`).join('\n') }, ctx(m))
+    const many = await rememberTool.run({ title: 'datei', body: Array.from({ length: 16 }, (_, i) => `zeile ${i}`).join('\n') }, ctx(m))
     expect(many.ok).toBe(false)
     expect(many.output).toContain('Zeilen')
-    const long = await rememberTool.run({ title: 'lang', body: 'x'.repeat(601) }, ctx(m))
+    const long = await rememberTool.run({ title: 'lang', body: 'x'.repeat(1501) }, ctx(m))
     expect(long.ok).toBe(false)
     expect(long.output).toContain('Zeichen')
     expect(m.list()).toHaveLength(0)

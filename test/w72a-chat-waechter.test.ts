@@ -155,7 +155,7 @@ describe('Waechter: ein Chat, ein Prompt-Anfang', () => {
     expect(count('das Werkzeug mcp ist jetzt verfügbar')).toBe(1)
     expect(count('höchstens 12 Lesevorgänge hintereinander')).toBe(1)
     expect(count('[Harness] Modus: plan')).toBe(1)
-    expect(count('[Harness] Modus: nur lesen')).toBe(1)
+    expect(count('[Harness] Modus: nur lesen')).toBe(0) // Welle 85: „Nur lesen“ im Satz ist kein Befehl mehr, das Modell liest es selbst
     const events = h.events.filter(([c]) => c === 'run:event').map(([, p]) => p as RunEvent)
     expect(events.filter((e) => e.type === 'compressed')).toEqual([])
   }, 60_000)

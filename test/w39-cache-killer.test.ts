@@ -10,7 +10,6 @@ import { ForgeAgent } from '../src/core/agent'
 import { resetEngineRegistry } from '../src/core/llm/engine'
 import { onSlotChange, resetKvRegistry, type SlotChange } from '../src/core/llm/kvcache'
 import { MemoryStore } from '../src/core/memory/store'
-import { RunLearnLog } from '../src/core/memory/learn'
 import { SettingsSchema, TASKS_TOOL, type ChatMessage, type ModelConfig, type PrueferState, type RunEvent, type RunOptions, type TrustReport } from '../src/core/types'
 import { createIdleGate } from '../src/main/idle-gate'
 import { createGpuSlot, runPreemptible } from '../src/main/gpu-slot'
@@ -166,68 +165,6 @@ describe('Punkt 1: automatischer Pruefer ohne Slot-Speicher erst im Leerlauf, ve
 })
 
 // ---------------------------------------------------------------------------------------------------------------------------
-describe('Punkt 2: Lernen am Laufende ohne fremdes Praefix und nur, wenn etwas behoben wurde', () => {
-  const ev = (e: unknown): RunEvent => e as RunEvent
-  it('shouldLearn: Routine-Lauf (2 Dateien, alles gruen) lernt nicht mehr; rot -> gruen bzw. Korrektur schon; strikt nur das', () => {
-    const routine = new RunLearnLog()
-    routine.observe(ev({ type: 'file_changed', runId: 'r', path: 'a.ts' }))
-    routine.observe(ev({ type: 'file_changed', runId: 'r', path: 'b.ts' }))
-    routine.observe(ev({ type: 'verify_result', runId: 'r', ok: true, output: 'ok' }))
-    expect(routine.shouldLearn()).toBe(false)
-
-    const fixed = new RunLearnLog()
-    fixed.observe(ev({ type: 'verify_result', runId: 'r', ok: false, output: 'FAIL: erfunden' }))
-    fixed.observe(ev({ type: 'tool_call', runId: 'r', call: { id: 'c1', name: 'write_file', arguments: { path: 'a.ts', content: 'x' } } }))
-    fixed.observe(ev({ type: 'tool_result', runId: 'r', callId: 'c1', name: 'write_file', ok: true, output: 'geschrieben' }))
-    fixed.observe(ev({ type: 'file_changed', runId: 'r', path: 'a.ts' }))
-    fixed.observe(ev({ type: 'verify_result', runId: 'r', ok: true, output: 'ok' }))
-    expect(fixed.fixedRedToGreen()).toBe(true)
-    expect(fixed.shouldLearn(true)).toBe(true)
-
-    const corrected = new RunLearnLog()
-    corrected.observe(ev({ type: 'steer', runId: 'r', id: 'x', text: 'Nein, nimm die andere Datei.', state: 'injected' }))
-    corrected.observe(ev({ type: 'file_changed', runId: 'r', path: 'a.ts' }))
-    expect(corrected.shouldLearn(true)).toBe(true)
-
-    const guarded = new RunLearnLog()
-    guarded.observe(ev({ type: 'loop_guard', runId: 'r', kind: 'critic', detail: 'Mangel' }))
-    guarded.observe(ev({ type: 'file_changed', runId: 'r', path: 'a.ts' }))
-    expect(guarded.shouldLearn()).toBe(true) // Gruendlich: Waechter/Kritiker musste eingreifen
-    expect(guarded.shouldLearn(true)).toBe(false) // Schnell: nur rot -> gruen
-  })
-
-  it('Verlauf an der Kompressionsgrenze: kein Lernaufruf mit eigenem kurzen Prompt (verdraengte sonst den ganzen Slot)', async () => {
-    const memDir = await mkdtemp(join(tmpdir(), 'forge-w39-mem-'))
-    try {
-      const VERIFY = `node -e "const f=require('fs').readFileSync('a.txt','utf8');if(!f.includes('drei')){console.error('FAIL: drei fehlt');process.exit(1)}"`
-      const longEnd: MockTurn = { content: '## Fertig\n- drei ergänzt\n' + Array.from({ length: 400 }, (_, i) => `Erfundene Erklärung Nummer ${i}. `).join('') } // nummeriert: 400-mal derselbe Satz waere eine Schleife (Welle 78)
-      const script = (): MockTurn[] => [w('a.txt', 'eins\nzwei\n'), v, w('a.txt', 'eins\ndrei\n'), v, longEnd, { content: 'REGEL: erfunden' }, { content: 'REGEL: erfunden' }]
-      // 1) ohne Grenze: gemessener Stand vor der Schlussantwort; gelernt wird als Fortsetzung (kein fremder Prompt)
-      srv = await startMockServer(script())
-      const ev1 = await runWith(new ForgeAgent(), baseOpts(srv.url, { verifyCommand: VERIFY, memory: new MemoryStore(() => memDir), autoLearn: true }))
-      // Stand vor dem letzten Request (Prognose = vor dem Senden), also ohne die lange Schlussantwort
-      const used = ev1.filter((e) => e.type === 'context_stats').map((e) => (e as Extract<RunEvent, { type: 'context_stats' }>).stats).filter((st) => !!st.pendingCache).at(-1)!.usedTokens
-      expect(srv.requests.some(foreignLearn)).toBe(false)
-      expect(srv.requests.some((r) => json(r.body.messages).includes('[Harness] Lernspeicher'))).toBe(true)
-      await srv.close()
-      // 2) Grenze knapp ueber dem Stand vor der Schlussantwort: danach passt der Verlauf nicht mehr -> nicht lernen statt fremd
-      resetKvRegistry()
-      srv = await startMockServer(script())
-      const pct = ((used + 800) / 98304) * 100
-      const seen: SlotChange[] = []
-      const off = onSlotChange((c) => seen.push(c))
-      const ev2 = await runWith(new ForgeAgent(), baseOpts(srv.url, { verifyCommand: VERIFY, memory: new MemoryStore(() => mkdtempSync(join(tmpdir(), 'forge-w39-mem2-'))), autoLearn: true, compressThresholdPct: pct }))
-      off()
-      expect(ev2.some((e) => e.type === 'done' && e.status === 'success')).toBe(true)
-      expect(srv.requests.some(foreignLearn)).toBe(false)
-      expect(seen.some((c) => c.tag === 'Lernen')).toBe(false)
-      expect(seen.every((c) => !c.displaced)).toBe(true)
-    } finally {
-      await rm(memDir, { recursive: true, force: true })
-    }
-  }, 60_000)
-})
-
 // ---------------------------------------------------------------------------------------------------------------------------
 describe('Punkt 3: komprimierter Stand ueberlebt einen Neustart', () => {
   const bigHistory = (): ChatMessage[] => {

@@ -3,7 +3,8 @@ import type { MemoryPoint } from '../../../../core/types'
 import type { IconName } from '../ui/Icon'
 
 /** Art eines Eintrags in Worten; dieselbe Einteilung im Chat und auf der Seite Gedaechtnis. */
-export function artVon(p: Pick<MemoryPoint, 'tags'>): { name: 'Lösung' | 'Fakt' | 'Regel'; symbol: IconName } {
+export function artVon(p: Pick<MemoryPoint, 'tags' | 'art'>): { name: 'Gebaut' | 'Lösung' | 'Fakt' | 'Regel'; symbol: IconName } {
+  if (p.art === 'stand') return { name: 'Gebaut', symbol: 'box' } // Welle 85: Arbeitsstand, den Forge nach einem Auftrag festhält
   const t = p.tags.map((x) => x.toLowerCase())
   if (t.some((x) => x === 'compiler' || x === 'lösung' || x.startsWith('fehler'))) return { name: 'Lösung', symbol: 'check' }
   if (t.some((x) => x === 'fakt' || x === 'link')) return { name: 'Fakt', symbol: 'note' }

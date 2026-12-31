@@ -9,7 +9,7 @@ export const askUserTool: ToolDefinition = {
   kind: 'read',
   noAsk: true,
   description:
-    'Fragt den Benutzer bei echter Mehrdeutigkeit (1–4 Fragen, je 2–4 Optionen; „Sonstiges“ ergänzt Forge). Nicht für Bestätigungen.',
+    'Fragt den Benutzer etwas mit Auswahl (1–4 Fragen, je 2–4 Optionen; „Sonstiges“ ergänzt Forge).',
   parameters: {
     type: 'object',
     properties: {

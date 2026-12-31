@@ -4,7 +4,7 @@ import { existsSync, statSync } from 'node:fs'
 import { dirname, resolve as resolvePath } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import type { AgentCore, PromptStart, RunTelemetry, PrewarmResult, Attachment, CacheRound, ChatImage, PromptState, WaitPhase, ChatMessage, CompressMethod, ContextStats, ContextWindowSource, Difficulty, EditPreview, ModelConfig, PermissionDecision, RunEndReason, RunEvent, RunOptions, RunTask, SteerMessage, StepExtra, TestCount, ToolCall, ToolContext, ToolResult } from './types'
-import { CACHE_HISTORY_MAX, WAIT_PHASE_END, DEFAULT_CONTEXT_WINDOW, contextLimits, FIND_SYMBOL_TOOL, MCP_TOOL, BROWSER_TOOL, REPOMAP_MIN_FILES, EFFORT_ESCALATE_RED_STREAK, HARNESS_NOTES_PREFIX, NOTES_TOOL, CRITIC_MAX_ROUNDS, HARNESS_TEST_GUARD_PREFIX, REPRO_MAX_REJECTIONS, HARNESS_VERIFY_ID, HARNESS_CONTEXT_PREFIX, HARNESS_FOCUS_PREFIX, HARNESS_LOOP_PREFIX, HARNESS_REREAD_NOTE, HARNESS_STAGE_PREFIX, HARNESS_SYNTAX_PREFIX, HARNESS_LSP_PREFIX, HARNESS_NO_TOOLS, READ_TOOLS, TASKS_TOOL, VERIFY_NEUTRAL, HARNESS_NUDGE, NUDGE_MAX, HARNESS_TODO_PREFIX, HARNESS_TOOLCALL_PREFIX, RUN_END_HEADING, isVerifyTimeoutOutput, HARNESS_STEER_NOTE, HARNESS_STEER_QUESTION_NOTE, HARNESS_STEER_PREFIX, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_WEITER, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_OFFEN, HARNESS_PARTIAL_PREFIX, HARNESS_COMPILE_PREFIX, SYNTAX_MAX_REJECTIONS } from './types'
+import { CACHE_HISTORY_MAX, WAIT_PHASE_END, DEFAULT_CONTEXT_WINDOW, contextLimits, FIND_SYMBOL_TOOL, MCP_TOOL, BROWSER_TOOL, REPOMAP_MIN_FILES, EFFORT_ESCALATE_RED_STREAK, HARNESS_NOTES_PREFIX, NOTES_TOOL, CRITIC_MAX_ROUNDS, HARNESS_TEST_GUARD_PREFIX, HARNESS_VERIFY_ID, HARNESS_CONTEXT_PREFIX, HARNESS_LOOP_PREFIX, HARNESS_REREAD_NOTE, HARNESS_STAGE_PREFIX, HARNESS_SYNTAX_PREFIX, HARNESS_LSP_PREFIX, HARNESS_NO_TOOLS, READ_TOOLS, TASKS_TOOL, VERIFY_NEUTRAL, HARNESS_NUDGE, NUDGE_MAX, HARNESS_TODO_PREFIX, HARNESS_TOOLCALL_PREFIX, RUN_END_HEADING, isVerifyTimeoutOutput, HARNESS_STEER_NOTE, HARNESS_STEER_PREFIX, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_WEITER, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_OFFEN, HARNESS_PARTIAL_PREFIX, HARNESS_COMPILE_PREFIX, SYNTAX_MAX_REJECTIONS } from './types'
 import { chatCompletion, chatCompletionWithRetry, requestScope, type SentRequest, isContinuableLlmError, isRetryableLlmError, pendingPathFromArgs, familyOf, listModels as llmListModels, probeContextWindow as llmProbe, probeContextWindowPatient as llmProbePatient, probeContextWindowStrict as llmProbeStrict, LlmHttpError, LlmStreamError, promptWasIngested, requestSegments, slotKey, contextOverflowInfo, type CompletionResult, type PromptProgress } from './llm/openai-client'
 import { phaseLabel, watchWait } from './llm/wait-watch'
 import { CACHE_MISS_MIN_TOKENS, comparePrompts, describeRequest, judgeCache, lastForTag, lastOnSlot, predictCache, slotReuse, onlyAppends, totalTokens, type CacheHint, type RamCheck } from './llm/kvcache'
@@ -13,7 +13,6 @@ import { HYBRID_CHECKPOINT_STEP, isHybridModel } from './llm/model-caps'
 import { hasToolCallMarkup, parseToolCallsFromText } from './llm/toolcall-parser'
 import { isTodoFlag, openTaskTitles, parseTasks } from './tools/set_tasks'
 import { ALL_TOOLS, toOpenAiTools, dispatchTool, getTool, callKind, planRefusal } from './tools/registry'
-import { runScout } from './context/scout'
 import { nachgereicht, RunTelemetryTracker } from './telemetry'
 import { kontextTeile } from './lauf-zahlen'
 import { adaptiveThinkingBudget } from './llm/thinking-budget'
@@ -37,40 +36,40 @@ import { fullNoVerifyNote } from './tools/verify'
 import { proposalOutput } from './tools/propose_verify'
 // Welle 9 CORE-A: Fehlerstellen bei verify rot, Syntaxpruefung nach write/edit
 import { parseErrorSites, formatErrorContext } from './verify/errorsites'
-import { researchContextHint, runErrorWebAssist, stuckWebNudge } from './verify/web-assist'
+import { runErrorWebAssist } from './verify/web-assist'
 import { syntaxCheck, finalBuildPlan, runFinalBuild, verifyCoversBuild, FINAL_BUILD_TIMEOUT_SEC } from './tools/syntax'
 import { buildSystemPrompt } from './prompts/system'
 import { nachfrageBeenden, TITEL_ANTWORT_TOKENS, TITEL_FRIST_MS, takeTitleTags, titelAusAntwort, TitleTagStream, withTitleTag, type TitelAntwort } from './title-tag'
-import { imKernGleich, Nachsprechen, nichtsNeues } from './wiederholung'
+import { Nachsprechen, nichtsNeues } from './wiederholung'
 import { darfUnterbrechen, sagtZu, leseZeilen, mitZeilen, offeneWuensche, rundenphase, ZeilenFilter, ZWISCHEN_SAMMELN_MAX_MS, ZWISCHEN_SAMMELN_MS, ZWISCHEN_UNTERBRECHEN_MAX, type Wunsch, type WunschStand, type Zeilen } from './zwischen'
 import { aufgabeMitZitat, eigeneWorte, zitateGueltig } from './zitat'
 import { fehlerInWorten, fehlerKurz } from './llm/fehlertext'
-import { SUMMARY_TAG, visibleUserText } from './prompts/harness-display'
+import { SUMMARY_TAG } from './prompts/harness-display'
 import { vermerkFuer, type Schnitt } from './prompts/schnitt'
 // Welle 78: Bremse gegen Text, der sich innerhalb einer Antwort endlos wiederholt
 import { gebremst, type GebremsteAntwort } from './llm/gebremst'
-import { klingtFertig, verlangtWiederholung, WIEDERHOLUNG_ENDE, WIEDERHOLUNG_HALT, wiederholungsHinweis } from './review/text-wiederholung'
-import { hasAuftragVerb } from './prompts/directive-patterns'
-import { parseDirectives, resolveFileRefs, directivesNote, isSmallTalk, SMALLTALK_NOTE } from './prompts/directives'
+import { klingtFertig, WIEDERHOLUNG_ENDE, WIEDERHOLUNG_HALT, wiederholungsHinweis } from './review/text-wiederholung'
+import { parseDirectives, directivesNote } from './prompts/directives'
+import { isSmallTalk } from './title-plauderei'
 import { githubOverview, parseRepoRef } from './tools/github'
 import { DEFAULT_WEB } from './tools/web_search'
 import { formatDocHits } from './tools/search_docs'
-import { formatForPrompt, selectForTask } from './memory/store'
-import { knowledgePromptParts } from './knowledge/index'
+import { gedaechtnisBlock, immerNeuigkeiten, immerStand, UEBERBLICK_KOPF } from './memory/uebersicht'
+import { knowledgePromptBlock } from './knowledge/index'
 import { skillsPromptBlock } from './skills/index'
-import { detectProjectKind, describeChange, errorKey, learnFromFix, learnFromRun, RunLearnLog, LEARN_TAG, type LearnInput, type LearnConversation } from './memory/learn'
-import { readProjectMemory, projectMemoryBlock, appendLearned } from './memory/project'
+import { coreErrorText, describeChange, errorKey } from './memory/learn'
+import { standVon } from './memory/standtext'
+import { readProjectMemory, projectMemoryBlock } from './memory/project'
 import { knownState, modeNote, promptChanges, promptStateOf, HARNESS_NEW_PREFIX, type PromptFacts } from './prompts/prompt-start'
 import { estimateMessagesTokens, estimateMessageTokens, estimateTokens } from './context/tokens'
 import { auftragVon, compactHistory, dropToolOutputs, summarize, taskTextOf, OUTLINE_PREFIX, KEEP_TOOL_ROUNDS } from './context/compressor'
 import { normPathForCompare } from './platform'
 // Welle 12a: Kritiker-Runde, Test-Waechter, erst reproduzieren
 import { buildChangeDiff, criticFindingNote, criticPrompt, diffRedFlags, parseCriticVerdict, changeSummary, splitKnownChanges, CRITIC_THINK_BUDGET, type FileChange } from './review/critic'
-import { checkTestGuard, deletedTestFilesByCommand, mergeBaseline, parseTestCount, userAllowsTestRemoval } from './verify/testguard'
-import { isFixIntent, REPRO_NOTE, reproRejectNote, ReproTracker } from './verify/repro'
+import { checkTestGuard, deletedTestFilesByCommand, mergeBaseline, parseTestCount } from './verify/testguard'
 import { verifyTarget } from './tools/verify'
 // Welle 12b: Denkaufwand je Schwierigkeit, Reflexion nach rot, Notizblock
-import { difficultyLabel, effortFromHistory, effortNote, escalateNote, estimateDifficulty, maxDifficulty, type DifficultyEstimate } from './prompts/effort'
+import { escalateNote } from './prompts/effort'
 import { parseReflection, REFLECT_HELD_FINISH, REFLECT_MISSING, REFLECT_REQUEST, repeatedHypothesisNote, sameHypothesis } from './review/reflection'
 import { notesBlock } from './tools/notes'
 import { TOOL_OFF } from './tools/tool-off'
@@ -78,12 +77,10 @@ import { TOOL_OFF } from './tools/tool-off'
 import { detectTiers, runTiers } from './verify/tiers'
 import { trimOutput } from './tools/output'
 import { ReadLedger, toolOutputInContext } from './context/read-ledger'
-import { getRepoMap, markRepoFileDirty, repoMapBlock } from './context/repomap'
+import { getRepoMap, markRepoFileDirty, repoMapBlock, REPOMAP_KOPF } from './context/repomap'
 import { findKnownFix, knownFixNote } from './memory/fingerprint'
-import { changedFiles, learnFromReflections, type ReflectionRecord } from './memory/reflection-learn'
 // Welle 14: Hintergrund-Prozesse je Lauf, dauerhafte Freigaben pro Befehlsmuster, Plan -> Umsetzen
 import { BackgroundRegistry } from './tools/background'
-import { GateSkipped } from './llm-gate'
 import { inStep, movedText, type StepScope } from './step-background'
 import { commandOfCall, isReadOnlyCommand } from './permissions'
 import { parsePlanSteps, planNote, planTodos, todosFromPlanNote } from './prompts/plan'
@@ -93,8 +90,7 @@ import { globalRulesBlock, repoRuleFiles, repoRulesBlock, subfolderRules, subRul
 import { afterEditNote, createHookRunner, hookBlockedOutput, hookCommandOf, type HookResult } from './hooks'
 // Welle 18b: Schleifen-Bremse (fast derselbe fehlgeschlagene Schritt bzw. derselbe Gedankensatz ohne Fortschritt)
 import { listProjectFiles, newStrayBinaries, strayNote } from './tools/stray-binaries'
-import { OwnTestTracker, learnOwnTest, ownTestThought } from './memory/own-test-learn'
-import { LoopBrake, LOOP_END_TAIL, LOOP_RETRY_NOTE, LOOP_SKIPPED, LOOP_STOP_AT, commandWrites, isLoopRetryInput, loopBrakeNote, loopCommandOf, loopRepeatNote, loopRepeatStopNote, loopStopNote, loopThoughts, normLoopPath, type LoopObservation } from './review/loop-brake'
+import { LoopBrake, LOOP_END_TAIL, LOOP_RETRY_NOTE, LOOP_SKIPPED, LOOP_STOP_AT, commandWrites, loopBrakeNote, loopCommandOf, loopRepeatNote, loopRepeatStopNote, loopStopNote, loopThoughts, normLoopPath, type LoopObservation } from './review/loop-brake'
 import { gitWorkingTreeNote } from './git/working-tree'
 
 export const HARNESS_REJECT_PREFIX = '[Harness] Abschluss nicht akzeptiert: verify ist nicht grün'
@@ -108,9 +104,9 @@ export { HARNESS_VERIFY_ID }
 const MAX_REJECTIONS = 3
 /** Welle 12a: Dateien bis zu dieser Groesse werden vor der ersten Aenderung fuer Diff/Test-Waechter gemerkt. */
 const SNAPSHOT_MAX_BYTES = 1_000_000
-/** Welle 12a: Ablehnungstext des Test-Waechters. */
+/** Welle 12a/85: Hinweis des Test-Wächters - als Tatsache, einmal je Auftrag; danach gilt die Entscheidung des Modells. */
 export function testGuardNote(reasons: string[]): string {
-  return `${HARNESS_TEST_GUARD_PREFIX}: Abschluss abgelehnt. ${reasons.join(' ')} Tests dürfen nicht gelöscht, übersprungen, fokussiert oder abgeschwächt werden – behebe stattdessen den Code. Stelle die Tests wieder her, führe verify aus und schließe dann ab.`
+  return `${HARNESS_TEST_GUARD_PREFIX}: ${reasons.join(' ')} War das gewünscht, schließ ab; sonst stell sie wieder her.`
 }
 // Welle 8: Standard-Lese-Budget (Lesevorgaenge ohne Aenderung bis zum Hinweis), wenn RunOptions.readBudget fehlt.
 export const DEFAULT_READ_BUDGET = 8
@@ -125,14 +121,14 @@ export function stageNote(i: number, n: number, task: RunTask, done: RunTask[], 
   const prev = done.length ? done.map((d) => `${d.id} ${d.title}: ${d.summary ?? d.status}`).join(' | ') : 'keine'
   // Welle 13c: bei "weiter" die urspruengliche Aufgabe mitgeben (die Etappe sieht sonst nur "weiter"); zweiter Versuch mit Grund
   const orig = o.originalTask ? ` Ursprüngliche Aufgabe: ${o.originalTask}` : ''
-  const retry = o.retry ? ` Zweiter Versuch – der erste endete so: ${o.retry}. Setze die Etappe jetzt wirklich um (Datei ändern); ist keine Änderung nötig, begründe das in ## Fertig.` : ''
+  const retry = o.retry ? ` Zweiter Versuch. Im ersten Versuch: ${o.retry}.` : ''
   // Welle 14: Nachrichten des Benutzers waehrend des Laufs gelten auch fuer spaetere Etappen (frischer Kontext)
   const steer = o.steer?.length ? ` Hinweise des Benutzers während des Laufs: ${o.steer.join(' | ')}.` : ''
   // Pruefung Welle 14: Hintergrund-Prozesse laufen ueber Etappen weiter - die neue Etappe (frischer Kontext) soll sie kennen
   const bg = o.background?.length ? ` Laufende Hintergrund-Prozesse aus früheren Etappen: ${o.background.join(', ')} – weiter mit read_output bzw. stop_process, nicht noch einmal starten.` : ''
   // Welle 84: Wuensche von zwischendurch gehoeren zur Aufgabe - in der Etappe, zu der sie passen, spaetestens in der letzten
   const dazu = o.wuensche?.length ? ` Dazugekommene Wünsche des Benutzers, noch offen: ${o.wuensche.join(' | ')}. ${i === n ? 'Setze sie in dieser Etappe mit um' : 'Setze um, was zu dieser Etappe passt, der Rest folgt'} und nenne jeden umgesetzten mit „Erledigt: “ und denselben Wörtern.` : ''
-  return `${HARNESS_STAGE_PREFIX} ${i}/${n}: ${task.title}. Dateien: ${files}. Erledigte Etappen: ${prev}.${orig}${steer}${dazu}${bg}${retry} Bearbeite NUR diese Etappe (kein set_tasks), schließe sie mit verify grün und ## Fertig ab.`
+  return `${HARNESS_STAGE_PREFIX} ${i}/${n}: ${task.title}. Dateien: ${files}. Erledigte Etappen: ${prev}.${orig}${steer}${dazu}${bg}${retry} Bearbeite nur diese Etappe (kein set_tasks) und prüf sie mit verify.`
 }
 
 // ---- Welle 13c: Abschluss-Semantik ("hoert nicht mehr mittendrin auf") ----
@@ -161,42 +157,11 @@ export function isUserQuestion(content: string): boolean {
   const sentence = last.split(/(?<=[.!:])\s+/).pop() ?? last
   return ASK_WORDS.test(sentence) || ASK_FORMAL.test(sentence)
 }
-/** Absichten, bei denen die Antwort selbst das Ergebnis ist (Frage, Erklaerung, Review, Plan) - Abschluss ohne "## Fertig". */
-const ANSWER_INTENTS = new Set(['question', 'explain', 'review', 'plan', 'knowledgeQ'])
-/** Absichten, die Arbeit am Projekt verlangen (dann gilt auch eine Frage-Form nicht als reine Frage: "kannst du X fixen?").
- *  "broken"/"debug" beschreiben nur einen Zustand - als Frage ("warum geht der Test nicht?") bleibt es eine Frage. */
-const WORK_INTENTS = new Set(['fix', 'feature', 'refactor', 'tests', 'docs', 'perf', 'confirm', 'learn', 'crawl', 'remember'])
-/** Hoefliche Bitte in Frageform ("Kannst du X umbenennen?") ist ein Auftrag, keine Frage. */
-const POLITE_REQUEST = /^\s*(?:bitte\s+)?(?:kannst|könntest|koenntest|würdest|wuerdest|magst|willst|could|can|would)\s+(?:du|you)(?![\p{L}])/iu
-/** Reine Frage/Erklaerung ohne Arbeitsauftrag (die Antwort beendet den Lauf). */
-export function isAnswerOnlyRequest(userInput: string, intents: readonly string[]): boolean {
-  if (intents.some((i) => WORK_INTENTS.has(i))) return false
-  if (intents.some((i) => ANSWER_INTENTS.has(i))) return true
-  return /\?\s*$/.test(userInput.trim()) && !POLITE_REQUEST.test(userInput)
-}
 /** Kuendigt die Antwort weitere Arbeit an ("Ich schaue mir das an", "Als Nächstes …")? Dann ist sie kein Ende. */
 const ANNOUNCES = /(?:^|[^\p{L}])(?:ich (?:werde|schaue|sehe|pr(?:ü|ue)fe|lese|suche|beginne|starte|mache|passe|(?:ä|ae)ndere|baue|erstelle|behebe|lege|teste|beende|f(?:ü|ue)hre|k(?:ü|ue)mmere)|schau(?:e)? ich|(?:ä|ae)ndere ich|als n(?:ä|ae)chstes|zuerst|im n(?:ä|ae)chsten schritt|let me|i(?:'|’)?ll|i will|next,? i)(?![\p{L}])/iu
-/**
- * Welle 73: Ist die Antwort ohne Tool-Aufruf einfach eine Antwort? Ja, wenn in diesem Lauf noch nichts getan wurde, die Nachricht keinen
- * Auftrag nennt und die Antwort keine Arbeit ankündigt. Vorher bekam jede nicht erkannte Begrüßung ("hallo moiin") den Hinweis
- * "Kein Tool-Call - schreibe ## Fertig": eine ganze Modellrunde extra und ein "Fertig – verify grün" unter dem Gruß.
- */
-export function isPlainChat(userInput: string, intents: readonly string[], answer: string): boolean {
-  if (!answer.trim() || intents.some((i) => WORK_INTENTS.has(i)) || POLITE_REQUEST.test(userInput)) return false
-  return !hasAuftragVerb(userInput) && !ANNOUNCES.test(answer)
-}
-/** Offene Punkte im Notizblock: unerledigte Checkboxen ("- [ ] ...") und Zeilen "TODO ...". */
-export function openNoteItems(notes: string): string[] {
-  const out: string[] = []
-  for (const l of notes.split('\n')) {
-    const m = /^\s*(?:[-*+]|\d+[.)])\s*\[\s\]\s*(.+)$/.exec(l) ?? /^\s*(?:[-*+]\s*)?TODO\b[:\s-]*(.+)$/.exec(l)
-    if (m && m[1].trim()) out.push(`Notizblock: ${m[1].trim().slice(0, 160)}`)
-  }
-  return out
-}
-/** Harness-Ablehnung bei offenen Punkten. */
+/** Welle 85: offene Punkte der eigenen Liste - einmal je Auftrag als Tatsache; danach gilt die Entscheidung des Modells. */
 export function openTodoNote(items: string[]): string {
-  return `${HARNESS_TODO_PREFIX}: Abschluss nicht akzeptiert – diese Punkte sind noch offen:\n${items.map((x) => `- ${x}`).join('\n')}\nArbeite sie jetzt ab (nächster Tool-Call im selben Schritt) und hake sie danach ab (set_tasks mit todo=true und status done bzw. Notizblock aktualisieren). Ist ein Punkt überflüssig, setze ihn auf done und begründe das in ## Fertig.`
+  return `${HARNESS_TODO_PREFIX}: In deiner Liste noch offen: ${items.join('; ')}. Sind sie erledigt, hake sie ab; bleiben sie offen, sag es dem Benutzer.`
 }
 /** Hinweis bei unvollstaendigem/unlesbarem Tool-Aufruf (Text-Fallback oder abgeschnittene JSON-Argumente). */
 export function toolCallIssueNote(what: string): string {
@@ -208,7 +173,7 @@ export interface CompileRedItem { label: string; brief: string; flags?: string }
 export function compileRejectNote(items: CompileRedItem[], n: number, max = SYNTAX_MAX_REJECTIONS): string {
   const list = items.map((x) => `- ${x.label}`).join('\n')
   const body = items.slice(0, 3).map((x) => `### ${x.label}\n${x.brief.slice(0, 2500)}`).join('\n\n')
-  return `${HARNESS_COMPILE_PREFIX}: Abschluss nicht akzeptiert (${n}/${max}) – diese Stellen kompilieren noch nicht:\n${list}\n\n${body}\n\nBehebe die Fehler jetzt mit edit_file (nächster Tool-Call im selben Schritt) und schließe erst danach mit ## Fertig ab.`
+  return `${HARNESS_COMPILE_PREFIX}: Abschluss nicht akzeptiert (${n}/${max}) – diese Stellen kompilieren noch nicht:\n${list}\n\n${body}\n\nBehebe die Fehler jetzt mit edit_file (nächster Tool-Call im selben Schritt).`
 }
 /** Gegenpruefung F1: "geprüft mit -std=c++20 (aus CMakeLists.txt)" - verschiedene Flags der roten Stellen, leer ohne C/C++. */
 export function compileFlagsNote(items: CompileRedItem[]): string {
@@ -225,36 +190,23 @@ export function runEndText(reason: RunEndReason, detail = ''): string {
     case 'guard': return `Der Test-Wächter hat den Abschluss mehrfach abgelehnt${d}.`
     case 'open_todos': return `Punkte der Todo-Liste sind noch offen${d}.`
     case 'no_answer': return `Das Modell hat keine verwertbare Antwort geliefert${d}.`
-    case 'tools_refused': return `Das Modell wollte trotz Begrüßung/Wissensfrage Werkzeuge benutzen${d}.`
+    case 'tools_refused': return `Ein eigenes Stichwort sperrt Werkzeuge für diesen Auftrag; das Modell wollte trotzdem welche benutzen${d}.`
     case 'stage_failed': return `Eine Etappe wurde nicht abgeschlossen${d}.`
     case 'compile_red': return `⚠ Kompilierfehler ungelöst${d} – der Code baut so nicht. Forge hat den Abschluss ${SYNTAX_MAX_REJECTIONS}× abgelehnt.`
     case 'loop': return detail === WIEDERHOLUNG_ENDE ? detail : `Schleife erkannt${d}: Das Modell hat ${LOOP_STOP_AT}× fast denselben fehlgeschlagenen Schritt ohne Fortschritt ausgeführt – Forge hat den Auftrag angehalten.`
   }
 }
-/** Stichwoerter mit Wirkung auf DIESEN Auftrag (nur lesen, Prüfbefehl: …, alles lesen, ohne/in Etappen). Welle 72: sie wirken nur zur
- *  Laufzeit (Tool-Sperre, Pruefbefehl, Waechter) und stehen als Hinweis an der Nachricht - der Prompt-Anfang bleibt unberuehrt. */
-export function runDirectiveOpts<T extends Pick<RunOptions, 'mode' | 'verifyCommand' | 'readBudget' | 'stages'>>(
-  opts: T,
-  d: { readOnly?: boolean; verifyCommand?: string; readAll?: boolean; stages?: boolean }
-): T {
-  return {
-    ...opts,
-    mode: d.readOnly ? 'plan' : opts.mode,
-    verifyCommand: d.verifyCommand ?? opts.verifyCommand,
-    readBudget: d.readAll ? 0 : opts.readBudget,
-    stages: d.stages ?? opts.stages
-  }
+/** Befehle mit Wirkung auf DIESEN Auftrag (eigenes Stichwort „nur lesen“, „Prüfbefehl: …“). Welle 72: sie wirken nur zur Laufzeit
+ *  (Tool-Sperre, Pruefbefehl) und stehen als Hinweis an der Nachricht - der Prompt-Anfang bleibt unberuehrt. */
+export function runDirectiveOpts<T extends Pick<RunOptions, 'mode' | 'verifyCommand'>>(opts: T, d: { readOnly?: boolean; verifyCommand?: string }): T {
+  return { ...opts, mode: d.readOnly ? 'plan' : opts.mode, verifyCommand: d.verifyCommand ?? opts.verifyCommand }
 }
 /** Welle 18b: Prewarm eines leeren Chats - feste kurze Nutzer-Nachricht, sonst wirft die Jinja-Vorlage "No user query found in
  *  messages" (HTTP 500). Das Praefix bis zum Ende der Tools bleibt identisch zum naechsten echten Request. */
 export const PREWARM_PLACEHOLDER = 'Hallo'
-/** Nutzer-Nachricht ist eine Fortsetzung ("weiter", "ja", "mach weiter") - nicht die eigentliche Aufgabe. */
-function isContinuation(intents: readonly string[]): boolean {
-  return intents.includes('confirm')
-}
 /**
- * Urspruengliche Aufgabe bei "weiter": letzte echte Nutzer-Nachricht im Verlauf, die selbst keine Fortsetzung ist (ohne Anhaenge und
- * Harness-Hinweise). Leer = keine gefunden.
+ * Urspruengliche Aufgabe beim Knopf „Weitermachen“: letzte echte Nutzer-Nachricht im Verlauf, die selbst keine Fortsetzung ist (Merkmal
+ * `fortsetzt` an der Nachricht, Welle 85: kein Wortvergleich mehr - ein getipptes „weiter“ ist eine normale Nachricht). Leer = keine gefunden.
  */
 export function originalTaskFrom(messages: readonly ChatMessage[]): string {
   const i = originalTaskIndex(messages)
@@ -273,9 +225,7 @@ function originalTaskIndex(messages: readonly ChatMessage[]): number {
     // Welle 14: Nachricht waehrend des Laufs (Steuern) ist keine eigene Aufgabe
     if (isSteerMessage(m.content)) continue
     if (!taskTextOf(m.content)) continue
-    const t = eigeneWorte(visibleUserText(m.content).trim(), m.zitate) // ein zitiertes „weiter“ setzt nichts fort
-    if (isContinuation(parseDirectives(t).intents ?? [])) continue
-    if (isLoopRetryInput(t)) continue // Welle 18b: "Weiter – anders versuchen" setzt fort, ist keine eigene Aufgabe
+    if (m.fortsetzt) continue // Knopf „Weitermachen“/„Anders versuchen“ setzt fort, ist keine eigene Aufgabe
     return i
   }
   return -1
@@ -308,14 +258,6 @@ export function resumedTodoList(messages: readonly ChatMessage[]): RunTask[] | n
 export function isSteerMessage(content: string): boolean {
   return content.includes(`\n\n${HARNESS_STEER_PREFIX}`)
 }
-/** Welle 63: Erkennt Zwischenfragen waehrend eines laufenden Auftrags (deterministisch, ohne Modell). */
-export function isSteerQuestion(text: string): boolean {
-  const t = text.trim()
-  if (!t) return false
-  if (t.includes('?')) return true
-  return /^(?:was|warum|wieso|weshalb|wie|wo|woher|wohin|wann|wer|welch\w*|kannst\s+du|hast\s+du|ist\s+|sind\s+|gibt\s+es|stimmt|erkl(?:ä|ae)r|zeig\s+mir|what|why|how|where|when|who|which|can\s+you|did\s+you|does\s+)\b/i.test(t)
-}
-
 /** Welle 14/63: Nutzer-Nachricht fuer eine Steuer-Nachricht (Text + unsichtbarer Harness-Hinweis + Anhaenge). */
 export function steerMessage(s: SteerMessage, resumeHint?: string, zwischen?: 'antwort' | 'mehr' | 'start'): ChatMessage {
   const names = (s.attachments ?? []).filter((a) => !a.image).map((a) => a.name)
@@ -323,9 +265,7 @@ export function steerMessage(s: SteerMessage, resumeHint?: string, zwischen?: 'a
   const raw = s.text.trim()
   const baseNote = zwischen && zwischen !== 'start' // Welle 84: gleich beantworten, dann weiterarbeiten ('start': es lief noch keine Runde)
     ? zwischen === 'mehr' ? HARNESS_ZWISCHEN_MEHR : `${HARNESS_ZWISCHEN_NOTE}${resumeHint ? `\n(Letzter Schritt: ${resumeHint})` : ''}`
-    : isSteerQuestion(eigeneWorte(raw, s.zitate)) // die Notiz am Zitat zaehlt mit
-    ? (resumeHint ? `${HARNESS_STEER_QUESTION_NOTE} (Laufender Stand: ${resumeHint})` : HARNESS_STEER_QUESTION_NOTE)
-    : HARNESS_STEER_NOTE
+    : HARNESS_STEER_NOTE // Welle 85: ein Satz für alles - ob es eine Frage ist, entscheidet das Modell
   return msg('user', userInputWithAttachments(`${raw}\n\n${baseNote}`, s.attachments ?? []), { ...(names.length ? { attachments: names } : {}), ...(images.length ? { images } : {}), ...(zitateGueltig(raw, s.zitate) ? { zitate: s.zitate } : {}), ...(zwischen ? { steerId: s.id } : {}) })
 }
 /** Welle 31: Bild-Anhaenge (gespeichert unter <data>/attachments) als ChatMessage.images. */
@@ -579,7 +519,6 @@ export class ForgeAgent implements AgentCore {
   // wieder den vollen Verlauf (gewollter Neuaufbau).
   private afterStages = new Map<string, CacheHint>()
   // Welle 13c: Denkstufe des letzten Laufs je Sitzung ("weiter"/Fragen uebernehmen sie; nach Neustart aus dem Verlauf gelesen)
-  private efforts = new Map<string, Difficulty>()
 
   /** Welle 39 Punkt 3: komprimierte Staende dauerhaft halten (nach einem Neustart dasselbe Praefix wie vorher). */
   setViewStore(store: CompressedViewStore | null): void {
@@ -730,6 +669,8 @@ export class ForgeAgent implements AgentCore {
       if (state.late && state.reported) onEvent({ type: 'telemetry', runId, telemetry: { ...state.reported, ...nachgereicht(state.telemetry) } })
       if (opts.background) opts.background.runEnded()
       else state.background.dispose()
+      // Welle 85: im Gedächtnis gelesene Einträge einmal als „benutzt“ sichern (Lesen selbst schreibt nichts auf die Platte)
+      try { opts.memory?.sichern?.() } catch { /* Zähler ist nicht kritisch */ }
       this.runs.delete(runId)
     }
   }
@@ -757,7 +698,7 @@ export class ForgeAgent implements AgentCore {
       stages: opts.stages !== false,
       directStyle: opts.directStyle !== false,
       tools: { [MCP_TOOL]: !!opts.mcp?.hasEnabledServers(), [BROWSER_TOOL]: !!opts.browserCheck, [NOTES_TOOL]: opts.notes === true, [FIND_SYMBOL_TOOL]: opts.repoMap === true, lsp: !!opts.lsp },
-      extras: [(await knowledgePromptParts({ ...opts, userInput: '' })).statik, skillsPromptBlock(opts)].filter(Boolean).join('\n\n'),
+      extras: [knowledgePromptBlock(opts), skillsPromptBlock(opts)].filter(Boolean).join('\n\n'),
       memory: opts.projectMemory !== false ? readProjectMemory(cwd) : '',
       globalRules: rulesOn ? opts.globalRules ?? '' : '',
       folders: opts.folders ? ordnerStand(opts.folders.list()) : '', // Welle 74: weitere Ordner (nur Name, Pfad, Recht)
@@ -771,7 +712,7 @@ export class ForgeAgent implements AgentCore {
       v: 1,
       key,
       system: buildSystemPrompt(cwd, verify, '', [facts.extras, ordnerBlock(facts.folders ?? '')].filter(Boolean).join('\n\n'), {
-        readBudget: facts.readBudget, stages: facts.stages, projectMemory: projectMemoryBlock(facts.memory),
+        stages: facts.stages, projectMemory: projectMemoryBlock(facts.memory),
         // Welle 14 Teil 2: Regel-Hierarchie - globale FORGE.md und CLAUDE.md/AGENTS.md in fester Reihenfolge
         globalRules: globalRulesBlock(facts.globalRules), repoRules: repoRulesBlock(facts.rules), directStyle: facts.directStyle, modelTitle: opts.modelTitle === true
       }),
@@ -865,8 +806,7 @@ export class ForgeAgent implements AgentCore {
     let labels: string[] = []
     let noVerify = false
     let noTools = false // Wissensfrage/Abbruch/eigene Regel: Tool-Aufrufe werden abgelehnt (Tool-Liste bleibt gleich -> KV-Cache)
-    const focusFiles = new Set<string>()
-    let intents: string[] = [] // Welle 12a: erkannte Absichten (fix/broken/debug -> erst reproduzieren)
+    let noToolsLabel = ''
     // Welle 30 Punkt 3: Vorarbeit vor dem ersten Request mit Zeitmessung - dauert ein Schritt ueber PREP_SLOW_MS, steht er mit Grund in
     // der Wartezeile ("Vorbereitung (Wissenssuche) …") und in der ersten Cache-Runde (Kontext-Dialog)
     const prepPhases: WaitPhase[] = []
@@ -882,22 +822,16 @@ export class ForgeAgent implements AgentCore {
       }
     }
     if (opts.directives !== false) {
-      const d = parseDirectives(opts.userInput, opts.keywordRules, { attachments: attachments.length })
-      let refs = { found: [] as string[], missing: [] as string[], skipped: [] as string[] }
-      if (d.fileRefs.length) {
-        const r = await timedPrep('Datei-Verweise', () => resolveFileRefs(orte, d.fileRefs, attachments))
-        refs = r
-        attachments = [...attachments, ...r.attachments]
-        if (d.focus) for (const a of [...attachments]) focusFiles.add(normPathForCompare(a.path)) // Linux: Gross/Klein zaehlt
-      }
-      // Wissensquelle gezielt (#Name / Wissen: Name): Treffer zur Aufgabe als Anhang, unbekannte Namen werden gemeldet
+      const d = parseDirectives(opts.userInput, opts.keywordRules)
+      // Wissensquelle gezielt (#Name): genauer Name, id oder ein Namensanfang, der auf GENAU EINE eingeschaltete Quelle passt („#Vulkan“ für
+      // „Vulkan SDK“). Treffer zur Aufgabe als Anhang; passt nichts oder mehreres, passiert nichts („#ff8800“ meldet nichts).
       if (d.knowledge?.length && opts.knowledge) {
         const sources = opts.knowledge.listSources().filter((x) => x.enabled !== false)
         const resolved: string[] = []
-        const unknown: string[] = []
         for (const ref of d.knowledge) {
-          const src = sources.find((x) => x.name.toLowerCase() === ref) ?? sources.find((x) => x.id.toLowerCase() === ref) ?? sources.find((x) => x.name.toLowerCase().startsWith(ref))
-          if (!src) { unknown.push(ref); continue }
+          const anfang = sources.filter((x) => x.name.toLowerCase().startsWith(ref))
+          const src = sources.find((x) => x.name.toLowerCase() === ref) ?? sources.find((x) => x.id.toLowerCase() === ref) ?? (anfang.length === 1 ? anfang[0] : undefined)
+          if (!src || resolved.includes(src.name)) continue
           resolved.push(src.name)
           try {
             const kn = opts.knowledge
@@ -905,10 +839,10 @@ export class ForgeAgent implements AgentCore {
             if (hits.length) attachments = [...attachments, { path: `wissen:${src.id}`, name: `Wissen: ${src.name}`, content: formatDocHits(hits), truncated: false, chars: 0 }]
           } catch { /* Quelle nicht lesbar -> ohne Treffer */ }
         }
-        d.knowledge = resolved
-        d.labels = d.labels.filter((l) => !l.startsWith('Wissen:')).concat(resolved.map((n) => `Wissen: ${n}`), unknown.map((u) => `Wissensquelle unbekannt: ${u}`))
+        d.knowledge = resolved.length ? resolved : undefined
+        d.labels = d.labels.concat(resolved.map((n) => `Wissen: ${n}`))
       } else if (d.knowledge?.length) d.knowledge = undefined
-      // Welle 10: GitHub-Repo (github:owner/repo / GitHub-URL): README + Dateibaum als Anhang, Fehler -> Chip
+      // Welle 10: GitHub-Repo (github:owner/repo): README + Dateibaum als Anhang, Fehler -> Chip
       if (d.github?.length) {
         const ghCfg = opts.web ?? DEFAULT_WEB
         const ok: string[] = []
@@ -925,13 +859,12 @@ export class ForgeAgent implements AgentCore {
         d.github = ok.length ? ok : undefined
         d.labels = d.labels.filter((l) => !l.startsWith('GitHub:')).concat(ok.map((g) => `GitHub: ${g}`), bad.map((g) => ghCfg.githubEnabled === false ? `GitHub aus: ${g}` : `GitHub nicht erreichbar: ${g}`))
       }
-      if (d.focus && focusFiles.size === 0) d.focus = false // "nur" ohne gefundene Datei -> kein Fokus
-      note = directivesNote(d, refs)
-      labels = [...d.labels, ...refs.missing.map((m) => `nicht gefunden: ${m}`)]
+      note = directivesNote(d)
+      labels = d.labels
       noVerify = !!d.noVerify
       noTools = !!d.noTools
+      noToolsLabel = d.noToolsLabel ?? ''
       readOnlyOnce = !!d.readOnly && opts.mode !== 'plan'
-      intents = d.intents ?? []
       opts = {
         ...runDirectiveOpts(opts, d),
         autoVerify: d.noVerify ? false : opts.autoVerify,
@@ -957,7 +890,6 @@ export class ForgeAgent implements AgentCore {
     const notesOn = facts.tools[NOTES_TOOL] === true
     const repoMapOn = facts.tools[FIND_SYMBOL_TOOL] === true
     const mcpOn = facts.tools[MCP_TOOL] === true
-    const projectMemoryOn = opts.projectMemory !== false
     const rulesOn = opts.ruleFiles !== false
     // Kein Pruefbefehl beim Start: eine forge.json mit "verify", die im Lauf dazukommt (Freigabe der Modell-Aenderung oder Karte
     // "Kein Pruefbefehl"), gilt ab dem naechsten verify - der Systemprompt bleibt unveraendert (KV-Cache), erst der naechste Lauf nennt ihn
@@ -1001,84 +933,87 @@ export class ForgeAgent implements AgentCore {
     // Welle 13b: die Tool-Definitionen sind Teil des Prompts (der Server zaehlt sie mit) - auch in der Schaetzung beruecksichtigen
     const toolsTokens = estimateTokens(JSON.stringify(openAiTools))
     const loopGuardOn = opts.loopGuard !== false
-    // Lernspeicher: Sprache/Projekttyp in die Abfrage, damit Compiler-Regeln (Tags) passender Projekte gefunden werden.
-    const kind = detectProjectKind(opts.cwd, verifyCommand)
-    // Smalltalk ("hallo", "test"): kein Wissen/Gedaechtnis einspeisen, sonst haelt das Modell die Regeln fuer den Auftrag
-    const smallTalk = !zitate && isSmallTalk(opts.userInput) // „ja“ zu einer zitierten Stelle ist ein Auftrag
-    if (smallTalk) noTools = true
+    // Welle 85: Plauder-Merker NUR für den Titel (kein Titel bei „hallo“, „test“) - er sperrt nichts und schaltet keinen Hinweis
+    const titelPlauderei = !zitate && isSmallTalk(opts.userInput) // „ja“ zu einer zitierten Stelle ist ein Auftrag
     let noToolRounds = 0
     let haenger = 0 // Welle 78: so oft endete eine Antwort in endloser Wiederholung, seit zuletzt etwas gelang
-    // Nur Gedaechtnis, das zur AUFGABE passt (Sprache/Projekttyp allein holen sonst Wissen aus fremden Projekten derselben Sprache)
-    const recalled = opts.memory && !smallTalk ? selectForTask(opts.memory.recall(`${opts.userInput} ${kind.language} ${kind.projectType}`, opts.cwd, 10), opts.userInput, opts.cwd) : []
-    // Welle 6: Wissensquellen und Skill-Liste. KV-Cache: nur der STATISCHE Teil (Pflichtsatz, Quellenliste, Skills) in den
-    // Systemprompt; aufgabenabhaengige Treffer und Gedaechtnis-Regeln kommen als Harness-Kontext-Nachricht hinter die Aufgabe,
-    // damit der Prompt-Anfang innerhalb einer Sitzung identisch bleibt und der Server nicht jede Nachricht alles neu rechnet.
-    const kp = await timedPrep('Wissensquellen', () => knowledgePromptParts(smallTalk ? { ...opts, userInput: '' } : opts))
-    const memoryBlock = formatForPrompt(recalled).trim()
     // Welle 72: was sich seit dem letzten bekannten Stand geaendert hat (Pruefbefehl, Regeldateien, gelernte Zeilen, Schalter), genau
-    // einmal mitteilen - kurz an der Nachricht, laengere Inhalte im Laufkontext. Smalltalk wartet auf den naechsten echten Auftrag.
+    // einmal mitteilen - kurz an der Nachricht, laengere Inhalte im Laufkontext.
     // Fix-Lauf (frischer Kontext): er sieht den Verlauf nicht, also alles seit dem Prompt-Anfang - und fuer den Chat zaehlt das nicht.
     const known = opts.freshContext ? pre.start.state : knownState(pre.start, opts.messages)
-    const news = smallTalk ? { note: '', blocks: [] as string[], state: {} } : promptChanges(known, facts, pre.start, toOpenAiTools(ALL_TOOLS))
-    const modeText = smallTalk && !planMode ? '' : modeNote(opts.mode, known.mode, readOnlyOnce)
-    const promptState: PromptState = opts.freshContext ? {} : { ...news.state, ...(modeText && (known.mode ?? 'auto') !== opts.mode ? { mode: opts.mode } : {}) }
-    // Welle 12c: kompakte Repo-Karte (nur grosse Projekte) - aufgabenabhaengig, daher in der Kontext-Nachricht, nie im Systemprompt
-    let mapBlock = ''
-    if (repoMapOn && !smallTalk && !noTools) {
-      try { mapBlock = repoMapBlock(await timedPrep('Repo-Karte', () => getRepoMap(opts.cwd)), REPOMAP_MIN_FILES) } catch { mapBlock = '' }
-    }
-    let gitBlock = ''
-    if (!smallTalk && !noTools) {
-      try { gitBlock = await timedPrep('Git-Status', () => gitWorkingTreeNote(opts.cwd)) } catch { gitBlock = '' }
-    }
-    let mcpBlock = ''
-    if (mcpOn && !smallTalk && !noTools && opts.mcp) {
-      try { mcpBlock = await timedPrep('MCP-Server', () => opts.mcp!.promptSummary(opts.cwd)) } catch { mcpBlock = '' }
-    }
-    // Welle 62: Proaktiver Recherche- & Plan-Anstoss auch im Schnell-Profil (0 ms Overhead, nur runContext -> KV-Cache stabil)
-    const researchHint = !smallTalk && !noTools && opts.web?.autoErrorResearch !== false
-      ? researchContextHint(opts.userInput, opts.cwd)
-      : ''
-    // Welle 60: Deterministischer Scout vor Runde 1 (findet passende Dateien/Symbole ohne LLM, nur wenn nicht schon Dateien genannt)
-    let scoutBlock = ''
-    let scoutFiles = 0
-    if (opts.scout === true && !smallTalk && !noTools && !attachments.length) {
+    // Welle 85: Überblick über das Gedächtnis - einmal je Chat, hinter der ersten Nachricht (Schlüssel „beginn“). Eingabe ist nur die Liste der
+    // Einträge und der Ordner, nie die Nachricht: was Forge beilegt, hängt nicht von den Worten des Benutzers ab. Berechnet wird er NUR hier,
+    // wenn er auch geliefert wird - nie in prefixParts (Vorwärmen und Titel-Nachfrage bleiben Zeichen für Zeichen gleich). Alte Chats bekommen
+    // ihn einmal an der nächsten Nachricht; Prüfer-Fix-Läufe bekommen keinen.
+    const ueberblick = (): string => {
+      if (!opts.memory) return ''
       try {
-        const sc = await timedPrep('Scout', () => runScout(opts.cwd, opts.userInput))
-        scoutBlock = sc.text
-        scoutFiles = sc.files
-      } catch { /* nie fatal */ }
+        return gedaechtnisBlock(opts.memory.list(), { cwd: opts.promptCwd ?? opts.cwd, ohneOrdner: opts.ohneOrdner === true, eigenerChat: [opts.sessionId, ...(opts.ursprungChat ? [opts.ursprungChat] : [])], klein: opts.model.contextWindow > 0 && opts.model.contextWindow < 32000 })
+      } catch { return '' }
+    }
+    const immerJetzt = (): string => { try { return opts.memory ? immerStand(opts.memory.list(), opts.promptCwd ?? opts.cwd) : '' } catch { return '' } }
+    const beginnNeu = !opts.freshContext && !('beginn' in known)
+    const beginnBlock = beginnNeu ? ueberblick() : ''
+    // Danach meldet Forge im laufenden Chat nur noch, was der BENUTZER im Gedächtnis ändert (Schlüssel „immer“); mit dem Überblick wird der
+    // Stand still mitgesetzt, damit nichts doppelt kommt.
+    const immer = opts.freshContext ? '' : immerJetzt()
+    const immerNeu = beginnNeu || opts.freshContext || !('immer' in known) || known.immer === immer ? [] : immerNeuigkeiten(known.immer ?? '', immer)
+    // Welle 42/74: Chat mit Titel-Regel im Systemprompt oder einer Titel-Nachfrage im Verlauf
+    const titleWanted = opts.modelTitle === true || opts.messages.some((m) => m.hidden === 'title')
+    // Welle 85: steht der Titel fest, einmal je Chat sagen, dass kein <titel> mehr nötig ist (nie im Prüfer-Fix-Lauf)
+    const hinweisOpts = { titel: opts.titelSteht === true && titleWanted, fix: opts.freshContext === true }
+    const news = promptChanges(known, facts, pre.start, toOpenAiTools(ALL_TOOLS), immerNeu, hinweisOpts)
+    const modeText = modeNote(opts.mode, known.mode, readOnlyOnce)
+    const promptState: PromptState = opts.freshContext ? {} : { ...news.state, ...(modeText && (known.mode ?? 'auto') !== opts.mode ? { mode: opts.mode } : {}) }
+    if (beginnNeu) Object.assign(promptState, { beginn: '1', immer })
+    else if (!opts.freshContext && (known.immer ?? '') !== immer) promptState.immer = immer
+    // Welle 12c/85: kompakte Repo-Karte (nur grosse Projekte) in der Kontext-Nachricht, nie im Systemprompt. Sie kommt genau einmal, sobald es
+    // sie gibt (ab REPOMAP_MIN_FILES Quelldateien) - also auch in einem Chat, der klein anfing (Schlüssel „karte“).
+    const karte = async (): Promise<string> => {
+      try { return repoMapBlock(await timedPrep('Repo-Karte', () => getRepoMap(opts.cwd)), REPOMAP_MIN_FILES) } catch { return '' }
+    }
+    const mapBlock = repoMapOn && !('karte' in known) ? await karte() : ''
+    if (mapBlock && !opts.freshContext) promptState.karte = '1'
+    // Git-Zeile nur zusammen mit dem Überblick (einmal je Chat), im Fix-Lauf wie bisher
+    const gitZeile = async (): Promise<string> => {
+      try { return await timedPrep('Git-Status', () => gitWorkingTreeNote(opts.cwd)) } catch { return '' }
+    }
+    const gitBlock = beginnNeu || opts.freshContext ? await gitZeile() : ''
+    // MCP-Server-Liste: nur wenn sie sich geändert hat (Schlüssel „mcp“)
+    let mcpBlock = ''
+    if (mcpOn && opts.mcp) {
+      let liste = ''
+      try { liste = await timedPrep('MCP-Server', () => opts.mcp!.promptSummary(opts.cwd)) } catch { liste = '' }
+      const stand = liste ? createHash('sha1').update(liste).digest('hex').slice(0, 12) : ''
+      if ((known.mcp ?? '') !== stand) {
+        mcpBlock = liste
+        if (!opts.freshContext) promptState.mcp = stand
+      }
     }
     const runContext = [
-      memoryBlock ? `Gedächtnis aus früheren Sitzungen – optionale Hinweise: nur beachten, wenn sie zur aktuellen Aufgabe passen; sonst ignorieren und nicht erwähnen:\n${memoryBlock}` : '',
-      kp.hits ? `Wissensquellen – möglicherweise passende Abschnitte (Auto-Suche, gekürzt) – optional: nur nutzen, wenn sie zur aktuellen Aufgabe gehören; sonst ignorieren und nicht erwähnen:\n${kp.hits}` : '',
+      beginnBlock,
       ...news.blocks,
       gitBlock,
       mcpBlock,
       mapBlock,
-      scoutBlock,
-      researchHint,
       opts.runNote ?? '' // Welle 46c: z. B. Sandkasten-Ordner (nur Laufkontext, Systemprompt bleibt gleich)
     ].filter(Boolean).join('\n\n')
     const ctxMsg = runContext ? msg('user', `${HARNESS_CONTEXT_PREFIX}:\n${runContext}`) : null
-    const learnLog = new RunLearnLog()
+    // Welle 85: seit dem letzten roten verify geänderte Dateien (null = nichts ist rot) - für die Tatsache „behoben“ im Arbeitsstand
+    let seitRot: Set<string> | null = null
     // Welle 60: Lauf-Roentgen (misst Prefill/Denken/Antwort/Tools/Verify/Cache je Lauf)
     const telemetry = state.telemetry
-    telemetry.setMeta({ toolsOffered: tools.length, ...(scoutFiles > 0 ? { scoutFiles } : {}) })
+    telemetry.setMeta({ toolsOffered: tools.length })
     const emitRaw = emit
-    // KV-Cache: alle Nachrichten dieses Laufs (genau die, die die Sitzung speichert) -> Praefix des naechsten Requests fuer Lernaufrufe
+    // KV-Cache: alle Nachrichten dieses Laufs (genau die, die die Sitzung speichert) -> Praefix der Titel-Nachfrage
     const runMessages: ChatMessage[] = []
     const fresh = opts.freshContext === true
     emit = (e: RunEvent): void => {
-      learnLog.observe(e)
+      if (e.type === 'file_changed') seitRot?.add(e.path)
       if (e.type === 'tool_result') telemetry.recordTool(e.name, e.durationMs)
       // Welle 27 Punkt 1: Nachrichten des Fix-Laufs markieren (spaetere Laeufe sehen ihn nur als Auftrag + Ergebnis)
       if (e.type === 'message' && fresh) e.message.fixRun = runId
       if (e.type === 'message') runMessages.push(e.message)
-      // learnFromFix (rot -> gruen, Tag compiler) landet zusaetzlich in FORGE.md
-      if (e.type === 'memory' && projectMemoryOn && e.point.tags.includes(LEARN_TAG)) {
-        try { appendLearned(opts.cwd, e.point.title) } catch { /* FORGE.md nicht schreibbar -> nur Lernspeicher */ }
-      }
       emitRaw(e)
     }
     // KV-Cache: Etappen nutzen DENSELBEN Systemprompt und dieselbe Tool-Liste (set_tasks meldet dort "nicht verfügbar") - sonst
@@ -1132,46 +1067,33 @@ export class ForgeAgent implements AgentCore {
     // Welle 6 (CORE-C): Anhaenge in die Nutzer-Nachricht; message.attachments traegt nur die Namen (Anzeige als Chips).
     const attNames = attachments.filter((a) => !a.image).map((a) => a.name)
     const attImages = imagesOf(attachments) // Welle 31: Bilder der Nachricht (Anzeige als Vorschaubild, Request als image_url)
-    // Welle 12a: erst reproduzieren nur bei Fehler-Absicht (und nicht im Plan-Modus / "ohne verify" / ohne Tools)
-    const reproActive = opts.reproFirst === true && opts.mode !== 'plan' && !noVerify && !noTools && isFixIntent(intents)
-    // Welle 12b: Schwierigkeit schaetzen (nur wenn das Modell ueberhaupt nachdenkt); Hinweis im Harness-Block, nicht im Systemprompt
-    const effortOn = opts.effortHints === true && opts.model.thinking !== 'off' && !noTools && opts.mode !== 'plan' // Pruefung Welle 12: Plan-Modus unberuehrt
-    const refFiles = attachments.filter((a) => !a.path.startsWith('wissen:') && !a.path.startsWith('github:')).length
-    // Welle 14: Plan -> Umsetzen - Schritte des Plans als Todo-Liste (nicht im Plan-Modus/ohne Tools); die Schaetzung sieht den Plan
+    // Nach roten Prüfungen in Folge darf das Modell wieder voll nachdenken (nur wenn es überhaupt nachdenkt); der Plan-Modus bleibt unberührt
+    const effortOn = opts.effortHints === true && opts.model.thinking !== 'off' && !noTools && opts.mode !== 'plan'
+    // Welle 14: Plan -> Umsetzen - Schritte des Plans als Todo-Liste (nicht im Plan-Modus/ohne Tools)
     const planOn = !!opts.planText?.trim() && opts.mode !== 'plan' && !noTools
     const planSeed: RunTask[] | null = planOn ? planTodos(parsePlanSteps(opts.planText!)) : null
-    const estimate = (files: number): DifficultyEstimate => estimateDifficulty({ intents, files, userInput: planOn ? `${opts.userInput}\n${opts.planText}` : opts.userInput })
-    // Welle 13c: "weiter"/"ja" setzt die vorige Aufgabe fort, eine Frage (oft zur laufenden Aufgabe) ebenso - beide uebernehmen die
-    // Denkstufe des vorigen Laufs (sonst galt die kurze Nachricht als "leicht" und eine schwere Aufgabe lief mit wenig Nachdenken weiter)
-    // Welle 18b: "Weiter – anders versuchen" (Karte "Schleife erkannt") setzt ebenfalls fort - mit Hinweis auf einen anderen Ansatz
-    const loopRetry = isLoopRetryInput(opts.userInput)
-    const continuation = isContinuation(intents) || loopRetry
-    const answerOnly = !smallTalk && !noTools && opts.mode !== 'plan' && !planOn && isAnswerOnlyRequest(opts.userInput, intents)
-    const prevLevel = continuation || answerOnly ? (this.efforts.get(opts.sessionId) ?? effortFromHistory(opts.messages)) : null
-    const firstEstimate = effortOn ? (prevLevel ? { level: prevLevel, reasons: ['wie im vorigen Lauf'] } : estimate(refFiles)) : null
-    // Welle 13c: Aufgabe fuer Kritiker, Etappen und Zusammenfassung - bei "weiter" die urspruengliche Aufgabe aus dem Verlauf
+    // Welle 85: Fortsetzen ist ein Befehl (Knopf „Weitermachen“ bzw. „Anders versuchen“, RunOptions.fortsetzen), kein erkanntes Wort. Nur er
+    // stellt die offene Aufgabenliste und die ursprüngliche Aufgabe wieder her; bei 'anders' kommt der Hinweis auf einen anderen Ansatz dazu.
+    const loopRetry = opts.fortsetzen === 'anders'
+    const continuation = !!opts.fortsetzen
+    // Welle 13c: Aufgabe fuer Kritiker, Etappen und Zusammenfassung - beim Knopf „Weitermachen“ die urspruengliche Aufgabe aus dem Verlauf
     const originalTask = continuation ? originalTaskFrom(opts.messages) : ''
     // Welle 14: let - Nachrichten waehrend des Laufs (Steuern) werden fuer Kritiker/Zusammenfassung angehaengt
     let taskText = originalTask ? `${originalTask}\n\n(Fortsetzung: ${aufgabe.trim()})` : planOn ? `${aufgabe}\n\nPlan:\n${opts.planText!.trim().slice(0, 4000)}` : aufgabe
-    /** Welle 78: Bremse gegen endlose Wiederholung - aus, wenn der Benutzer selbst Wiederholung verlangt (auch mitten im Lauf; „nochmal, aber
-     *  lauter“ direkt nach „schreib 300-mal …“ gehoert noch dazu). */
-    const nochmalVerlangt = aufgabe.trim().length <= 80 && verlangtWiederholung(originalTaskFrom(opts.messages))
-    const bremseAn = (): boolean => opts.repeatGuard !== false && !nochmalVerlangt && !verlangtWiederholung(taskText)
+    /** Welle 78: Bremse gegen endlose Wiederholung (abschaltbar in den Einstellungen). */
+    const bremseAn = (): boolean => opts.repeatGuard !== false
     // Pruefung Welle 13c: offene Todo-Liste der urspruenglichen Aufgabe gilt bei "weiter" weiter (nicht im Plan-Modus/ohne Tools)
     const resumedTodos = continuation && opts.mode !== 'plan' && !noTools ? resumedTodoList(opts.messages) : null
-    const noteAll = [modeText, news.note, note, loopRetry ? LOOP_RETRY_NOTE : '', smallTalk ? SMALLTALK_NOTE : '', planOn ? planNote(planSeed ?? []) : '', reproActive ? REPRO_NOTE : '', firstEstimate ? effortNote(firstEstimate) : ''].filter(Boolean).join('\n\n')
+    const noteAll = [modeText, news.note, note, loopRetry ? LOOP_RETRY_NOTE : '', planOn ? planNote(planSeed ?? []) : ''].filter(Boolean).join('\n\n')
     const userText = noteAll ? `${gesendet}\n\n${noteAll}` : gesendet
     // Welle 14 Teil 2: runId an der Auftrags-Nachricht (Zurueckspulen findet so die Dateien der Auftraege ab Nachricht N; geht nie ans Modell)
-    const userMsg = msg('user', userInputWithAttachments(userText, attachments), { ...(attNames.length ? { attachments: attNames } : {}), ...(attImages.length ? { images: attImages } : {}), ...(zitate ? { zitate } : {}), ...(labels.length ? { directives: labels } : {}), ...(Object.keys(promptState).length ? { promptState } : {}), runId, ...(opts.steerId ? { steerId: opts.steerId } : {}) })
+    const userMsg = msg('user', userInputWithAttachments(userText, attachments), { ...(attNames.length ? { attachments: attNames } : {}), ...(attImages.length ? { images: attImages } : {}), ...(zitate ? { zitate } : {}), ...(labels.length ? { directives: labels } : {}), ...(Object.keys(promptState).length ? { promptState } : {}), ...(opts.fortsetzen ? { fortsetzt: opts.fortsetzen } : {}), runId, ...(opts.steerId ? { steerId: opts.steerId } : {}) })
     emit({ type: 'message', runId, message: userMsg })
-    if (recalled.length) emit({ type: 'memory_applied', runId, points: recalled, tokens: estimateTokens(memoryBlock) }) // Welle 74: Zeile "Erinnert"
     if (ctxMsg) emit({ type: 'message', runId, message: ctxMsg })
-    if (firstEstimate && firstEstimate.level !== 'mittel') emit({ type: 'loop_guard', runId, kind: 'effort', detail: difficultyLabel(firstEstimate) })
     const taskMsgs = ctxMsg ? [userMsg, ctxMsg] : [userMsg]
     // Welle 42/74: Titel-Handschlag. Mit der Regel im Systemprompt (oder einer Titel-Nachfrage im Verlauf) wird ein <titel>-Tag IMMER aus
     // Anzeige und Speicher geschnitten. Gemeldet wird jeder gefundene Titel (model_title); ob er gilt, entscheidet der Hauptprozess
     // (core/title.ts: nur solange der Titel vorlaeufig ist). Pruefer-Fix-Laeufe (frischer Kontext) und Plauderei melden nie einen.
-    const titleWanted = opts.modelTitle === true || opts.messages.some((m) => m.hidden === 'title')
 
     // Kontextfenster: aus den Einstellungen, sonst vom Server (/upstream/<modell>/props, dann /props). Laedt llama-swap das Modell
     // gerade erst, antwortet props nicht rechtzeitig -> vorlaeufig 77824 (Welle 13b), nach der ersten Antwort mit Geduld erneut lesen.
@@ -1235,7 +1157,7 @@ export class ForgeAgent implements AgentCore {
     let ordnerBekannt = facts.folders ?? ''
     const ordnerNeu = (): PromptState | null => {
       const jetzt = opts.folders ? ordnerStand(opts.folders.list()) : ''
-      if (jetzt === ordnerBekannt || smallTalk) return null
+      if (jetzt === ordnerBekannt) return null
       const text = ordnerNeuigkeiten(ordnerBekannt, jetzt).join('; ')
       ordnerBekannt = jetzt
       return text ? { folders: jetzt, text } : null
@@ -1264,8 +1186,6 @@ export class ForgeAgent implements AgentCore {
     let notesText = ''
     if (notesOn) ctx.notes = { get: () => notesText, set: (t) => { notesText = t; emit({ type: 'notes', runId, text: t }) } }
     const reflectOn = opts.reflection === true && opts.mode !== 'plan'
-    // Gewinner-Gedanke: Reflexionen bis zum Gruen mitschreiben -> Wissenspunkt (ersetzt dann learnFromFix fuer diesen Fix)
-    const reflectionLearnOn = reflectOn && opts.reflectionLearn === true && !!opts.memory
     // Welle 12c: gestufte Pruefung (nur das verify des Modells; Auto-Verify beim Abschluss ist immer das volle verify),
     // bekannte Loesungen aus dem Lernspeicher (je Punkt hoechstens einmal pro Lauf)
     const tieredOn = opts.tieredVerify === true && opts.mode !== 'plan' && !noVerify
@@ -1322,16 +1242,13 @@ export class ForgeAgent implements AgentCore {
 
     // Welle 12a: Laufweiter Stand fuer Kritiker, Test-Waechter und rot->gruen-Nachweis (ueber Etappen hinweg)
     const criticOn = opts.criticReview === true && opts.mode !== 'plan'
-    const testGuardOn = opts.testGuard === true && opts.mode !== 'plan' && !userAllowsTestRemoval(opts.userInput)
+    const testGuardOn = opts.testGuard === true && opts.mode !== 'plan'
     const snapshots = new Map<string, string | null>() // absoluter Pfad -> Inhalt vor der ersten Aenderung (null = neu)
     const deletedByCommand: string[] = []
     let compressedNote: NonNullable<StepExtra['compressed']> | null = null // Welle 74
     let testBaseline: TestCount | null = null
     let lastTestCount: TestCount | null = null
     let runWroteFiles = false // Pruefung Welle 12: write_file/edit_file erfolgreich (nicht nur ein Befehl wie "npm test")
-    let reproRejections = 0
-    let reproWarned = false
-    const repro = new ReproTracker()
     /** Aenderungen des Laufs (vorher/jetzt) aus den Schnappschuessen. */
     const currentChanges = async (): Promise<FileChange[]> => {
       const out: FileChange[] = []
@@ -1360,64 +1277,17 @@ export class ForgeAgent implements AgentCore {
       }
     }
     ctx.prepareFileWrites = async (absList: string[]): Promise<string | null> => {
-      if (focusFiles.size) {
-        for (const abs of absList) {
-          if (!focusFiles.has(normPathForCompare(abs))) {
-            return `${HARNESS_FOCUS_PREFIX}: ${toRel(orte, abs)} gehört nicht zu den genannten Dateien (Stichwort „nur“). Erlaubt: ${[...attachments.map((a) => a.name)].join(', ')}. Ändere nur diese oder frage nach.`
-          }
-        }
-      }
       for (const abs of absList) await backupBeforeWrite(abs)
       return null
     }
 
-    // Lernspeicher: rot -> gruen-Fixe dieses Laufs, abgeleitet erst nach der Rundenschleife (flushLearn), damit kein Zusatzaufruf
-    // mitten im Lauf den Cache-Platz belegt. Danach folgt nur noch Auto-Lernen/Etappe (beides ohnehin eigener bzw. frischer Prompt).
-    const learnQueue: LearnInput[] = []
     // Welle 20: in diesem Lauf von run_command angelegte Testprogramme/Objektdateien im Projekt (relativ, ueber Etappen hinweg)
     const strayFiles = new Set<string>()
-    // Welle 20: Gewinner-Gedanke fuer eigene Tests (run_command/verify target rot -> Aenderung -> gruen), ueber Etappen hinweg
-    const ownTests = opts.reflectionLearn === true && !!opts.memory && opts.mode !== 'plan' ? new OwnTestTracker() : null
-    // Lernaufruf als Fortsetzung der Unterhaltung: Systemprompt + Verlauf, wie ihn die NAECHSTE Nachricht sendet (historyFor mit den
-    // Nachrichten dieses Laufs), gleiche Tool-Liste mit tool_choice "none". So verlaengert der Aufruf den Cache-Platz statt ihn zu
-    // ueberschreiben (sonst: naechste Nachricht 0 % Cache, alles neu eingelesen).
-    // Welle 27 Punkte 3/14: nur, wenn der Verlauf unter der Kompressionsgrenze bleibt (sonst eigener kurzer Prompt). Fix-Lauf: sein
-    // eigener Kontext (der liegt gerade auf dem Platz).
-    const learnConversation = (): LearnConversation | undefined => {
-      const prefix = fresh ? [system, ...runMessages] : [system, ...this.historyFor({ sessionId: opts.sessionId, messages: [...opts.messages, ...runMessages] }).history]
-      if ((estimateMessagesTokens(prefix, keptOpt) + toolsTokens) * calibration >= limits.compressAt) return undefined
-      return { prefix, tools: openAiTools }
-    }
-    /** Welle 72: Lernen laeuft nach dem gemeldeten Laufende und ist einzeln abbrechbar (stopLearning). */
-    const learnSignal = (): AbortSignal => {
-      state.learning ??= new AbortController()
-      return AbortSignal.any([signal, state.learning.signal])
-    }
-    const flushLearn = async (conv?: LearnConversation): Promise<void> => {
-      // Welle 39: ohne Fortsetzungs-Praefix (Verlauf an der Kompressionsgrenze) haette der Lernaufruf einen kurzen FREMDEN Prompt -
-      // bei einem einzigen Cache-Platz (--parallel 1) verdraengt er den ganzen Hauptverlauf. Dann lieber nicht lernen.
-      if (!conv) {
-        learnQueue.length = 0
-        return
-      }
-      while (learnQueue.length && opts.memory) {
-        const input = learnQueue.shift()!
-        if (state.aborted) throw new Error('abgebrochen')
-        try {
-          const mem = opts.memory
-          const learned = await gated((s) => learnFromFix(mem, opts.model, kind, input, opts.cwd, s, conv), learnSignal(), { optional: true })
-          if (learned) emit({ type: 'memory', runId, point: learned.point })
-        } catch (e) {
-          if (state.aborted) throw e
-          if (state.learning?.signal.aborted || e instanceof GateSkipped) return // Welle 72: neuer Auftrag wartet - Lernen faellt aus
-          emit({ type: 'error', runId, message: `Lernspeicher: Regel konnte nicht abgeleitet werden (${fehlerKurz(e)})`, fatal: false })
-        }
-      }
-    }
 
     // Welle 13c: Hinweise "Kein Tool-Call" je Lauf (max. NUDGE_MAX, zurueck bei Fortschritt: Aenderung oder gruenes verify)
     let nudges = 0
     let toolsUsed = false // Welle 73: hat dieser Lauf schon etwas getan?
+    let aufrufeGesamt = 0 // Welle 85: Werkzeug-Aufrufe des Modells in diesem Lauf (Etappen: lief im Versuch überhaupt eines?)
     // Welle 17: Kompilier-Riegel. Letzte Syntaxpruefung je geaenderter Datei (nur rote; gruen/uebersprungen loescht den Eintrag),
     // gilt fuer den ganzen Lauf (auch ueber Etappen). Abschluss-Build: Stand (Aenderungszaehler) des letzten Builds.
     const syntaxRed = new Map<string, { abs: string; brief: string; flags?: string }>()
@@ -1430,7 +1300,7 @@ export class ForgeAgent implements AgentCore {
     // Welle 84 „Zwischendurch antworten“ (core/zwischen.ts). offen = eingespeist, aber noch unbeantwortet; fertig = Schlussantwort, die schon
     // dastand, als die Nachricht kam; direkt = seit der Nachricht lief noch kein Aufruf; ende = das Modell hat auf die Nachricht hin abgeschlossen; aktiv = in diesem Chat kennt das Modell die Zeilen „Kommt dazu: …“ schon
     const zwischenOn = opts.zwischenantwort === true
-    const zw = { offen: [] as string[], fertig: '', erinnert: false, unterbrochen: 0, bitte: false, direkt: false, ende: false, aktiv: zwischenOn && opts.messages.some((m) => m.zwischen), arbeit: false, modellSprach: false }
+    const zw = { offen: [] as string[], fertig: '', erinnert: false, unterbrochen: 0, direkt: false, ende: false, aktiv: zwischenOn && opts.messages.some((m) => m.zwischen), arbeit: false, modellSprach: false }
     // Wuensche aus frueheren Auftraegen dieses Chats, zu denen das Modell nichts gesagt hat: nennt es einen jetzt als umgesetzt, gilt das. Bei
     // „Weitermachen“ gehoert, was seit der urspruenglichen Aufgabe dazukam, weiter zur Aufgabe.
     if (zwischenOn) {
@@ -1480,7 +1350,7 @@ export class ForgeAgent implements AgentCore {
     type LoopAnchor = { promptTokens: number; count: number; last: ChatMessage }
     type LoopState = { messages: ChatMessage[]; headLen: number; covered: string[]; anchor: LoopAnchor | null }
     let loopState = null as LoopState | null
-    const runLoop = async (initial: ChatMessage[], stage?: RunTask, stageLevel?: Difficulty, view?: { headLen: number; covered: string[]; anchor?: LoopAnchor | null }, retryOf?: { changed: boolean }): Promise<LoopResult> => {
+    const runLoop = async (initial: ChatMessage[], stage?: RunTask, view?: { headLen: number; covered: string[]; anchor?: LoopAnchor | null }, retryOf?: { changed: boolean }): Promise<LoopResult> => {
       let messages = initial
       let headLen = view?.headLen ?? 0
       let covered = view?.covered ?? []
@@ -1494,13 +1364,9 @@ export class ForgeAgent implements AgentCore {
       const stageStart = !!stage
       let criticRounds = 0 // Welle 12a: Kritiker-Runden dieser Aufgabe/Etappe
       // Welle 12b: Schwierigkeit dieser Aufgabe/Etappe (nach EFFORT_ESCALATE_RED_STREAK x rot in Folge -> schwer), Reflexion nach rot
-      let level: Difficulty = stageLevel ?? firstEstimate?.level ?? 'mittel'
+      let level: Difficulty = 'mittel'
       let redStreak = 0
       // Welle 64: Einmaliger Feststeck-Web-Stupser (auch ohne verify, wenn run_command scheitert oder das Modell kreist)
-      let webSearchUsed = false
-      let stuckWebNudged = false
-      let cmdFailStreak = 0
-      let loopHintThisRound = false
       let pendingEffort: ChatMessage | null = null
       let pendingReflect: ChatMessage | null = null
       let pendingHypo: ChatMessage | null = null
@@ -1509,7 +1375,6 @@ export class ForgeAgent implements AgentCore {
       let reflectBlocked = false // Aenderungen fuer dieses Rot schon einmal zurueckgehalten (danach nicht mehr)
       let heldUnwritten = false // zurueckgehaltene Aenderung, seitdem nichts geschrieben (Abschluss dann einmal ablehnen)
       let hypotheses: string[] = [] // Hypothesen seit dem letzten gruenen verify
-      let reflections: ReflectionRecord[] = [] // Reflexionen seit dem letzten gruenen verify (mit Fehler-Fingerabdruck)
       let thinkAfterRed = false // schwere Aufgabe: nach jedem roten verify wieder nachdenken (adaptiv)
       let round = 0
       let changed = !!retryOf?.changed // Datei geaendert seit letztem gruenem verify
@@ -1523,14 +1388,13 @@ export class ForgeAgent implements AgentCore {
       // Waechter (Test-Waechter, offene Punkte). Zurueck auf 0 nach gruenem verify oder einer neuen Aenderung; Reflexion zaehlt nicht.
       let tokenRejections = 0
       let verifyRejections = 0
-      let guardRejections = 0
+      let waechterGenannt = false
       let todoRejected = 0 // offene Punkte schon einmal genannt (danach entscheidet der Kritiker, falls an)
       let syntaxRejects = 0 // Welle 17: Kompilier-Riegel, eigener Zaehler (max. SYNTAX_MAX_REJECTIONS, kein Reset bei Fortschritt)
       let lastVerifyTimeout = false // letztes verify: Zeitlimit (eigener Status, kein Rot)
       const onProgress = (): void => {
         tokenRejections = 0
         verifyRejections = 0
-        guardRejections = 0
         todoRejected = 0
         nudges = 0
       }
@@ -1556,7 +1420,6 @@ export class ForgeAgent implements AgentCore {
       // Welle 18b: Schleifen-Bremse je Rundenschleife (Etappe = frischer Stand). Gedankensaetze der aktuellen Runde fuer den Vergleich.
       const brake = loopGuardOn && !noTools ? new LoopBrake() : null
       let roundThoughts: string[] = []
-      let roundThought = '' // Welle 20: Gedanke der Runde fuer den Eigentest-Tracker
       /** Beobachtung fuer die Bremse: Pfade absolut im Projekt (gleiche Datei = gleicher Schluessel), lesende Befehle, Ablehnungen des
        *  Benutzers, zurueckgehaltene Aenderungen, Zeitlimits und NEUTRAL-verify zaehlen nicht. */
       const brakeObservation = (call: ToolCall, name: string, ok: boolean, output: string, wrote: string | null): LoopObservation => {
@@ -1589,7 +1452,7 @@ export class ForgeAgent implements AgentCore {
         : undefined
       /** Offene Punkte: Todo-Liste (open/running) und Notizblock ("- [ ]", "TODO"). In Etappen nicht den Notizblock: er gilt fuer den
        *  ganzen Lauf und nennt oft Punkte spaeterer Etappen (die Etappenliste fuehrt dort der Harness). */
-      const openItems = (): string[] => [...openTaskTitles(todoList), ...(notesOn && !stage ? openNoteItems(notesText) : [])]
+      const openItems = (): string[] => openTaskTitles(todoList) // Welle 85: der Notizblock wird nicht mehr nach „TODO“ durchsucht
 
       // Welle 13b: echte Tokenzahl - usage.prompt_tokens der letzten Antwort (gesendeter Prompt inkl. Systemprompt und Tools) plus
       // (Welle 72: kalibrierte) Schaetzung der seither angehaengten Nachrichten. Nach einer Kompression (Verlauf vorne anders) gilt wieder die kalibrierte Schaetzung.
@@ -1650,7 +1513,6 @@ export class ForgeAgent implements AgentCore {
           lastTestCount = parseTestCount(output)
           testBaseline = mergeBaseline(testBaseline, lastTestCount)
         }
-        if (reproActive && !partial) repro.onFullVerify(ok, runWroteFiles) // "npm test" per run_command vorher zaehlt nicht als Aenderung
         // Welle 12b: rote Serie -> Denkaufwand hoch (Hinweis + Nachdenken), Reflexion verlangen; gruen setzt alles zurueck
         if (ok) {
           redStreak = 0
@@ -1677,7 +1539,7 @@ export class ForgeAgent implements AgentCore {
           }
         }
         if (!ok) {
-          if (lastRedOutput === null) fixChanges = []
+          if (lastRedOutput === null) { fixChanges = []; seitRot = new Set() }
           lastRedOutput = output
           // Welle 9 CORE-A: Datei:Zeile aus der Ausgabe ziehen und die Stellen mit Kontext mitgeben (kein Suchen, kein Lesen)
           if (opts.errorContext !== false) {
@@ -1713,26 +1575,17 @@ export class ForgeAgent implements AgentCore {
               if (assist) pendingWebAssist = msg('user', assist.text)
             } catch { /* Web-Assist ist optional und bricht verify nie ab */ }
           }
-        } else if (lastRedOutput !== null && fixChanges.length && opts.memory) {
-          // rot -> Aenderung -> gruen: Regel ableiten und merken (Fehler hier brechen den Lauf nie ab). Reflexionen: ohne Modellaufruf
-          // sofort; learnFromFix (eigener Prompt) erst am Ende der Rundenschleife - mitten im Lauf belegte der Zusatzaufruf den einzigen
-          // Cache-Platz (--parallel 1) und die naechste Agenten-Runde musste den ganzen Kontext neu einlesen.
-          try {
-            if (reflectionLearnOn && reflections.length) {
-              const learned = learnFromReflections(opts.memory, kind, reflections, lastRedOutput, changedFiles(fixChanges), opts.cwd)
-              if (learned) emit({ type: 'memory', runId, point: learned.point })
-            } else learnQueue.push({ errorOutput: lastRedOutput, changes: [...fixChanges] })
-          } catch (e) {
-            if (state.aborted) throw e
-            emit({ type: 'error', runId, message: `Lernspeicher: Regel konnte nicht abgeleitet werden (${fehlerKurz(e)})`, fatal: false })
+        } else {
+          // Welle 85: rot -> Änderung -> grün ist eine Tatsache für den Arbeitsstand (Fingerabdruck der Meldung, erste Fehlerzeile, die seit
+          // Rot geänderten Dateien). Kein Modellaufruf mehr, der daraus eine Regel ableitet.
+          const dateien: string[] = seitRot ? [...(seitRot as Set<string>)] : []
+          if (lastRedOutput !== null && dateien.length) {
+            const meldung = coreErrorText(lastRedOutput).slice(0, 200)
+            if (meldung) emit({ type: 'behoben', runId, key: errorKey(lastRedOutput), meldung, dateien: dateien.slice(0, 20) })
           }
           lastRedOutput = null
           fixChanges = []
-          reflections = []
-        } else if (ok) {
-          lastRedOutput = null
-          fixChanges = []
-          reflections = []
+          seitRot = null
         }
       }
       // Gleiche-Fehler-Erkennung: liefert beim 3. gleichen roten verify den Hinweis zum Ansatzwechsel
@@ -1797,6 +1650,7 @@ export class ForgeAgent implements AgentCore {
       let thinkNext = true
       let forceNoThink = false
       let emptyRetries = 0
+      let titelNur = '' // Welle 85: Titeltext einer Antwort, die nur aus dem Titel-Tag bestand
       // Welle 13c: der Benutzer hat in der letzten Tool-Runde eine Freigabe abgelehnt - eine Antwort ohne Tool-Call gilt dann als
       // Abschluss (das Modell hoert auf, weil der Benutzer es so will; kein Hinweis "Kein Tool-Call")
       let userRefused = false
@@ -1824,9 +1678,6 @@ export class ForgeAgent implements AgentCore {
           if (zw.modellSprach) zw.aktiv = true
           angestossen = '' // die Antwort darauf steht immer da, auch wenn sie wie die vorige klingt
           nurGeantwortet = false
-          // Aus einer Frage wird damit ein Arbeitsauftrag: Text allein beendet ihn dann nicht mehr
-          zw.bitte = items.some((x) => { const t = eigeneWorte(x.text, x.zitate); return POLITE_REQUEST.test(t) || hasAuftragVerb(t) })
-          if (zw.bitte) zw.arbeit = true
         }
         for (const [i, it] of items.entries()) {
           const text = it.text.trim()
@@ -1924,25 +1775,12 @@ export class ForgeAgent implements AgentCore {
               // Gegenpruefung F1: Endgrund nennt Standard/Flags der Pruefung (falscher Standard ist so sofort sichtbar)
               const flagNote = compileFlagsNote(red)
               emit({ type: 'loop_guard', runId, kind: 'compile', detail: `Kompilierfehler ungelöst – Abschluss nach ${SYNTAX_MAX_REJECTIONS} Ablehnungen mit Warnung (${files})`.slice(0, 300) })
-              return { status: 'incomplete', finalMessage: `${content}\n\n⚠ Kompilierfehler ungelöst: ${files}${flagNote ? `\n${flagNote}` : ''}`, verifyGreen: false, reason: 'compile_red', reasonDetail: `(${files.slice(0, 240)}${flagNote ? `; ${flagNote}` : ''})`, changed: everChanged, level }
+              return { status: 'incomplete', finalMessage: `${content}\n\n⚠ Kompilierfehler ungelöst: ${files}${flagNote ? `\n${flagNote}` : ''}`, verifyGreen: false, reason: 'compile_red', reasonDetail: `(${files.slice(0, 240)}${flagNote ? `; ${flagNote}` : ''})`, changed: everChanged }
             }
             syntaxRejects++
             emit({ type: 'loop_guard', runId, kind: 'compile', detail: `Abschluss abgelehnt (${syntaxRejects}/${SYNTAX_MAX_REJECTIONS}): ${files}`.slice(0, 300) })
             pushHarness(msg('user', compileRejectNote(red, syntaxRejects)))
             return null
-          }
-        }
-        // Nur wenn das Modell Dateien geaendert hat: eine Frage ("warum ist der Test rot?"), bei der nur Befehle liefen, braucht keinen Nachweis
-        if (verified && reproActive && runWroteFiles && !lastVerifyNeutral && !repro.satisfied()) {
-          if (reproRejections < REPRO_MAX_REJECTIONS) {
-            reproRejections++
-            emit({ type: 'loop_guard', runId, kind: 'repro', detail: repro.state() })
-            pushHarness(msg('user', reproRejectNote(repro.state())))
-            return null
-          }
-          if (!reproWarned) {
-            reproWarned = true
-            emit({ type: 'loop_guard', runId, kind: 'repro', detail: `ohne rot→grün-Nachweis abgeschlossen (${repro.state()})` })
           }
         }
         if (verified && testGuardOn && !lastVerifyNeutral) {
@@ -1951,18 +1789,22 @@ export class ForgeAgent implements AgentCore {
           const g = checkTestGuard({ baseline: testBaseline, current: lastTestCount, changes, deletedByCommand: gone })
           if (!g.ok) {
             emit({ type: 'loop_guard', runId, kind: 'test_guard', detail: g.reasons.join(' ') })
-            guardRejections++
-            if (guardRejections > MAX_REJECTIONS) return { status: 'incomplete', finalMessage: `${content}\n\n${testGuardNote(g.reasons)}`, verifyGreen: false, reason: 'guard', reasonDetail: `(${g.reasons.join(' ')})`, changed: everChanged, level }
-            pushHarness(msg('user', testGuardNote(g.reasons)))
-            return null
+            // Welle 85: einmal als Tatsache; bleibt das Modell dabei, endet der Auftrag mit sichtbarem Vermerk
+            if (!waechterGenannt) {
+              waechterGenannt = true
+              pushHarness(msg('user', testGuardNote(g.reasons)))
+              return null
+            }
+            const vermerk = msg('assistant', `Test-Wächter: ${g.reasons.join(' ')}`)
+            messages.push(vermerk)
+            emit({ type: 'message', runId, message: vermerk })
           }
         }
-        // Welle 13c: offene Punkte (Todo-Liste/Notizblock) - beim ersten Mal deterministisch ablehnen und nennen; danach prueft der
-        // Kritiker (auch ohne Diff), ob die Aufgabe trotzdem fertig ist; ohne Kritiker bis MAX_REJECTIONS ablehnen, dann unvollstaendig
+        // Welle 13c/85: offene Punkte der Todo-Liste - einmal je Auftrag als Tatsache nennen; danach prueft der Kritiker (auch ohne Diff),
+        // ob die Aufgabe trotzdem fertig ist. Ohne Kritiker gilt die Entscheidung des Modells: der Auftrag endet mit „Offen: …“, nie als fertig.
         const open = o.skipTodos ? [] : openItems()
         if (open.length && todoRejected === 0) {
           todoRejected++
-          guardRejections++
           emit({ type: 'loop_guard', runId, kind: 'todo', detail: open.join(' | ').slice(0, 200) })
           pushHarness(msg('user', openTodoNote(open)))
           return null
@@ -2019,26 +1861,22 @@ export class ForgeAgent implements AgentCore {
             return null
           }
         } else if (open.length) {
-          // offene Punkte, kein Kritiker: weiter ablehnen, nach MAX_REJECTIONS unvollstaendig (Grund sichtbar, "Weiter" moeglich)
-          guardRejections++
-          if (guardRejections > MAX_REJECTIONS) return { status: 'incomplete', finalMessage: content, verifyGreen: false, reason: 'open_todos', reasonDetail: `(${open.join('; ').slice(0, 300)})`, changed: everChanged, level }
-          emit({ type: 'loop_guard', runId, kind: 'todo', detail: open.join(' | ').slice(0, 200) })
-          pushHarness(msg('user', openTodoNote(open)))
-          return null
+          // offene Punkte, kein Kritiker: das Modell wusste davon und bleibt dabei - unvollstaendig mit sichtbarem Grund ("Weiter" moeglich)
+          return { status: 'incomplete', finalMessage: content, verifyGreen: false, reason: 'open_todos', reasonDetail: `(Offen: ${open.join('; ').slice(0, 300)})`, changed: everChanged }
         }
         const green = gate === 'verified' ? true : gate === 'timeout' ? false : lastVerifyOk === true && !changed
-        return { status: 'success', finalMessage: content, verifyGreen: green, changed: everChanged, level }
+        return { status: 'success', finalMessage: content, verifyGreen: green, changed: everChanged }
       }
       for (round = 0; round < opts.maxToolRounds; round++) {
         if (state.aborted) throw new Error('abgebrochen')
         // Lauf ohne Tools: besteht das Modell zweimal auf Werkzeugen, endet der Lauf (statt bis maxToolRounds zu kreisen)
         if (noTools && noToolRounds >= 2) {
           // sichtbar im Chat (nicht nur als Toast): eine Antwort-Nachricht des Laufs
-          const text = 'Das Modell wollte trotz Begrüßung/Wissensfrage Werkzeuge benutzen – bitte die Aufgabe genauer beschreiben.'
+          const text = `Dein Stichwort „${noToolsLabel}“ sperrt Werkzeuge für diesen Auftrag; das Modell wollte trotzdem welche benutzen.`
           const m = msg('assistant', text)
           messages.push(m)
           emit({ type: 'message', runId, message: m })
-          return { status: 'incomplete', finalMessage: text, verifyGreen: false, reason: 'tools_refused', changed: everChanged, level }
+          return { status: 'incomplete', finalMessage: text, verifyGreen: false, reason: 'tools_refused', changed: everChanged }
         }
         // Welle 14: Nachrichten des Benutzers waehrend des Laufs vor dieser Runde einspeisen
         await verschobenePruefung(false)
@@ -2115,8 +1953,12 @@ export class ForgeAgent implements AgentCore {
           }
           // Welle 72: die Zusammenfassung ersetzt auch die Hinweise zu Modus und geaenderten Angaben - einmal gesammelt neu nennen
           if (method === 'summarize') {
-            const n = promptChanges(pre.start.state, facts, pre.start, toOpenAiTools(ALL_TOOLS))
-            const text = [modeNote(opts.mode, 'auto', readOnlyOnce), n.note, n.blocks.length ? `${HARNESS_CONTEXT_PREFIX}:\n${n.blocks.join('\n\n')}` : ''].filter(Boolean).join('\n\n')
+            const n = promptChanges(pre.start.state, facts, pre.start, toOpenAiTools(ALL_TOOLS), [], hinweisOpts)
+            // Welle 85: Überblick und Repo-Karte stehen nicht im Start-Stand - nach dem Zusammenfassen kommen sie frisch berechnet nach
+            // (nur wenn die Zusammenfassung sie wirklich verdrängt hat - ein kurzer Verlauf bleibt, wie er ist, und bekäme sie sonst doppelt)
+            const steht = (kopf: string): boolean => messages.some((m) => m.role === 'user' && m.content.startsWith(HARNESS_CONTEXT_PREFIX) && m.content.includes(kopf))
+            const nach = [opts.freshContext || steht(UEBERBLICK_KOPF) ? '' : ueberblick(), ...n.blocks, repoMapOn && !steht(REPOMAP_KOPF) ? await karte() : ''].filter(Boolean)
+            const text = [modeNote(opts.mode, 'auto', readOnlyOnce), n.note, nach.length ? `${HARNESS_CONTEXT_PREFIX}:\n${nach.join('\n\n')}` : ''].filter(Boolean).join('\n\n')
             if (text) {
               pushHarness(msg('user', text))
               updateStats()
@@ -2186,13 +2028,14 @@ export class ForgeAgent implements AgentCore {
         let aufrufKommt = false
         let rufRuht = false
         let selbstUnterbrochen = false
-        const gespraech = noTools || (!toolsUsed && !stage && !planOn && !continuation && !zw.arbeit && opts.mode !== 'plan' &&
-          (answerOnly || (!intents.some((i) => WORK_INTENTS.has(i)) && !POLITE_REQUEST.test(opts.userInput) && !hasAuftragVerb(opts.userInput))))
+        // Welle 85: „reines Gespräch“ liest Forge an der Form ab, nie an den Worten des Benutzers: in diesem Auftrag lief noch kein Werkzeug und
+        // die Antwort hat begonnen, ohne Arbeit anzukündigen (pruefeRuf). Nachdenken davor lässt sich weiter unterbrechen.
+        const gespraech = noTools || (!toolsUsed && !stage && !planOn && !continuation && !zw.arbeit && opts.mode !== 'plan')
         const pruefeRuf = (ctl: AbortController): void => {
           if (rufRuht || !zwischenOn || !state.ruf || Date.now() < state.ruf.bis || ctl.signal.aborted || zw.unterbrochen >= ZWISCHEN_UNTERBRECHEN_MAX || !steerWartet()) return
           const phase = rundenphase({
-            content: partC, reasoning: partR, gespraech: noTools || (gespraech && !ANNOUNCES.test(partC)), aufruf: aufrufKommt || hasToolCallMarkup(partC) || hasToolCallMarkup(partR) || /^\s*(?:```(?:json)?\s*)?\{/.test(partC),
-            textIstSchluss: opts.mode === 'plan' || userRefused || (answerOnly && !stage && !zw.arbeit), antwortOffen: zw.offen.length > 0
+            content: partC, reasoning: partR, gespraech: noTools || (gespraech && !!partC.trim() && !ANNOUNCES.test(partC)), aufruf: aufrufKommt || hasToolCallMarkup(partC) || hasToolCallMarkup(partR) || /^\s*(?:```(?:json)?\s*)?\{/.test(partC),
+            textIstSchluss: opts.mode === 'plan' || userRefused, antwortOffen: zw.offen.length > 0
           }, isFinishClaim)
           if (phase === 'liest') return
           if (!darfUnterbrechen(phase)) { rufRuht = true; return }
@@ -2305,7 +2148,7 @@ export class ForgeAgent implements AgentCore {
             c = t.content
             r = t.reasoning
             tt = t.titleTag
-            if (t.title && !fresh && !smallTalk) emit({ type: 'model_title', runId, title: t.title })
+            if (t.title && !fresh && !titelPlauderei) emit({ type: 'model_title', runId, title: t.title })
           }
           if (zw.aktiv) { // Welle 84: auch in der halben Antwort steht die Zeile nie roh da
             const z = leseZeilen(c, state.wuensche)
@@ -2366,7 +2209,7 @@ export class ForgeAgent implements AgentCore {
           content = t.content
           reasoning = t.reasoning
           titleTag = t.titleTag
-          if (t.title && !fresh && !smallTalk) emit({ type: 'model_title', runId, title: t.title })
+          if (t.title && !fresh && !titelPlauderei) emit({ type: 'model_title', runId, title: t.title })
         }
         // Welle 84: Zeilen fuer Forge („Kommt dazu: …“, „Erledigt: …“) herausnehmen; titleTag merkt sich auch sie (Praefix bleibt byte-gleich)
         const zeilen = zw.aktiv ? leseZeilen(content, state.wuensche) : null
@@ -2388,31 +2231,38 @@ export class ForgeAgent implements AgentCore {
         }
         // Welle 13c: abgeschnitten = finish_reason "length" oder gar keiner (Stream ohne regulaeres Ende) - kein Abschluss
         const cutOff = !calls.length && (res.finishReason === 'length' || !res.finishReason)
-        // Welle 13c: Abschluss-Semantik. Ohne "## Fertig"/Rueckfrage gilt eine Antwort ohne Tool-Call nur in Plan-Modus, ohne Tools
-        // (Smalltalk/Wissensfrage) und bei einer reinen Frage als Abschluss - sonst Hinweis "Kein Tool-Call" (max. NUDGE_MAX je Lauf).
+        // Welle 85: Eine Antwort ohne Tool-Call beendet den Zug. Weiter geht es nur aus messbaren Gründen (abgeschnitten, leer, Aufruf kaputt,
+        // endlose Wiederholung, eine Nachricht wartet, geändert und noch nicht grün geprüft) - und vorerst noch, wenn die Antwort Arbeit bloß
+        // ankündigt (Hinweis "Kein Tool-Call", max. NUDGE_MAX je Lauf; gelesen wird nur die Antwort des Modells).
         if (calls.length) {
           toolsUsed = true
+          aufrufeGesamt += calls.length
           zw.fertig = ''
           zw.direkt = false // es hat weitergearbeitet: ein spaeteres „## Fertig“ ist ein gewoehnlicher Abschluss, mit Pruefung
         }
         zw.modellSprach = true
-        const plainChat = !toolsUsed && !zw.arbeit && !stage && !continuation && !planOn && !attachments.length && isPlainChat(opts.userInput, intents, content)
-        const freeAnswer = opts.mode === 'plan' || noTools || (answerOnly && !stage && !zw.arbeit) || userRefused || plainChat
-        // Welle 43 Härtung zu Welle 42: antwortet das Modell auf einen Gruß/eine Frage ausschließlich mit <titel>…</titel>, nicht als leere Antwort neu würfeln
-        if (!calls.length && !cutOff && !content.trim() && freeAnswer && cutTitleFromContent) {
-          content = cutTitleFromContent
-        }
+        // Welle 85: ob eine Antwort ohne Aufruf einfach eine Antwort ist, liest Forge nur an der Antwort des Modells ab (kündigt sie Arbeit an?),
+        // nie an den Worten des Benutzers
+        // … und daran, ob es nur seine Antwort von zwischendurch noch einmal sagt (dann ist die Arbeit noch offen)
+        const nochmalDasselbe = nurGeantwortet && !!angestossen && nichtsNeues(content, angestossen)
+        const plainChat = !zw.arbeit && !ANNOUNCES.test(content) && !nochmalDasselbe
+        const freeAnswer = opts.mode === 'plan' || noTools || userRefused || plainChat
+        // Welle 43/85: Die Antwort besteht nur aus <titel>…</titel>. Für alle gleich (ohne die Worte des Benutzers zu deuten): erst der eine
+        // Neuversuch ohne Nachdenken (emptyRetries, unten); ist auch der leer, wird der Titeltext zur Antwort. Ein Bau-Auftrag endet so nicht
+        // mit dem Titel als Antwort.
+        if (!calls.length && !cutOff && !content.trim() && cutTitleFromContent) titelNur = cutTitleFromContent
+        if (!calls.length && !cutOff && !content.trim() && titelNur && emptyRetries >= 1) content = titelNur
         // Welle 84: Text ohne Aufruf auf eine Nachricht von zwischendurch. antwortNur = die Antwort selbst, der Auftrag geht danach weiter;
         // stand die Schlussantwort schon da (zw.fertig) und kam nichts Neues dazu, ist er damit fertig.
         const meldetFertig = !calls.length && !cutOff && isFinishClaim(content)
         const antwortNur = zw.offen.length > 0 && !calls.length && !cutOff && !callIssue && !res.festgefahren && !meldetFertig && (!!content.trim() || neueWuensche.length > 0)
         // Bittet die Nachricht um Arbeit oder sagt das Modell selbst „mache ich noch“, ist der Auftrag damit nicht fertig - sonst bliebe es beim Versprechen.
-        const nachFertig = antwortNur && !!zw.fertig && !neueWuensche.length && !zw.bitte && !ANNOUNCES.test(content) && !sagtZu(content)
+        const nachFertig = antwortNur && !!zw.fertig && !neueWuensche.length && !ANNOUNCES.test(content) && !sagtZu(content)
         const claim = !calls.length && !cutOff && (meldetFertig || nachFertig || (!antwortNur && isUserQuestion(content)))
         // Welle 78: Der Text hat sich endlos wiederholt, Forge hat diese Antwort beendet und auf ein Mal gekuerzt (gebremst.ts). War sie davor
         // schon fertig (Abschluss, Rueckfrage oder eine ganze Antwort beim Plaudern), gilt sie; stand davor ein Aufruf als Text, laeuft er. Sonst
         // (fest) geht es unten mit einem Hinweis weiter.
-        const fest = !!res.festgefahren && !calls.length && !claim && !(freeAnswer && klingtFertig(content) && (smallTalk || plainChat || klingtFertig(res.festgefahren.davor)))
+        const fest = !!res.festgefahren && !calls.length && !claim && !(freeAnswer && klingtFertig(content) && (!toolsUsed || klingtFertig(res.festgefahren.davor)))
         const empty = !calls.length && !cutOff && !fest && !content.trim() && !zeilen?.stuecke.length
         // Welle 74: die verschobene Pruefung laeuft noch - vor dem Abschluss auf sie warten, statt sie noch einmal zu starten
         if (movedVerify && !calls.length && !cutOff && !fest) await verschobenePruefung(true)
@@ -2434,9 +2284,8 @@ export class ForgeAgent implements AgentCore {
         // Welle 74: nach dem Anstoss im Kern dieselbe Antwort - sie gilt. Weiter angestossen wird, wer Arbeit nur ankuendigt oder in diesem
         // Lauf noch gar nichts getan hat; auch dann erscheint die Wiederholung nicht.
         const wieder = !!angestossen && !calls.length && !cutOff && !callIssue && nichtsNeues(content, angestossen) && !(claim && everChanged)
-        const genug = !!angestossen && !nurGeantwortet && imKernGleich(content, angestossen) && !ANNOUNCES.test(content) && toolsUsed
-        const nudgeNow = !calls.length && !cutOff && !fest && !steerWaiting && !zwischenWeiter && !aufhoeren && nudges < NUDGE_MAX && ((!!callIssue && !noTools) || (!freeAnswer && !claim && !genug))
-        // leer auch nach dem Neuversuch und keine Hinweise mehr: bei freier Antwort sichtbarer Text, sonst Ende "keine Antwort"
+        const nudgeNow = !calls.length && !cutOff && !fest && !steerWaiting && !zwischenWeiter && !aufhoeren && nudges < NUDGE_MAX && ((!!callIssue && !noTools) || (!freeAnswer && !claim))
+        // leer auch nach dem Neuversuch: sichtbarer Satz und Ende „keine Antwort“ (mit Knopf Weitermachen)
         const emptyFinal = empty && !nudgeNow && !steerWaiting
         if (emptyFinal) content = 'Das Modell hat keine Antwort geliefert. Bitte die Nachricht noch einmal senden.' // Denktext bleibt im "Überlegt"-Teil
         // Welle 7 Auto-Verify: Abschlussversuch nach Aenderungen ohne gruenes verify -> der Harness fuehrt verify selbst aus.
@@ -2451,7 +2300,7 @@ export class ForgeAgent implements AgentCore {
           !steerWaiting &&
           !zwischenWeiter &&
           !aufhoeren &&
-          !(emptyFinal && !freeAnswer) &&
+          !emptyFinal &&
           opts.mode !== 'plan' &&
           opts.autoVerify !== false &&
           everChanged &&
@@ -2485,7 +2334,7 @@ export class ForgeAgent implements AgentCore {
         emit({ type: 'message', runId, message: assistant })
         if (zeilen) merkeStand(zeilen, meldetFertig)
         // Welle 13c: nach jeder Runde mit Inhalt wieder ein Neuversuch bei leerer Antwort erlaubt
-        if (calls.length || content.trim()) emptyRetries = 0
+        if (calls.length || content.trim()) { emptyRetries = 0; titelNur = '' }
 
         // Welle 12b: Reflexion nach rot lesen (Antwort + Denktext); gleiche Hypothese wie ein frueherer roter Versuch -> Ansatz wechseln
         if (reflectOn && reflectPending && round > reflectAskedRound) {
@@ -2494,7 +2343,6 @@ export class ForgeAgent implements AgentCore {
             reflectPending = false
             const prev = hypotheses.find((h) => sameHypothesis(h, r.hypothesis))
             hypotheses.push(r.hypothesis)
-            if (reflectionLearnOn && lastRedOutput !== null) reflections.push({ ...r, key: errorKey(lastRedOutput) })
             if (prev) {
               pendingHypo = msg('user', repeatedHypothesisNote(prev))
               emit({ type: 'loop_guard', runId, kind: 'hypothesis', detail: r.hypothesis.slice(0, 200) })
@@ -2606,7 +2454,7 @@ export class ForgeAgent implements AgentCore {
         if (cutOff) {
           tokenRejections++
           if (tokenRejections > MAX_REJECTIONS) {
-            return { status: 'incomplete', finalMessage: 'Antwort mehrfach am Token-Limit abgeschnitten („Längste Antwort“ in den Einstellungen erhöhen).', verifyGreen: false, reason: 'token_limit', reasonDetail: `(Längste Antwort: ${opts.model.maxTokens} Token)`, changed: everChanged, level }
+            return { status: 'incomplete', finalMessage: 'Antwort mehrfach am Token-Limit abgeschnitten („Längste Antwort“ in den Einstellungen erhöhen).', verifyGreen: false, reason: 'token_limit', reasonDetail: `(Längste Antwort: ${opts.model.maxTokens} Token)`, changed: everChanged }
           }
           const why = res.finishReason === 'length' ? `am Token-Limit (${opts.model.maxTokens}) abgeschnitten` : 'ohne regulären Abschluss beendet (abgeschnitten)'
           const nudge = msg(
@@ -2624,8 +2472,8 @@ export class ForgeAgent implements AgentCore {
         // etwas gelang, haelt an. Wartet eine Nachricht des Benutzers, ist sie der naechste Schritt.
         if (fest && !steerWaiting) {
           const denken = res.festgefahren!.denken
-          pushHarness(msg('user', wiederholungsHinweis(++haenger, { denken, gespraech: noTools || freeAnswer })))
-          if (haenger >= WIEDERHOLUNG_HALT) return { status: 'incomplete', finalMessage: WIEDERHOLUNG_ENDE, verifyGreen: false, reason: 'loop', reasonDetail: WIEDERHOLUNG_ENDE, changed: everChanged, level }
+          pushHarness(msg('user', wiederholungsHinweis(++haenger, { denken, gespraech: noTools || !toolsUsed || opts.mode === 'plan' })))
+          if (haenger >= WIEDERHOLUNG_HALT) return { status: 'incomplete', finalMessage: WIEDERHOLUNG_ENDE, verifyGreen: false, reason: 'loop', reasonDetail: WIEDERHOLUNG_ENDE, changed: everChanged }
           if (denken) forceNoThink = true // nur das Nachdenken dieser Runde endet
           if (content.trim() && !wieder) angestossen = content // sagt das Modell gleich noch einmal dasselbe, erscheint es nicht doppelt
           flushPending(null)
@@ -2641,7 +2489,7 @@ export class ForgeAgent implements AgentCore {
         }
         if (aufhoeren) {
           zw.ende = true
-          return { status: 'success', finalMessage: content, verifyGreen: lastVerifyOk === true && !changed, changed: everChanged, level }
+          return { status: 'success', finalMessage: content, verifyGreen: lastVerifyOk === true && !changed, changed: everChanged }
         }
         // Welle 84: nur geantwortet, die Arbeit ist noch offen - unsichtbar weiter, ohne Hinweis und ohne dass es als Anstoss zaehlt
         if (zwischenWeiter) {
@@ -2651,10 +2499,10 @@ export class ForgeAgent implements AgentCore {
           flushPending(null)
           continue
         }
-        // Welle 13c: Hinweis statt Abschluss (kein Tool-Call, kein "## Fertig", keine Rueckfrage - bzw. unlesbarer Tool-Aufruf)
+        // Welle 13c/85: Hinweis statt Abschluss - nur bei unlesbarem Tool-Aufruf oder wenn die Antwort Arbeit bloß ankündigt
         if (nudgeNow) {
           nudges++
-          emit({ type: 'loop_guard', runId, kind: 'nudge', detail: `${callIssue ? 'Tool-Aufruf unvollständig' : 'Antwort ohne Tool-Call und ohne ## Fertig'} – Hinweis ${nudges}/${NUDGE_MAX}` })
+          emit({ type: 'loop_guard', runId, kind: 'nudge', detail: `${callIssue ? 'Tool-Aufruf unvollständig' : 'Arbeit angekündigt, aber kein Tool-Call'} – Hinweis ${nudges}/${NUDGE_MAX}` })
           if (!callIssue && !wieder) { angestossen = content; nurGeantwortet = false }
           pushHarness(msg('user', callIssue && !noTools ? toolCallIssueNote(callIssue) : HARNESS_NUDGE))
           flushPending(null)
@@ -2664,8 +2512,8 @@ export class ForgeAgent implements AgentCore {
         // Abschlussversuch (keine Tool-Calls)
         if (!calls.length) {
           const abschluss = nachFertig ? zw.fertig : content // Welle 84: die Schlussantwort stand schon vor der Nachricht da
-          if (emptyFinal && !freeAnswer) {
-            return { status: 'incomplete', finalMessage: abschluss, verifyGreen: false, reason: 'no_answer', changed: everChanged, level }
+          if (emptyFinal) {
+            return { status: 'incomplete', finalMessage: abschluss, verifyGreen: false, reason: 'no_answer', changed: everChanged }
           }
           if (heldUnwritten) {
             // Pruefung Welle 12: zurueckgehaltene Aenderung nie nachgeholt -> nicht still als "fertig" enden (einmal je Zurueckhalten).
@@ -2675,7 +2523,7 @@ export class ForgeAgent implements AgentCore {
             continue
           }
           if (opts.mode === 'plan' || noTools) {
-            return { status: 'success', finalMessage: abschluss, verifyGreen: lastVerifyOk === true && !changed, changed: everChanged, level }
+            return { status: 'success', finalMessage: abschluss, verifyGreen: lastVerifyOk === true && !changed, changed: everChanged }
           }
           // Echte Rueckfrage an den Benutzer: offene Punkte blockieren sie nicht (der naechste Lauf setzt fort)
           const skipTodos = !isFinishClaim(abschluss) && isUserQuestion(abschluss)
@@ -2735,7 +2583,7 @@ export class ForgeAgent implements AgentCore {
             }
             verifyRejections++
             if (verifyRejections > MAX_REJECTIONS) {
-              return { status: 'incomplete', finalMessage: abschluss, verifyGreen: false, reason: 'verify_red', reasonDetail: `(Stand: ${r.output.split('\n')[0]})`, changed: everChanged, level }
+              return { status: 'incomplete', finalMessage: abschluss, verifyGreen: false, reason: 'verify_red', reasonDetail: `(Stand: ${r.output.split('\n')[0]})`, changed: everChanged }
             }
             const reject = msg('user', `${HARNESS_REJECT_PREFIX} (Stand: ${r.output.split('\n')[0]}). ${HARNESS_AUTO_VERIFY_RED}`)
             messages.push(reject)
@@ -2747,7 +2595,7 @@ export class ForgeAgent implements AgentCore {
           const stand = tierGreen ? 'nur die Schnellprüfung ist grün, das volle verify fehlt noch' : lastVerifyOk === null ? 'noch nie ausgeführt' : lastVerifyOk ? 'grün, aber danach erneut geändert' : lastVerifyOutput.split('\n')[0]
           verifyRejections++
           if (verifyRejections > MAX_REJECTIONS) {
-            return { status: 'incomplete', finalMessage: abschluss, verifyGreen: false, reason: 'verify_red', reasonDetail: `(Stand: ${stand})`, changed: everChanged, level }
+            return { status: 'incomplete', finalMessage: abschluss, verifyGreen: false, reason: 'verify_red', reasonDetail: `(Stand: ${stand})`, changed: everChanged }
           }
           const reject = msg(
             'user',
@@ -2767,7 +2615,6 @@ export class ForgeAgent implements AgentCore {
         let pendingHint: ChatMessage | null = null
         // Welle 18b: Gedanken- bzw. Zwischentext-Saetze dieser Runde (gleicher Gedankensatz zaehlt als Wiederholung)
         roundThoughts = brake ? loopThoughts(content, res.reasoning) : []
-        roundThought = ownTests ? ownTestThought(content, res.reasoning) : ''
         // Welle 60: Reine, zustandslose Lese-Tools (list_files, grep, outline, search_docs, use_skill, find_symbol lesend)
         // bei >= 2 Aufrufen in einer Runde parallel vorstarten; Reihenfolge der Ergebnisse bleibt 100 % deterministisch.
         const parallelReads = new Map<string, Promise<ToolResult>>()
@@ -2911,11 +2758,6 @@ export class ForgeAgent implements AgentCore {
             } else if (!allowed) {
               output = REJECTED_BY_USER
               userRefused = true
-            } else if (focusFiles.size && isFileEditTool(def.name) && !focusFiles.has(normPathForCompare(fileTarget(orte, call.arguments.path) ?? ''))) {
-              // Welle 8 Stichwort "nur <datei>": Schreiben nur in die referenzierten Dateien
-              ok = false
-              output = `${HARNESS_FOCUS_PREFIX}: ${String(call.arguments.path ?? '')} gehört nicht zu den genannten Dateien (Stichwort „nur“). Erlaubt: ${[...attachments.map((a) => a.name)].join(', ')}. Ändere nur diese oder frage nach.`
-              emit({ type: 'tool_call', runId, call })
             } else if (loopGuardOn && isRead && (await rereadHit(def.name, call.arguments, key))) {
               // Welle 8: identisches Lesen -> Kurzantwort statt Tool (Inhalt steht unverkuerzt oben im Verlauf)
               ok = true
@@ -3066,6 +2908,8 @@ export class ForgeAgent implements AgentCore {
                 if (state.aborted) throw new Error('abgebrochen')
               }
               if (r.memory) emit({ type: 'memory', runId, point: r.memory })
+              // Welle 85: Zeile „Erinnert“ nur für das, was das Modell wirklich ganz gelesen hat
+              if (r.memoryRead?.length) emit({ type: 'memory_applied', runId, points: r.memoryRead, tokens: estimateTokens(r.output) })
               if (isRead) {
                 // outline ist billig (nur Signaturen) und genau das gewuenschte Verhalten -> zaehlt nicht ins Lese-Budget
                 if (def.name !== 'outline') readsSinceChange++
@@ -3080,7 +2924,6 @@ export class ForgeAgent implements AgentCore {
                 mutations++ // Welle 17: Abschluss-Build nur nach Aenderungen seit dem letzten Build
                 onProgress() // Welle 13c: neue Aenderung = Fortschritt (Ablehnungen und Hinweise wieder bei 0)
                 // Welle 12a: Nachweis-Stand und per Befehl geloeschte Testdateien (nicht die in diesem Lauf angelegten)
-                if (reproActive) repro.onChange()
                 if (testGuardOn && def.name === 'run_command') {
                   for (const f of deletedTestFilesByCommand(String(call.arguments.command ?? ''))) {
                     const abs = fileTarget(orte, f)
@@ -3104,7 +2947,6 @@ export class ForgeAgent implements AgentCore {
                 // Welle 12a: verify target=<befehl> ist ein gezielter Nachweis, kein volles verify
                 const tgt = verifyTarget(call.arguments)
                 if (tgt) {
-                  if (reproActive && !isVerifyTimeoutOutput(output)) repro.onTarget(tgt, ok) // Zeitlimit ist kein roter Nachweis
                   // Kein Pruefbefehl: ein gruener Build-/Testbefehl als Ziel ist der Nachweis (wie ein neutrales gruenes verify - Test-
                   // Waechter und rot->gruen-Nachweis bleiben wie bei NEUTRAL aussen vor; Kompilier-Riegel und Abschluss-Build gelten weiter)
                   if (ok && !verifyFromForgeJson() && !isVerifyTimeoutOutput(output) && isBuildOrTestCommand(tgt)) {
@@ -3124,21 +2966,6 @@ export class ForgeAgent implements AgentCore {
           // Hinweis AN DER TOOL-AUSGABE (nie im Praefix -> KV-Cache bleibt), ab 6 haelt der Lauf an und der Benutzer entscheidet.
           const rawOutput = output
           let loopStop: { label: string; repeat: boolean } | null = null
-          // Welle 20: eigener Test rot -> Aenderung -> gruen (auch ueber Etappen) -> Gewinner-Gedanke mit Fehlpfaden als Wissenspunkt
-          if (ownTests && def && opts.memory && !moved) {
-            const ob = brakeObservation(call, def.name, ok, output, wrote)
-            const cmd = loopCommandOf(def.name, call.arguments ?? {})
-            const change = !ok ? '' : isFileEditTool(def.name) ? (describeChange(def.name, call.arguments) ?? '') : def.name === 'run_command' && ob.writes?.length ? `Befehl: ${cmd.split('\n')[0].slice(0, 160)}` : ''
-            const win = ownTests.observe({ name: def.name, args: call.arguments ?? {}, ok, output: rawOutput, thought: roundThought, change, ignore: rawOutput === REJECTED_BY_USER || rawOutput === REFLECT_MISSING || isVerifyTimeoutOutput(rawOutput) || isRawArgs(call.arguments ?? {}) })
-            if (win) {
-              try {
-                const point = learnOwnTest(opts.memory, kind, win, opts.cwd)
-                if (point) emit({ type: 'memory', runId, point })
-              } catch { /* Lernspeicher nicht schreibbar -> ohne Punkt */ }
-            }
-          }
-          if (def?.name === 'web_search' || def?.name === 'web_fetch') webSearchUsed = true
-          if (def?.name === 'run_command') cmdFailStreak = ok ? 0 : cmdFailStreak + 1
           if (brake) {
             const v = brake.observe(brakeObservation(call, def?.name ?? call.name, ok, output, wrote))
             if (v.action !== 'none') {
@@ -3147,7 +2974,6 @@ export class ForgeAgent implements AgentCore {
               output += `\n\n${v.action === 'stop' ? (rep ? loopRepeatStopNote(v.count) : loopStopNote(v.count)) : rep ? loopRepeatNote(v.count) : loopBrakeNote(v.count)}`
               emit({ type: 'loop_guard', runId, kind: 'loop', detail: v.detail.slice(0, 300) })
               thinkNext = true // Spezifikation neu lesen, Test pruefen: dafuer darf das Modell wieder nachdenken (adaptiv)
-              if (v.action === 'hint') loopHintThisRound = true
               if (v.action === 'stop') loopStop = { label: v.label, repeat: rep }
             }
           }
@@ -3177,7 +3003,7 @@ export class ForgeAgent implements AgentCore {
               messages.push(skipped)
               emit({ type: 'message', runId, message: skipped })
             }
-            return { status: 'incomplete', finalMessage: `Schleife erkannt: ${LOOP_STOP_AT}× ${loopStop.repeat ? 'derselbe Schritt mit demselben Ergebnis' : 'fast derselbe fehlgeschlagene Schritt'} (${loopStop.label}).`, verifyGreen: false, reason: 'loop', reasonDetail: `(${loopStop.label.slice(0, 300)})`, changed: everChanged, level }
+            return { status: 'incomplete', finalMessage: `Schleife erkannt: ${LOOP_STOP_AT}× ${loopStop.repeat ? 'derselbe Schritt mit demselben Ergebnis' : 'fast derselbe fehlgeschlagene Schritt'} (${loopStop.label}).`, verifyGreen: false, reason: 'loop', reasonDetail: `(${loopStop.label.slice(0, 300)})`, changed: everChanged }
           }
         }
         if (reflectHeld) {
@@ -3193,28 +3019,12 @@ export class ForgeAgent implements AgentCore {
           zw.erinnert = true
           pushHarness(msg('user', HARNESS_ZWISCHEN_OFFEN))
         }
-        // Welle 64: Einmaliger Feststeck-Web-Stupser mitten im Lauf (ohne verify, KV-Cache-stabil)
-        if (!stuckWebNudged && !noTools && opts.web?.autoErrorResearch !== false) {
-          const nudge = stuckWebNudge({
-            enabled: true,
-            alreadyNudged: stuckWebNudged,
-            webUsed: webSearchUsed,
-            cmdFailStreak,
-            loopHint: loopHintThisRound,
-            roundsWithoutProgress: everChanged ? 0 : round + 1
-          })
-          if (nudge) {
-            stuckWebNudged = true
-            pushHarness(msg('user', nudge))
-          }
-        }
-        loopHintThisRound = false
         // Pruefung Welle 13c: Tool-Aufruf am Token-Limit abgeschnitten (Argumente kein JSON) zaehlt wie eine abgeschnittene Antwort -
         // sonst versuchte das Modell dieselbe zu grosse Datei bis zum Rundenlimit (je Runde bis Max. Tokens) erneut
         if (!noTools && (res.finishReason === 'length' || !res.finishReason) && calls.some((c) => isRawArgs(c.arguments))) {
           tokenRejections++
           if (tokenRejections > MAX_REJECTIONS) {
-            return { status: 'incomplete', finalMessage: 'Tool-Aufruf mehrfach am Token-Limit abgeschnitten (Datei in Teilen schreiben oder „Längste Antwort“ erhöhen).', verifyGreen: false, reason: 'token_limit', reasonDetail: `(Längste Antwort: ${opts.model.maxTokens} Token)`, changed: everChanged, level }
+            return { status: 'incomplete', finalMessage: 'Tool-Aufruf mehrfach am Token-Limit abgeschnitten (Datei in Teilen schreiben oder „Längste Antwort“ erhöhen).', verifyGreen: false, reason: 'token_limit', reasonDetail: `(Längste Antwort: ${opts.model.maxTokens} Token)`, changed: everChanged }
           }
         }
         // Welle 8: set_tasks erfolgreich -> Schleife beenden, der Lauf wechselt in den Etappen-Modus (Welle 30: Etappen setzen den Verlauf fort)
@@ -3228,7 +3038,7 @@ export class ForgeAgent implements AgentCore {
           emit({ type: 'message', runId, message: note })
         }
       }
-      return { status: 'incomplete', finalMessage: `Maximale Modellrunden (${opts.maxToolRounds}) erreicht.`, verifyGreen: lastVerifyOk === true && !changed, reason: 'round_limit', reasonDetail: `(${opts.maxToolRounds} Modellrunden${stage ? ' in dieser Etappe' : ''})`, changed: everChanged, level }
+      return { status: 'incomplete', finalMessage: `Maximale Modellrunden (${opts.maxToolRounds}) erreicht.`, verifyGreen: lastVerifyOk === true && !changed, reason: 'round_limit', reasonDetail: `(${opts.maxToolRounds} Modellrunden${stage ? ' in dieser Etappe' : ''})`, changed: everChanged }
       } finally {
         loopState = { messages, headLen, covered, anchor }
       }
@@ -3240,15 +3050,13 @@ export class ForgeAgent implements AgentCore {
     // den vollen Verlauf (gewollt, der Fix-Lauf steht dort als Auftrag + Ergebnis)
     const { view, viewOk, history } = fresh ? { view: undefined, viewOk: false, history: [] as ChatMessage[] } : this.historyFor(opts)
     if (fresh) capSet(this.afterStages, opts.sessionId, 'after_fresh')
-    const first = await runLoop([system, ...history, ...taskMsgs], undefined, undefined, viewOk ? { headLen: view!.replacement.length, covered: view!.covered } : undefined)
+    const first = await runLoop([system, ...history, ...taskMsgs], undefined, viewOk ? { headLen: view!.replacement.length, covered: view!.covered } : undefined)
     wuenscheAbschliessen(first.status === 'success')
-    // Welle 72: gelernt wird erst NACH dem gemeldeten Laufende (done) - der Auftrag sieht sofort fertig aus, ein neuer Auftrag bricht das
-    // Lernen ab (stopLearning). Ausnahme Sandkasten: dort gehoert die FORGE.md-Zeile in den Gesamt-Diff, der mit done entsteht -> vorher.
-    const learnFirst = !!opts.promptCwd && opts.promptCwd !== opts.cwd
-    // Welle 74: versteckte Titel-Nachfrage gleich nach dem Laufende - VOR dem Lernen, solange genau dieser Verlauf auf dem Platz liegt. Der
-    // Lernabbruch (neuer Auftrag wartet) laesst ihr TITEL_WEICHEN_MS: sie dauert etwa eine Sekunde und bliebe sonst halb im Speicher des Servers.
+    // Welle 74: versteckte Titel-Nachfrage gleich nach dem Laufende, solange genau dieser Verlauf auf dem Platz liegt. Ein neuer Auftrag
+    // (stopLearning) laesst ihr TITEL_WEICHEN_MS: sie dauert etwa eine Sekunde und bliebe sonst halb im Speicher des Servers.
+    // Welle 85: sie ist die EINZIGE Modellanfrage nach dem Laufende - gelernt wird nicht mehr von selbst (kein learnFromFix/learnFromRun).
     const askTitle = async (): Promise<void> => {
-      const text = opts.titleAsk && !fresh && !state.aborted ? opts.titleAsk({ smallTalk, tools: toolsUsed }) : null
+      const text = opts.titleAsk && !fresh && !state.aborted ? opts.titleAsk({ smallTalk: titelPlauderei, tools: toolsUsed }) : null
       if (!text) return
       const prefix = [system, ...this.historyFor({ sessionId: opts.sessionId, messages: [...opts.messages, ...runMessages] }).history]
       if ((estimateMessagesTokens(prefix, keptOpt) + toolsTokens) * calibration >= limits.compressAt) return // der naechste Lauf komprimiert ohnehin
@@ -3258,18 +3066,13 @@ export class ForgeAgent implements AgentCore {
       const r = await gated((s) => this.titleExchange({ model: opts.model, prefix, tools: openAiTools, text, cacheTag, signal: s, neuerAuftrag }), signal, { optional: true }).catch(() => null)
       delete state.naming
       if (!r) return
-      runMessages.push(...r.messages) // das Lernen setzt genau dort fort
+      runMessages.push(...r.messages)
       emitRaw({ type: 'title_exchange', runId, messages: r.messages, title: r.title, ...(r.failed ? { failed: true } : {}) })
     }
-    const learnThenDone = async (done: () => void, autoRun?: () => Promise<void>): Promise<void> => {
-      if (!learnFirst) {
-        done()
-        if (zwischenOn && opts.steer?.pending()) return // Welle 84: gleich folgt der Auftrag mit der wartenden Nachricht - nichts dazwischen
-        await askTitle()
-      }
-      await flushLearn(learnConversation()) // Welle 27 Punkt 3: rot -> gruen gebuendelt am Laufende, auf dem Hauptpraefix
-      if (autoRun && !state.learning?.signal.aborted) await autoRun()
-      if (learnFirst) { done(); await askTitle() }
+    const learnThenDone = async (done: () => void): Promise<void> => {
+      done()
+      if (zwischenOn && opts.steer?.pending()) return // Welle 84: gleich folgt der Auftrag mit der wartenden Nachricht - nichts dazwischen
+      await askTitle()
     }
     // Welle 13c: Endgrund sichtbar - bei incomplete eine Assistant-Nachricht mit dem Grund (Toast je Grund, Knopf "Weiter")
     const endNotice = (reason: RunEndReason, detail?: string): void => {
@@ -3279,21 +3082,6 @@ export class ForgeAgent implements AgentCore {
       emit({ type: 'message', runId, message: m })
     }
     if (first.status !== 'stages') {
-      capSet(this.efforts, opts.sessionId, first.level ?? firstEstimate?.level ?? 'mittel')
-      // Welle 9 CORE-B: Auto-Lernen am erfolgreichen Laufende (eigener Aufruf ohne Nachdenken, bricht den Lauf nie ab)
-      // Welle 39: nur mit Fortsetzungs-Praefix (sonst fremder Prompt = ganzer Hauptverlauf aus dem Cache verdraengt) und nur, wenn der
-      // Lauf etwas behoben hat bzw. korrigiert wurde (shouldLearn; Profil „Schnell“: strikt rot -> gruen)
-      const autoRun = async (): Promise<void> => {
-        const mem = opts.memory
-        const runConv = first.status === 'success' && opts.autoLearn !== false && mem && learnLog.shouldLearn(opts.autoLearnStrict === true) && !state.aborted ? learnConversation() : undefined
-        if (!runConv || !mem) return
-        try {
-          if (learnFirst) emit({ type: 'tool_pending', runId, index: 0, name: 'remember', path: 'Erkenntnisse aus diesem Lauf' }) // UI: "Merkt sich: …" statt stilles Warten
-          const pts = await gated((s) => learnFromRun(mem, opts.model, kind, learnLog.toInput(aufgabe, first.finalMessage), opts.cwd, { projectMemory: projectMemoryOn, cwd: opts.cwd, signal: s, conversation: runConv }), learnSignal(), { optional: true })
-          for (const point of pts) emitRaw({ type: 'memory', runId, point })
-        } catch { /* Lernen ist optional */ }
-        if (state.aborted) throw new Error('abgebrochen')
-      }
       if (first.status === 'incomplete') {
         const reason = first.reason ?? 'round_limit'
         if (reason !== 'tools_refused') endNotice(reason, first.reasonDetail)
@@ -3303,7 +3091,9 @@ export class ForgeAgent implements AgentCore {
       // Welle 14 Teil 3: onFinish-Hooks nach erfolgreichem Abschluss mit Aenderungen
       if (first.status === 'success') await finishHooks(runWroteFiles || !!first.changed)
       const status = first.status
-      await learnThenDone(() => emit({ type: 'done', runId, status, finalMessage: first.finalMessage, verifyGreen: first.verifyGreen }), autoRun)
+      // Welle 85: standText = Anfang der letzten Antwort des Modells (ohne Überschriften und Code) - nur bei Erfolg, nie ein Text von Forge
+      const standText = status === 'success' ? standVon(first.finalMessage) : ''
+      await learnThenDone(() => emit({ type: 'done', runId, status, finalMessage: first.finalMessage, verifyGreen: first.verifyGreen, ...(standText ? { standText } : {}) }))
       return
     }
 
@@ -3317,76 +3107,81 @@ export class ForgeAgent implements AgentCore {
     emitTasks()
     let allGreen = true
     let stagesChanged = false // Pruefung Welle 14 Teil 3: onFinish nur, wenn eine Etappe wirklich etwas geaendert hat
-    let stagesLevel: Difficulty = first.level ?? firstEstimate?.level ?? 'mittel'
+    // Welle 85: Worte des Modells zur zuletzt fertigen Etappe, davor die Tatsache „n von m Etappen fertig“ (nie die Endtexte von Forge)
+    let letzteEtappe = ''
+    const etappenStand = (): { standText?: string } => {
+      const fertig = tasks.filter((t) => t.status === 'done').length
+      return fertig ? { standText: `${fertig} von ${tasks.length} Etappen fertig. ${letzteEtappe}`.trim() } : {}
+    }
     for (let i = 0; i < tasks.length; i++) {
       if (state.aborted) throw new Error('abgebrochen')
       const task = tasks[i]
       task.status = 'running'
       emitTasks()
-      // Welle 12b: Notizblock und Denkaufwand der Etappe stehen im Etappen-Hinweis (Systemprompt unveraendert)
-      const stageEst = effortOn ? estimate(task.files.length) : null
       // Welle 13c: Etappe gilt nur MIT Aenderung als erledigt; scheitert sie (oder meldet sie "fertig" ohne Aenderung), einmal neu
       // versuchen (Grund im angehaengten Hinweis). Bei "weiter" bekommt sie die urspruengliche Aufgabe.
       let r: LoopResult = { status: 'incomplete', finalMessage: '', verifyGreen: false }
       let retry = ''
       let firstChanged = false
+      let ohneAufruf = false
       for (let attempt = 0; attempt < 2; attempt++) {
         if (state.aborted) throw new Error('abgebrochen')
         const bgRunning = state.background.list().filter((x) => x.running).map((x) => `${x.id} (${x.command.slice(0, 120)})`)
-        const stageText = [stageNote(i + 1, tasks.length, task, tasks.slice(0, i), { originalTask: originalTask || undefined, retry: attempt ? retry : undefined, steer: steerLog.length ? [...steerLog] : undefined, background: bgRunning.length ? bgRunning : undefined, wuensche: offeneTexte() }), notesOn ? notesBlock(notesText, 'aus früheren Etappen') : '', stageEst ? effortNote(stageEst) : '']
+        const stageText = [stageNote(i + 1, tasks.length, task, tasks.slice(0, i), { originalTask: originalTask || undefined, retry: attempt ? retry : undefined, steer: steerLog.length ? [...steerLog] : undefined, background: bgRunning.length ? bgRunning : undefined, wuensche: offeneTexte() }), notesOn ? notesBlock(notesText, 'aus früheren Etappen') : '']
           .filter(Boolean).join('\n\n')
         const hint = msg('user', stageText)
         emit({ type: 'message', runId, message: hint })
         const prev = loopState as LoopState | null // in runLoop gesetzt (TS sieht die Zuweisung im Abschluss nicht)
-        r = await runLoop([...(prev?.messages ?? [systemStage, ...taskMsgs]), hint], task, stageEst?.level, prev ? { headLen: prev.headLen, covered: prev.covered, anchor: prev.anchor } : undefined, attempt ? { changed: firstChanged } : undefined)
+        const aufrufeVorher = aufrufeGesamt
+        r = await runLoop([...(prev?.messages ?? [systemStage, ...taskMsgs]), hint], task, prev ? { headLen: prev.headLen, covered: prev.covered, anchor: prev.anchor } : undefined, attempt ? { changed: firstChanged } : undefined)
         wuenscheAbschliessen(r.status === 'success')
         if (zw.ende) { // Welle 84: das Modell hat auf eine Nachricht hin abgeschlossen - die uebrigen Etappen bleiben offen
           task.status = 'open'
           emitTasks()
-          capSet(this.efforts, opts.sessionId, r.level ?? stagesLevel)
           await finishHooks(runWroteFiles || stagesChanged)
           const schluss = r
-          await learnThenDone(() => emit({ type: 'done', runId, status: 'success', finalMessage: schluss.finalMessage, verifyGreen: schluss.verifyGreen && allGreen }))
+          await learnThenDone(() => emit({ type: 'done', runId, status: 'success', finalMessage: schluss.finalMessage, verifyGreen: schluss.verifyGreen && allGreen, ...etappenStand() }))
           return
         }
         // Welle 27 Punkt 3: Lernen (rot -> gruen) erst am Laufende gebuendelt - nicht zwischen den Etappen mit eigenem Prompt
-        if (r.level) stagesLevel = maxDifficulty(stagesLevel, r.level)
-        if (r.status === 'success' && (r.changed || attempt > 0)) break
+        ohneAufruf = aufrufeGesamt === aufrufeVorher && !r.changed
+        if (r.status === 'success' && (r.changed || (attempt > 0 && !ohneAufruf))) break
         if (r.reason === 'loop') break // Welle 18b: Schleife erkannt -> der Benutzer entscheidet (kein zweiter Versuch)
         if (attempt === 0) {
           firstChanged = !!r.changed
-          retry = r.status === 'success' ? 'als erledigt gemeldet, aber keine Datei geändert' : r.reason ? runEndText(r.reason, r.reasonDetail) : r.finalMessage.replace(/\s+/g, ' ').trim().slice(0, 200) || 'nicht abgeschlossen'
+          retry = r.status === 'success' ? (ohneAufruf ? 'kein Werkzeug-Aufruf und keine geänderte Datei' : 'keine geänderte Datei') : r.reason ? runEndText(r.reason, r.reasonDetail) : r.finalMessage.replace(/\s+/g, ' ').trim().slice(0, 200) || 'nicht abgeschlossen'
           emit({ type: 'error', runId, message: `Etappe ${i + 1}/${tasks.length} (${task.title}): ${retry} – zweiter Versuch`, fatal: false })
         }
       }
       const summary = r.finalMessage.replace(/\s+/g, ' ').trim().slice(0, 300)
-      if (r.status === 'success') {
+      if (r.status === 'success' && !ohneAufruf) {
         task.status = 'done'
         task.summary = `${r.changed ? '' : '(ohne Änderung) '}${summary || 'erledigt'}`
+        letzteEtappe = standVon(r.finalMessage)
         if (r.changed) stagesChanged = true
         if (!r.verifyGreen) allGreen = false
         emitTasks()
         continue
       }
-      task.status = 'failed'
+      // Welle 85: zwei Versuche ohne einen Werkzeug-Aufruf und ohne Änderung - die Etappe bleibt offen (nie „erledigt“ nach bloßen Ankündigungen)
+      const nurText = r.status === 'success'
+      task.status = nurText ? 'open' : 'failed'
       task.summary = summary || 'nicht abgeschlossen'
       emitTasks()
-      capSet(this.efforts, opts.sessionId, stagesLevel)
       const doneList = tasks.filter((t) => t.status === 'done').map((t) => `- ${t.id} ${t.title}: ${t.summary}`)
-      const why = r.reason ? `\nGrund: ${runEndText(r.reason, r.reasonDetail)}` : ''
+      const why = nurText ? '\nGrund: In zwei Versuchen gab es keinen Werkzeug-Aufruf und keine geänderte Datei.' : r.reason ? `\nGrund: ${runEndText(r.reason, r.reasonDetail)}` : ''
       const loopEnd = r.reason === 'loop' // Welle 18b: Schleife in einer Etappe -> Grund 'loop' (Karte "Schleife erkannt")
-      const abortText = `## Abgebrochen – Etappe ${i + 1}/${tasks.length} nicht abgeschlossen: ${task.title}${why}\n${r.finalMessage}\n\nErledigte Etappen: ${doneList.length}/${tasks.length}${doneList.length ? '\n' + doneList.join('\n') : ''}\nOffen: ${tasks.filter((t) => t.status === 'open').map((t) => t.title).join(', ') || 'keine'}. ${loopEnd ? LOOP_END_TAIL : 'Mit „Weitermachen“ setzt Forge mit dieser und den offenen Etappen fort.'}`
+      const abortText = `## Abgebrochen – Etappe ${i + 1}/${tasks.length} nicht abgeschlossen: ${task.title}${why}\n${r.finalMessage}\n\nErledigte Etappen: ${doneList.length}/${tasks.length}${doneList.length ? '\n' + doneList.join('\n') : ''}\nOffen: ${tasks.filter((t) => t.status === 'open' && t !== task).map((t) => t.title).join(', ') || 'keine'}. ${loopEnd ? LOOP_END_TAIL : 'Mit „Weitermachen“ setzt Forge mit dieser und den offenen Etappen fort.'}`
       const abortMsg = msg('assistant', abortText)
       emit({ type: 'message', runId, message: abortMsg })
-      await learnThenDone(() => emit({ type: 'done', runId, status: 'incomplete', finalMessage: abortText, verifyGreen: false, reason: loopEnd ? 'loop' : 'stage_failed', canContinue: true }))
+      await learnThenDone(() => emit({ type: 'done', runId, status: 'incomplete', finalMessage: abortText, verifyGreen: false, reason: loopEnd ? 'loop' : 'stage_failed', canContinue: true, ...etappenStand() }))
       return
     }
-    capSet(this.efforts, opts.sessionId, stagesLevel)
     const finishText = `## Fertig – ${tasks.length} Etappen\n${tasks.map((t) => `- ${t.id} ${t.title}: ${t.summary ?? ''}`).join('\n')}`
     const finishMsg = msg('assistant', finishText)
     emit({ type: 'message', runId, message: finishMsg })
     // Welle 14 Teil 3: onFinish nach Etappen mit Aenderungen (im zweiten Versuch gilt eine Etappe auch ohne Aenderung als erledigt)
     await finishHooks(runWroteFiles || stagesChanged)
-    await learnThenDone(() => emit({ type: 'done', runId, status: 'success', finalMessage: finishText, verifyGreen: allGreen }))
+    await learnThenDone(() => emit({ type: 'done', runId, status: 'success', finalMessage: finishText, verifyGreen: allGreen, ...etappenStand() }))
   }
 }

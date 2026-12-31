@@ -15,5 +15,5 @@ export { chatCompletion, listModels, probeContextWindow, toOpenAiMessages, LlmHt
 export { buildSystemPrompt } from './prompts/system'
 export { ForgeAgent, HARNESS_REJECT_PREFIX, HARNESS_SAME_ERROR, HARNESS_AUTO_VERIFY_RED, REJECTED_BY_USER, normalizeVerifyOutput, hashVerifyOutput } from './agent'
 export { isReadOnlyCommand } from './permissions'
-export { detectProjectKind, coreErrorText, errorKey, deriveRule, cleanRule, learnFromFix, describeChange, findByErrorKey, LEARN_TAG, ERROR_TAG_PREFIX } from './memory/learn'
+export { detectProjectKind, coreErrorText, errorKey, describeChange, LEARN_TAG, ERROR_TAG_PREFIX } from './memory/learn'
 export * from './ask'

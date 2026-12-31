@@ -55,14 +55,11 @@ export const keywordRulesTool: ToolDefinition = {
     try {
       switch (action) {
         case 'list': {
-          const builtin = RULES.map((r) => {
-            const eff = r.effects?.length ? r.effects.join('+') : 'Hinweis'
-            return `- ${r.id} „${r.label}“ z. B. „${r.examples[0] ?? ''}“ → ${eff}`
-          })
+          const builtin = RULES.map((r) => `- ${r.id} „${r.label}“ z. B. „${r.examples[0] ?? ''}“`)
           const own = api.list()
           return {
             ok: true,
-            output: `Eingebaute Stichwörter (${builtin.length}, nicht änderbar):\n${builtin.join('\n')}\n\nEigene Stichwörter (${own.length}):\n${own.length ? own.map(ownLine).join('\n') : '(keine)'}`
+            output: `Eingebaute Befehle (${builtin.length}, nicht änderbar):\n${builtin.join('\n')}\n\nEigene Stichwörter (${own.length}):\n${own.length ? own.map(ownLine).join('\n') : '(keine)'}`
           }
         }
         case 'test': {

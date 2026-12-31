@@ -48,7 +48,7 @@ export const setTasksTool: ToolDefinition = {
   name: TASKS_TOOL,
   kind: 'read',
   description:
-    `Teilt große Aufgaben (3+ Dateien) einmal am Anfang in Etappen (max. ${TASKS_MAX}, je eigener Kontext). Mit todo=true leichte Todo-Liste: Punkte per status=done abhaken (offene Punkte sperren Abschluss).`,
+    `Teilt Größeres in Etappen, die Forge nacheinander aufruft (max. ${TASKS_MAX}). Mit todo=true eine Liste zum Abhaken (status=done).`,
   parameters: {
     type: 'object',
     properties: {
@@ -81,7 +81,7 @@ export const setTasksTool: ToolDefinition = {
       const lines = parsed.map((t) => `${mark(t.status)} ${t.id}: ${t.title}`)
       return {
         ok: true,
-        output: `Todo-Liste gespeichert (${parsed.length - open.length}/${parsed.length} erledigt):\n${lines.join('\n')}\n${open.length ? 'Arbeite den nächsten offenen Punkt ab und hake ihn danach mit set_tasks (todo=true, status done) ab. Offene Punkte verhindern den Abschluss.' : 'Alle Punkte erledigt – prüfe mit verify und schließe mit ## Fertig ab.'}`
+        output: `Todo-Liste gespeichert (${parsed.length - open.length}/${parsed.length} erledigt):\n${lines.join('\n')}\n${open.length ? 'Arbeite den nächsten offenen Punkt ab und hake ihn danach mit set_tasks (todo=true, status done) ab.' : 'Alle Punkte erledigt – prüfe mit verify.'}`
       }
     }
     if (!ctx.tasksSink) {

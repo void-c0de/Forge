@@ -437,7 +437,14 @@ export function reduceEvent(s: State, e: RunEvent, now = Date.now()): ReduceResu
     case 'syntax_check':
       return { patch: { syntaxNotes: { ...s.syntaxNotes, [e.runId]: [...(s.syntaxNotes[e.runId] ?? []), { path: e.path, ok: e.ok, output: e.output, at: now }].slice(-30) } }, effects }
     case 'memory_applied':
-      return { patch: e.points.length ? { erinnert: { ...s.erinnert, [e.runId]: { refs: e.points.map((p) => ({ id: p.id, title: p.title })), ...(e.tokens ? { tokens: e.tokens } : {}) } } } : {}, effects }
+    {
+      // Welle 85: je gelesenem Eintrag ein Ereignis - mehrere in einem Auftrag sammeln sich (jeder Eintrag einmal)
+      if (!e.points.length) return { patch: {}, effects }
+      const bisher = s.erinnert[e.runId]
+      const refs = [...(bisher?.refs ?? []), ...e.points.filter((p) => !bisher?.refs.some((b) => b.id === p.id)).map((p) => ({ id: p.id, title: p.title }))]
+      const tokens = (bisher?.tokens ?? 0) + (e.tokens ?? 0)
+      return { patch: { erinnert: { ...s.erinnert, [e.runId]: { refs, ...(tokens ? { tokens } : {}) } } }, effects }
+    }
     case 'memory':
       return { patch: { memory: [e.point, ...s.memory.filter((p) => p.id !== e.point.id)] }, effects }
     default:
@@ -479,7 +486,7 @@ export function loopNoteText(kind: LoopGuardKind, detail: string): string {
   if (kind === 'effort') return `Denkweise: ${detail || 'Denkaufwand angepasst'}`
   if (kind === 'reflection') return `Reflexion: ${detail || 'erst Hypothese/Beleg/Änderung'}`
   if (kind === 'tiered') return `Gestufte Prüfung: ${detail || 'Schnellstufen ausgeführt'}`
-  if (kind === 'known_fix') return `Bekannte Lösung aus dem Lernspeicher${detail ? `: ${detail}` : ''}`
+  if (kind === 'known_fix') return `Diese Meldung gab es hier schon${detail ? `: ${detail}` : ''}`
   if (kind === 'hypothesis') return `Schleifen-Wächter: gleiche Hypothese wie vorher – Ansatz wechseln${detail ? ` („${detail}“)` : ''}`
   // Welle 13c
   if (kind === 'nudge') return `Kein Tool-Call: Hinweis an das Modell${detail ? ` – ${detail}` : ''}`
@@ -558,7 +565,7 @@ export const RUN_END_TOASTS: Record<RunEndReason, string> = {
   guard: 'Es wurden Tests gelöscht, übersprungen oder abgeschwächt. Darum gilt der Auftrag nicht als fertig.',
   open_todos: 'Es sind noch Punkte offen.',
   no_answer: 'Das Modell hat keine brauchbare Antwort geliefert.',
-  tools_refused: 'Das Modell wollte etwas ausführen, obwohl du nur eine Frage gestellt hast. Beschreib die Aufgabe etwas genauer.',
+  tools_refused: 'Das Modell wollte Werkzeuge benutzen, obwohl eines deiner Stichwörter sie für diesen Auftrag sperrt.',
   stage_failed: 'Eine Etappe wurde nicht fertig.',
   compile_red: 'Der Code lässt sich noch nicht bauen.',
   loop: 'Mehrmals kam fast dasselbe, ohne Fortschritt.' // Welle 18b: Schritt, Welle 78: auch Text

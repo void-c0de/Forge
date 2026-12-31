@@ -475,46 +475,17 @@ describe('Punkt 7: Zusammenfassen, Lernen', () => {
     expect(readLearnQueue()).toEqual([])
   })
 
-  it('Lernen nach „fertig“: done kommt zuerst; ein neuer Auftrag bricht es ab und wartet nicht darauf', async () => {
-    h.settings.agent.reflectionLearn = false // sonst entsteht der Wissenspunkt ohne Modellaufruf
-    try {
-      const a = chat()
-      let n = sim.recs.length
-      dauer = { Lernen: 60 }
-      let runId = await sende(a, '[ROT] Ergänze ein Modul.')
-      expect(laufEreignisse(runId).some((x) => x.e.type === 'done')).toBe(true)
-      expect(isRunBusy()).toBe(false) // fertig gemeldet = frei fuer den naechsten Auftrag
-      await bis(() => arten(seit(n)).includes('Lernen'))
-      await ruhe()
-      const lernen = seit(n).find((r) => r.kind === 'Lernen')!
-      const ev = laufEreignisse(runId)
-      const done = ev.find((x) => x.e.type === 'done')!
-      const punkt = ev.find((x) => x.e.type === 'memory')!
-      expect(done.at).toBeLessThanOrEqual(lernen.at + 50)
-      expect(ev.indexOf(punkt)).toBeGreaterThan(ev.indexOf(done))
-      expect(ev.filter((x) => x.e.type === 'done')).toHaveLength(1)
-      // Messwerte: die Lern-Anfrage kommt nach und steht danach beim Lauf (ohne den gemeldeten Zeiten etwas hinzuzufuegen)
-      // (Zwischenstaende waehrend des Laufs, Welle 74, kommen davor)
-      const messwerte = ev.slice(ev.indexOf(done)).flatMap((x) => (x.e.type === 'done' || x.e.type === 'telemetry' ? [x.e.telemetry!] : [])).filter((t) => t.requests)
-      expect(messwerte.map((t) => t.requests!.filter((r) => r.call).length)).toEqual([0, 1])
-      expect(messwerte[1]!.totalMs).toBe(messwerte[0]!.totalMs)
-      for (const x of ev) onBusEvent('run:event', x.e)
-      expect(getSession(a).runRecords![runId]!.telemetry!.requests!.filter((r) => r.call)).toHaveLength(1)
-      // zweiter Durchgang: der Benutzer schickt sofort etwas Neues
-      rmSync(join(h.dir, 'memory'), { recursive: true, force: true })
-      n = sim.recs.length
-      dauer = { Lernen: 3000 }
-      runId = await sende(a, '[ROT] Noch ein Modul.')
-      await bis(() => arten(seit(n)).includes('Lernen'))
-      const t0 = Date.now()
-      await sende(a, '[FRAGE] Und jetzt?')
-      expect(Date.now() - t0).toBeLessThan(2000)
-      expect(seit(n).find((r) => r.kind === 'Lernen')!.aborted).toBe(true)
-      expect(laufEreignisse(runId).filter((x) => x.e.type === 'done')).toHaveLength(1)
-      expect(laufEreignisse(runId).some((x) => x.e.type === 'error' && x.e.fatal)).toBe(false)
-    } finally {
-      h.settings.agent.reflectionLearn = true
-    }
+  it('Welle 85: nach „fertig“ kommt kein Lernaufruf mehr - auch nicht nach rot -> gruen; der Platz ist sofort frei', async () => {
+    const a = chat()
+    const n = sim.recs.length
+    const runId = await sende(a, '[ROT] Ergänze ein Modul.')
+    expect(laufEreignisse(runId).some((x) => x.e.type === 'done')).toBe(true)
+    expect(isRunBusy()).toBe(false)
+    await ruhe()
+    expect(arten(seit(n))).not.toContain('Lernen')
+    const ev = laufEreignisse(runId)
+    expect(ev.filter((x) => x.e.type === 'done')).toHaveLength(1)
+    expect(ev.some((x) => x.e.type === 'behoben')).toBe(true)
   })
 
   it('Routine-Lauf ohne Fehler lernt nicht (Standard)', async () => {

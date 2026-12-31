@@ -67,11 +67,6 @@ export function loopRepeatNote(count: number): string {
 export function loopRepeatStopNote(count: number): string {
   return `${loopRepeatNote(count)} Forge hält den Auftrag jetzt an und fragt den Benutzer, wie es weitergeht.`
 }
-/** Nutzer-Nachricht ist "Weiter – anders versuchen" (Knopf) bzw. "anders versuchen" (getippt)? */
-export function isLoopRetryInput(text: string): boolean {
-  const t = text.trim().replace(/\s+/g, ' ').toLowerCase()
-  return /^(?:weiter\s*[–—:,-]?\s*)?anders versuchen[.!]?$/.test(t)
-}
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Normalisieren und vergleichen

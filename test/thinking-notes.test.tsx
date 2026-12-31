@@ -12,36 +12,11 @@ import {
   HARNESS_EFFORT_PREFIX, HARNESS_LOOP_PREFIX, HARNESS_NOTES_PREFIX, HARNESS_REFLECT_PREFIX, HARNESS_STAGE_PREFIX, NOTES_MAX_CHARS,
   NOTES_TOOL, SettingsSchema
 } from '@core/types'
-import { effortNote, escalateNote, estimateDifficulty } from '@core/prompts/effort'
+import { escalateNote } from '@core/prompts/effort'
 import { parseReflection, REFLECT_MISSING, REFLECT_REQUEST, sameHypothesis } from '@core/review/reflection'
 import { notesBlock, notesTool } from '@core/tools/notes'
 import { isHarnessMessage, visibleUserText } from '@core/prompts/harness-display'
 import { loopNoteText } from '../src/renderer/src/components/TaskList'
-
-// ---------------------------------------------------------------------------
-// Reine Funktionen
-// ---------------------------------------------------------------------------
-describe('Schwierigkeit schaetzen', () => {
-  it('leicht / mittel / schwer aus Absicht, Dateizahl und Umfang', () => {
-    expect(estimateDifficulty({ intents: [], files: 0, userInput: 'Ergänze in a.txt die Zeile drei.' }).level).toBe('leicht')
-    expect(estimateDifficulty({ intents: ['explain'], files: 1, userInput: 'Erklär mir parser.ts' }).level).toBe('leicht')
-    expect(estimateDifficulty({ intents: ['feature'], files: 0, userInput: 'Baue Export als CSV.' }).level).toBe('mittel')
-    expect(estimateDifficulty({ intents: ['fix'], files: 2, userInput: 'Fix den Login' }).level).toBe('mittel')
-    const hard = estimateDifficulty({ intents: ['fix'], files: 3, userInput: 'Fix den Absturz' })
-    expect(hard.level).toBe('schwer')
-    expect(hard.reasons).toEqual(['Fehler beheben', '3 Dateien'])
-    expect(estimateDifficulty({ intents: ['debug'], files: 0, userInput: 'stürzt ab, debugge das' }).level).toBe('schwer')
-    // lange Aufgabe / viele Teilaufgaben zaehlen mit
-    expect(estimateDifficulty({ intents: [], files: 0, userInput: 'x'.repeat(600) }).level).toBe('mittel')
-    expect(estimateDifficulty({ intents: ['feature'], files: 2, userInput: 'Bitte:\n- Parser\n- Lexer\n- Tests' }).level).toBe('schwer')
-  })
-  it('Hinweis nur bei leicht/schwer; leicht nennt reasoning_effort low (Welle 13b: kein eigenes Budget mehr)', () => {
-    expect(effortNote({ level: 'mittel', reasons: [] })).toBe('')
-    expect(effortNote({ level: 'leicht', reasons: ['kleine Aufgabe'] })).toMatch(new RegExp(`^\\${HARNESS_EFFORT_PREFIX}: niedrig \\(Reasoning effort: low\\)`))
-    expect(effortNote({ level: 'schwer', reasons: ['Debuggen'] })).toContain('gründlich')
-    expect(escalateNote(2)).toContain('xhigh')
-  })
-})
 
 describe('Reflexion', () => {
   it('liest Hypothese/Beleg/Aenderung (Markdown, Englisch), sonst null', () => {
@@ -160,19 +135,6 @@ const fertig: MockTurn = { content: '## Fertig\n- Geändert: a.txt' }
 const reflect = (h: string): string => `Hypothese: ${h}\nBeleg: FAIL: drei fehlt\nÄnderung: Zeile drei schreiben`
 
 describe('Denkaufwand je Schwierigkeit (Agent)', () => {
-  it('leicht: kein eigenes Denk-Budget (Server gibt es vor), reasoning_effort low nur als Hinweis im Harness-Block, Prompt-Anfang stabil', async () => {
-    const ev = await run([write('eins\nzwei\ndrei\n'), verify, fertig], { effortHints: true }, { thinking: 'adaptive' })
-    expect(doneEv(ev)).toMatchObject({ status: 'success', verifyGreen: true })
-    for (const r of srv.requests) expect(r.body.reasoning_budget_tokens).toBeUndefined()
-    // Template-Schalter bleibt medium (KV-Cache): "low" steht nur im Text
-    for (const r of srv.requests) expect((r.body.chat_template_kwargs as { reasoning_effort?: string }).reasoning_effort).toBe('medium')
-    const user = msgs(ev).find((m) => m.role === 'user')!
-    expect(user.content).toContain(`${HARNESS_EFFORT_PREFIX}: niedrig (Reasoning effort: low)`)
-    expect(visibleUserText(user.content)).toBe('Ergänze in a.txt die Zeile drei.')
-    expect(String(reqMsgs(0)[0].content)).not.toContain(HARNESS_EFFORT_PREFIX)
-    expect(guards(ev, 'effort')[0].detail).toContain('leicht')
-    expectStablePrefix()
-  })
 
   it('aus (Standard im Kern) bzw. Nachdenken aus: Budget wie eingestellt, kein Hinweis', async () => {
     let ev = await run([write('eins\nzwei\ndrei\n'), verify, fertig], {}, { thinking: 'adaptive' })
@@ -205,14 +167,6 @@ describe('Denkaufwand je Schwierigkeit (Agent)', () => {
     expectStablePrefix()
   })
 
-  it('schwer (Debuggen): Hinweis "gruendlich" und Nachdenken nach jedem roten verify', async () => {
-    await run([write('eins\nzwo\n'), verify, write('eins\nzwei\ndrei\n'), verify, fertig], { effortHints: true, userInput: 'a.txt stürzt ab mit Exception, debugge das.' }, { thinking: 'adaptive' })
-    expect(String(reqMsgs(0).find((m) => m.role === 'user')?.content)).toContain(`${HARNESS_EFFORT_PREFIX}: hoch`)
-    expect(kwargs(1).enable_thinking).toBe(false) // nach write ok: handeln
-    expect(kwargs(2).enable_thinking).toBeUndefined() // nach verify rot: nachdenken
-    for (const r of srv.requests) expect(r.body.reasoning_budget_tokens).toBeUndefined()
-    expectStablePrefix()
-  })
 })
 
 describe('Reflexion nach rot (Agent)', () => {

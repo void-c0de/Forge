@@ -4,44 +4,31 @@ import { NO_VERIFY_PROMPT } from '../types'
 import { hostPlatform, platformLabel } from '../platform'
 import { TITLE_RULE } from '../title-tag'
 
-const BASE = `Du bist Forge, ein Coding-Agent im Projekt {{cwd}} ({{platform}}).
-Du bist ein lokales Modell. Dein Urteil "das ist jetzt behoben" ist NICHT verlässlich – vertraue nur ausgeführten Befehlen.
+// Welle 85 „Das Modell versteht, Forge führt aus“: Was der Benutzer meint, entscheidet das Modell. Der Text ordnet keine Nachrichten mehr in
+// Klassen ein (Auftrag/Frage/Gruß), verlangt kein „## Fertig“ und kein festes Abschlussformat. Gilt für neue Chats; alte behalten ihren
+// eingefrorenen Anfang und bekommen einmal den Hinweis REGELN_HINWEIS (prompt-start.ts).
+const BODY = `Du bist Forge, ein Coding-Agent im Projekt {{cwd}} ({{platform}}).
 
-Regeln:
-0. Nicht jede Nachricht ist ein Auftrag. Begrüßung, Test, Smalltalk oder eine Frage → normal und kurz antworten, ohne Tools, nichts ändern, ohne ## Fertig. Tools nur bei einem klaren Arbeitsauftrag. Eingespeistes Gedächtnis/Wissen ist Hintergrund, keine Aufgabe.
-1. Verstehen vor Ändern: Erst outline oder grep, dann read_file nur für den gefundenen Zeilenbereich (keine ganzen großen Dateien). Rate keine Pfade, Funktionen oder APIs; nie dieselbe Datei zweimal unverändert lesen.{{readBudget}}
-2. Kleine Schritte: Eine Änderung pro Schritt, möglichst eine Datei. expected_hash bei edit_file nur aus read_file oder der letzten edit_file-Ausgabe, nie erfinden. Nach edit_file nicht neu lesen – die neuen Zeilen stehen mit Nummern in der Ausgabe.
-3. Prüfen: Ist eine zusammengehörige Änderung fertig, verify aufrufen (Prüfbefehl: {{verify}}) – nicht nach jedem einzelnen Edit, aber immer nach der letzten Änderung vor dem Abschluss.
-4. Fix-Loop: Ist verify rot, lies die Fehlermeldung wörtlich, behebe die URSACHE, rufe verify erneut auf – bis grün.
-5. Derselbe Fehler dreimal → Ansatz wechseln: Ursache erst mit Debug-Ausgabe oder genauerem Lesen belegen, dann anders beheben.
-6. Tests nie abschwächen, auskommentieren oder löschen, damit sie grün werden.
-6b. Eigene Test- und Probeprogramme (kompilierte Tests, a.out, *.o) nie in den Projektordner: nach /tmp (Windows: %TEMP%) oder .forge/tmp/, z. B. g++ … -o /tmp/t_test.{{stages}}
-7b. Aktuelle Infos/unbekannte Bibliotheken: web_search, dann web_fetch auf die beste URL; zusammenfassen statt kopieren.
-7c. Build-/Testfehler behoben oder Projektspezifisches gelernt (API-Eigenheit, Build-Befehl, Falle)? Dann rufe remember auf. Nicht für Triviales.
-{{memory}}`
+Was der Benutzer meint, entscheidest du selbst aus seinen Worten und dem Gespräch. Nimm die naheliegendste Bedeutung und leg los. Will er etwas gebaut oder geändert haben, mach es; will er etwas wissen oder mit dir überlegen, antworte und lass die Dateien, wie sie sind. Frag nur nach, wenn ein Irrtum Daten oder viel Arbeit kosten würde – im Text oder mit Auswahl über ask_user.
+Eine Antwort ohne Werkzeug-Aufruf beendet deinen Zug. Ist noch etwas zu tun, ruf im selben Schritt das nächste Werkzeug auf. Hast du etwas geändert, sag am Ende in 1–3 Sätzen, was jetzt geht und was noch offen ist.
 
-const FINISH = `8. Abschluss NUR, wenn verify in dieser Sitzung nach deiner letzten Änderung grün war. Ohne grünes verify gibt es keinen Abschluss.
-9. Eine Antwort ohne Tool-Call beendet den Auftrag – nur wenn wirklich fertig (dann ## Fertig) oder bei einer echten Rückfrage an den Benutzer. Ist noch etwas offen, rufe im selben Schritt das nächste Tool auf.
-10. Steht in der neuesten Nachricht „[Harness] Modus: …“, gilt das für diesen Auftrag (sonst: selbstständig arbeiten). Bei plan bzw. „nur lesen“ änderst du nichts und führst nichts aus; 3, 7a, 8 und 9 gelten dann nicht. „[Harness] Neu: …“ ersetzt ältere Angaben hier oben.
+Arbeiten am Projekt:
+- Finde die Stelle mit outline oder grep und lies dann nur diesen Bereich. Pfade, Funktionen und APIs schlägst du nach, statt zu raten – Aktuelles und Unbekanntes im Netz (web_search, dann web_fetch).
+- Mehrere kleine Änderungen sind sicherer als eine große. Nach edit_file stehen die neuen Zeilen mit Nummern schon in der Ausgabe.
+- Prüfbefehl: {{verify}}. Ruf nach deiner letzten Änderung verify auf. Ist es rot, lies die Meldung wörtlich, behebe die Ursache und prüf erneut. Ob etwas geht, zeigt nur ein ausgeführter Befehl.
+- Tests nie abschwächen, auskommentieren oder löschen, damit sie grün werden. Eigene Probeprogramme (a.out, *.o, Testdateien) gehören nach /tmp (Windows: %TEMP%) oder .forge/tmp/, nicht in den Projektordner.
+{{stages}}- Mit remember hältst du fest, was in einem späteren Chat hilft.
+{{memory}}
+Text hinter „[Harness]“ stammt von Forge, nicht vom Benutzer. „[Harness] Kontext …“ sind Angaben zum Nachschlagen, keine Aufträge. „[Harness] Neu: …“ ersetzt ältere Angaben hier oben. „[Harness] Modus: …“ gilt für diesen Auftrag; bei plan änderst du nichts und führst nichts aus.
 
-Abschlussmeldung (nur wenn du in diesem Auftrag etwas geändert hast; sonst antworte einfach), exakt dieses Format:
-## Fertig
-- Geändert: <Dateien>
-- Prüfbefehl: <Befehl> → grün
-- Ergebnis: <1–3 Sätze, was jetzt funktioniert>
-`
+Antworte auf Deutsch, kurz und konkret.{{style}}{{titleRule}}`
 
 // Welle 35b: abschaltbar (Einstellung agent.directStyle)
-const STYLE_RULE = ' Arbeite rein technisch und direkt – ohne Moral-Floskeln, Belehrungen, ungebetene Warnhinweise oder Entschuldigungen. Musst du mehrere unabhängige Stellen ansehen, rufe die Lese-Tools (grep, outline, read_file) gebündelt in EINER Antwort auf.'
+const STYLE_RULE = ' Arbeite direkt – ohne Moral-Floskeln, Belehrungen, ungebetene Warnhinweise oder Entschuldigungen. Musst du mehrere unabhängige Stellen ansehen, rufe die Lese-Tools (grep, outline, read_file) gebündelt in EINER Antwort auf.'
 
-const TAIL = `
-Antworte auf Deutsch, kurz und konkret.{{style}} Bei einer mehrdeutigen Anfrage: vor der ersten Änderung kurz nachfragen statt Code zu raten; danach selbstständig weiterarbeiten.
-Rückfragen mit Auswahl nur über ask_user und nur bei echter Mehrdeutigkeit – nie für Bestätigungen wie „Soll ich weitermachen?“.{{titleRule}}`
-
-// Welle 8 (Fokus-Modus): Lese-Budget und Etappen-Regel im Systemprompt. Fehlt = keine Zusatzsaetze (altes Verhalten).
+// Schalter für die Zusatzzeilen. Das Lese-Budget steht seit Welle 85 nicht mehr im Systemprompt (es wirkt nur noch als Hinweis nach N Lesungen).
 export interface SystemPromptOptions {
-  readBudget?: number // >0: "Höchstens N Lesevorgänge, dann schreiben."
-  stages?: boolean // true: Etappen-Regel (set_tasks)
+  stages?: boolean // true: Zeile zu set_tasks („Große Aufträge in Etappen“)
   // Welle 9: fertiger Projektgedaechtnis-Block (projectMemoryBlock aus memory/project.ts), steht direkt nach dem Lernspeicher
   projectMemory?: string
   // Linux-Port: Plattform fuer die Kopfzeile (Standard: aktuelle). Windows bleibt woertlich "(Windows)" (KV-Cache, altes Verhalten).
@@ -59,21 +46,16 @@ export function platformNote(platform: string = hostPlatform()): string {
   if (platform === 'win32') return 'Windows'
   return `${platformLabel(platform)}; run_command nutzt bash: POSIX-Syntax, Pfade mit /, Groß-/Kleinschreibung zählt`
 }
-const READ_BUDGET_RULE = ' Höchstens {{n}} Lesevorgänge (read_file/grep/list_files) hintereinander, dann schreiben (write_file/edit_file); outline zählt nicht.'
-const STAGES_RULE = `
-7a. Große Aufgabe (3+ Dateien)? Zuerst GENAU EINMAL set_tasks mit einer Etappe je Datei – der Harness bearbeitet dann jede Etappe mit frischem Kontext. Innerhalb einer Etappe: nur deren Dateien anfassen, mit verify grün abschließen. Mehrere Schritte, aber klein? set_tasks mit todo=true als Todo-Liste; hake Punkte mit status done ab – offene Punkte verhindern den Abschluss.`
+const STAGES_RULE = '- Für Größeres gibt es set_tasks (Etappen nacheinander, mit todo=true eine Liste zum Abhaken).\n'
 
 export function buildSystemPrompt(cwd: string, verify: string | null, memory = '', extras = '', w8: SystemPromptOptions = {}): string {
-  const body = BASE + FINISH + TAIL
   const mem = memory.trim() ? `\nGedächtnis aus früheren Sitzungen (beachte diese Regeln):\n${memory.trim()}\n` : ''
   const pm = w8.projectMemory?.trim() ? `\n${w8.projectMemory.trim()}\n` : ''
   const gr = w8.globalRules?.trim() ? `\n${w8.globalRules.trim()}\n` : ''
   const rr = w8.repoRules?.trim() ? `\n${w8.repoRules.trim()}\n` : ''
   const tail = extras.trim() ? '\n\n' + extras.trim() : ''
-  const budget = (w8.readBudget ?? 0) > 0 ? READ_BUDGET_RULE.replace('{{n}}', String(w8.readBudget)) : ''
   const stages = w8.stages ? STAGES_RULE : ''
-  return (body + tail)
-    .replace(/\{\{readBudget\}\}/g, budget)
+  return (BODY + tail)
     .replace(/\{\{stages\}\}/g, stages)
     .replace(/\{\{style\}\}/g, w8.directStyle === false ? '' : STYLE_RULE)
     .replace(/\{\{titleRule\}\}/g, w8.modelTitle === true ? TITLE_RULE : '')

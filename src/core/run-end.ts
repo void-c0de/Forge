@@ -29,7 +29,7 @@ const TOASTS: Record<RunEndReason, string> = {
   guard: 'Es wurden Tests gelöscht, übersprungen oder abgeschwächt. Darum gilt der Auftrag nicht als fertig.',
   open_todos: 'Es sind noch Punkte offen.',
   no_answer: 'Das Modell hat keine brauchbare Antwort geliefert.',
-  tools_refused: 'Das Modell wollte etwas ausführen, obwohl du nur eine Frage gestellt hast. Beschreib die Aufgabe etwas genauer.',
+  tools_refused: 'Das Modell wollte Werkzeuge benutzen, obwohl eines deiner Stichwörter sie für diesen Auftrag sperrt.',
   stage_failed: 'Eine Etappe wurde nicht fertig.',
   compile_red: 'Der Code lässt sich noch nicht bauen.',
   loop: 'Mehrmals kam fast dasselbe, ohne Fortschritt.' // Welle 18b: Schritt, Welle 78: auch Text

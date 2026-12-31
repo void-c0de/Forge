@@ -41,6 +41,8 @@ import { gleicheBehalten, type Entwurf } from '../lib/leiste'
 import { auftragOhneZitat, type NachrichtZitate } from '../../../core/zitat'
 import { holeEntwuerfe, holeEntwurf, merkeEntwurf } from './entwuerfe'
 import { setzeGemerkteAnhaenge } from './anhaenge'
+import { setzeWeiterbau, weiterbauVon } from './weiterbauen'
+import { gedaechtnisAnhangName } from '../../../core/memory/uebersicht'
 import { setzeEntwuerfe, zitatOrt, zurueckInsFeld } from './zitate'
 import { holeNichtZugestellte, nichtZugestellteZeile, merkeUnterwegs, merkeWartende, mitNichtZugestellten, nichtZugestellt, nachzueglerSpeicher, setzeOffene, unterwegsNach, vergissUnterwegs } from '../../../core/nachzuegler'
 import { ZUGANG_NUR_WENN_PRIVAT } from '../../../core/update-pause'
@@ -869,9 +871,9 @@ export function setDraftCwd(cwd: string | null): void {
 }
 
 /** Entwurf in eine echte Sitzung verwandeln (beim ersten Senden). cwd '' = "Kein Ordner". */
-async function createDraftSession(): Promise<Session | null> {
+async function createDraftSession(gedaechtnisEintrag?: string): Promise<Session | null> {
   try {
-    const s = await getApi().sessions.create({ ...entwurfOrdner(), mode: state.mode }) // Welle 74: Projekt, eigene Ordner oder nichts
+    const s = await getApi().sessions.create({ ...entwurfOrdner(), mode: state.mode, ...(gedaechtnisEintrag ? { gedaechtnisEintrag } : {}) }) // Welle 74: Projekt, eigene Ordner oder nichts
     entwurfLeeren()
     const hist = [...state.navHistory.slice(0, state.navIndex + 1), s.id].slice(-50)
     set({ session: s, draftCwd: null, activeRunId: null, ...LEER, ...ausEntwurfWirdChat(s), navHistory: hist, navIndex: hist.length - 1 })
@@ -970,14 +972,16 @@ export interface AppInfo { version: string; commit: string; builtAt: string; bui
  * Auftrag senden. attachments = absolute Pfade angehaengter Referenzdateien (Welle 6, max. 8); der Main-Prozess liest sie
  * und haengt sie an die Nutzer-Nachricht an. Lokal zeigen wir sofort die Dateinamen als Chips (message.attachments).
  */
-export async function send(userInput: string, attachments: string[] = [], once?: { mode: Mode }, extra?: { fromPlan?: boolean; zitate?: NachrichtZitate }): Promise<void> {
+export async function send(userInput: string, attachments: string[] = [], once?: { mode: Mode }, extra?: { fromPlan?: boolean; fortsetzen?: 'weiter' | 'anders'; zitate?: NachrichtZitate }): Promise<void> {
   const zitate = extra?.zitate // Welle 74: stehen vorn in userInput (core/zitat.ts)
   const api = getApi()
   let s = state.session
+  const ortVorher = zitatOrt(state)
+  const bau = state.activeRunId ? undefined : weiterbauVon(ortVorher) // Welle 85 „Weiterbauen“: der Eintrag hängt an genau dieser Nachricht
   if (!s) {
     // Entwurf (Neue Unterhaltung): erst jetzt die Sitzung im gewaehlten Ordner anlegen
-    const ort = zitatOrt(state)
-    s = await createDraftSession()
+    const ort = ortVorher
+    s = await createDraftSession(bau?.id)
     if (!s) return zurueckInsFeld(ort, userInput, zitate, attachments) // Welle 74: nichts geht verloren (die Meldung kam schon)
     // Welle 39 Punkt 6: im Entwurf gewähltes Profil gehört jetzt zum Chat
     const dp = state.draftProfile
@@ -1003,7 +1007,7 @@ export async function send(userInput: string, attachments: string[] = [], once?:
   const files = attachments.slice(0, 8)
   const offen = { text: userInput, at: Date.now(), ...(zitate ? { zitate } : {}), ...(files.length ? { dateien: files } : {}), ...(once ? { einmal: once.mode } : {}) } // Welle 74: bis sie ankommt (core/nachzuegler.ts)
   // Welle 24: Lesebestaetigung - lokal sofort "gesendet" (✓); gelesen/nicht zugestellt meldet der Hauptprozess bzw. der Fehlstart
-  const userMsg: ChatMessage = { role: 'user', content: userInput, createdAt: offen.at, delivery: 'sent', ...(files.length ? { attachments: files.map(basename) } : {}), ...(zitate ? { zitate } : {}) }
+  const userMsg: ChatMessage = { role: 'user', content: userInput, createdAt: offen.at, delivery: 'sent', ...(files.length || bau ? { attachments: [...(bau ? [gedaechtnisAnhangName(bau.titel)] : []), ...files.map(basename)] } : {}), ...(zitate ? { zitate } : {}) }
   // Welle 26/26b: gleicher Titel wie im Hauptprozess - sofort an der Sitzung UND am Eintrag der Seitenleiste (optimistisch)
   const autoT = titleForSend(s, auftragOhneZitat(userInput, zitate))
   set((st) => ({
@@ -1016,11 +1020,12 @@ export async function send(userInput: string, attachments: string[] = [], once?:
     // once (Welle 7, "/plan <Aufgabe>"): Modus gilt nur fuer diesen Lauf, der Main-Prozess laesst den Sitzungsmodus unveraendert.
     const { runId, title } = await api.runs.start({
       sessionId: s.id, userInput, mode: once?.mode ?? state.mode, model: state.model,
-      ...(files.length ? { attachments: files } : {}), ...(zitate ? { zitate } : {}), ...(once ? { keepSessionMode: true } : {}), ...(extra?.fromPlan ? { fromPlan: true } : {}),
+      ...(files.length ? { attachments: files } : {}), ...(zitate ? { zitate } : {}), ...(once ? { keepSessionMode: true } : {}), ...(extra?.fromPlan ? { fromPlan: true } : {}), ...(extra?.fortsetzen ? { fortsetzen: extra.fortsetzen } : {}), ...(bau ? { gedaechtnisEintrag: bau.id } : {}),
       ...(state.sandboxPick !== null ? { sandbox: state.sandboxPick } : {}) // Welle 46c: Schalter im Fenster gilt vor der Einstellung
     })
     const early = earlyWait?.runId === runId ? earlyWait : null
     earlyWait = null
+    if (bau) setzeWeiterbau(null, ortVorher)
     // schon uebernommen (Laufliste kam vorher)? Dann den Wartezustand behalten
     set({ activeRunId: runId, ...(early ? { waitProgress: early.progress, waitMarks: early.marks } : state.activeRunId === runId ? {} : { waitProgress: null, waitMarks: [] }) })
     if (title) applySessionTitle(s.id, title) // Welle 26b: der Hauptprozess hat das letzte Wort
@@ -1488,13 +1493,13 @@ export async function saveInitDraft(content: string): Promise<boolean> {
 export async function continueRun(sessionId: string): Promise<void> {
   clearContinueOffer(sessionId)
   if (state.session?.id !== sessionId) return
-  await send('weiter')
+  await send('weiter', [], undefined, { fortsetzen: 'weiter' }) // der sichtbare Text bleibt; die Wirkung hängt am Feld, nicht am Wort
 }
 /** Welle 18b: Karte "Schleife erkannt" -> "Anders versuchen": setzt fort, der Agent haengt den Hinweis auf einen anderen Ansatz an. */
 export async function retryDifferent(sessionId: string): Promise<void> {
   clearContinueOffer(sessionId)
   if (state.session?.id !== sessionId) return
-  await send(LOOP_RETRY_TEXT)
+  await send(LOOP_RETRY_TEXT, [], undefined, { fortsetzen: 'anders' })
 }
 /** Welle 21: Karte "Schleife erkannt" -> "Sonstiges": eigene Anweisung, Forge setzt damit fort (gespeicherter Verlauf). */
 export async function continueWith(sessionId: string, text: string): Promise<void> {
@@ -1858,7 +1863,11 @@ function handleEvent(e: RunEvent): void {
   if (e.type === 'token') stromDazu(e.runId, e.channel, e.text)
   else if (e.type === 'tool_text') codeText(e)
   if (e.type === 'memory_applied') {
-    set((s) => ({ appliedRules: { ...s.appliedRules, [e.runId]: e.points }, appliedTokens: { ...s.appliedTokens, [e.runId]: e.tokens ?? 0 } }))
+    // Welle 85: je gelesenem Eintrag ein Ereignis - mehrere in einem Auftrag sammeln sich (jeder Eintrag einmal)
+    set((s) => {
+      const bisher = s.appliedRules[e.runId] ?? []
+      return { appliedRules: { ...s.appliedRules, [e.runId]: [...bisher, ...e.points.filter((p) => !bisher.some((b) => b.id === p.id))] }, appliedTokens: { ...s.appliedTokens, [e.runId]: (s.appliedTokens[e.runId] ?? 0) + (e.tokens ?? 0) } }
+    })
     return
   }
   // Terminal-/Web-Panel sammeln Tool-Ergebnisse aller Runs (nicht nur der sichtbaren Sitzung).

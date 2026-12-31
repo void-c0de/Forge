@@ -28,7 +28,8 @@ import { TemplatePicker } from './TemplateMenu'
 import { autoValues, fillTemplate, findTemplate, insertTemplateText, matchTemplates, templateQuery } from '../lib/templates'
 import { useTemplates, loadTemplates, getTemplates } from '../state/templates'
 import { expandPastes, inlinePaste, insertPaste, isLargePaste, livePastes, removePaste, type PastedText } from '../lib/pastechips'
-import { AttachmentChips, PasteChips } from './eingabe/Anhaenge'
+import { AttachmentChips, GedaechtnisChip, PasteChips } from './eingabe/Anhaenge'
+import { setzeWeiterbau, useWeiterbau } from '../state/weiterbauen'
 import { fileBase64, ipcFehler as errMsg } from '../lib/bilddazu'
 import { anhaengeVon, haengeAn, MAX_ATTACHMENTS, setzeAnhaenge, useAnhaenge } from '../state/anhaenge'
 import { holeZitateZurueck, nimmZitate, NEUER_CHAT, useZitate, zitatBilder, zitateVon, zitatOrt, zurueckInsFeld } from '../state/zitate'
@@ -76,6 +77,7 @@ export function mergeComposerInsert(cur: string, insert: { text: string; prepend
 export default function Composer(): React.JSX.Element {
   const [text, setTextRaw] = useState('')
   // Welle 6: absolute Pfade der angehaengten Referenzdateien (werden mit der Nachricht gesendet, dann geleert).
+  const bau = useWeiterbau() // Welle 85: Eintrag aus „Weiterbauen“
   const { dateien: attachments, erwaehnt: mentions } = useAnhaenge() // je Chat gemerkt (state/anhaenge.ts)
   const setAttachments = (v: readonly string[] | ((cur: readonly string[]) => readonly string[])): void => setzeAnhaenge({ dateien: typeof v === 'function' ? v(anhaengeVon().dateien) : v })
   const setMentions = (f: (cur: Readonly<Record<string, string>>) => Record<string, string>): void => setzeAnhaenge({ erwaehnt: f(anhaengeVon().erwaehnt) })
@@ -646,6 +648,7 @@ export default function Composer(): React.JSX.Element {
       <div className={`box${dragOver ? ' drop' : ''}`} ref={boxRef}>
         <ChatBreite box={boxRef} />
         <Zitatkarten />
+        {bau && !laeuft && <GedaechtnisChip titel={bau.titel} onRemove={() => setzeWeiterbau(null)} />}
         <AttachmentChips paths={attachments} onRemove={(p) => setAttachments((cur) => cur.filter((x) => x !== p))} />
         <PasteChips
           pastes={livePastes(text, pastes)}

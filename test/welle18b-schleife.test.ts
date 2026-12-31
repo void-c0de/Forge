@@ -10,7 +10,7 @@ import { chatCompletion } from '../src/core/llm/openai-client'
 import {
   LOOP_BRAKE_TEXT, LOOP_END_TAIL, LOOP_RETRY_NOTE, LOOP_RETRY_TEXT, LOOP_SKIPPED, HARNESS_LOOP_BRAKE_PREFIX, LoopBrake, loopBrakeNote,
   loopStopNote, callSignature, similarCall, commandHead, commandTarget, commandWrites, stripHeredocs, loopThoughts, loopErrorKey,
-  textSimilarity, isLoopRetryInput, groupRepeatedCalls, repeatLabel
+  textSimilarity, groupRepeatedCalls, repeatLabel
 } from '../src/core/review/loop-brake'
 import type { ChatMessage, RunEvent, RunOptions } from '../src/core/types'
 
@@ -105,13 +105,6 @@ describe('Signatur und Ähnlichkeit (rein)', () => {
     expect(loopErrorKey(e1)).not.toBe(loopErrorKey('exit 1 in 3ms\nerror: undefined reference to main'))
   })
 
-  it('"Weiter – anders versuchen" wird erkannt (Knopf und getippt)', () => {
-    expect(isLoopRetryInput(LOOP_RETRY_TEXT)).toBe(true)
-    expect(isLoopRetryInput('anders versuchen')).toBe(true)
-    expect(isLoopRetryInput('weiter')).toBe(false)
-    expect(isLoopRetryInput('Versuche es anders mit Tabs')).toBe(false)
-  })
-
   it('Bremse: 3 -> Hinweis, 6 -> Anhalten; Fortschritt (andere Datei, grün, der rote Befehl läuft, neuer Fehler) setzt zurück', () => {
     const red = (round: number, command: string, output = 'exit 1 in 5ms\nFAIL erwartet 0x0807'): ReturnType<LoopBrake['observe']> => b.observe({ round, name: 'run_command', args: { command }, ok: false, output })
     let b = new LoopBrake()
@@ -193,7 +186,7 @@ describe.skipIf(WIN)('task8-Schleife (echte Befehle sed/cat, Mock-Modell)', () =
     await srv!.close()
     srv = await startMockServer([{ content: '## Fertig\nDie Spezifikation verlangt little-endian – der Test war falsch, die Erwartung ist jetzt fest.' }])
     const events: RunEvent[] = []
-    await new ForgeAgent().startRun({ ...first.opts, runId: 'schleife-weiter', messages: history, userInput: LOOP_RETRY_TEXT, model: { ...first.opts.model, baseUrl: srv.url } }, (e) => events.push(e))
+    await new ForgeAgent().startRun({ ...first.opts, runId: 'schleife-weiter', messages: history, userInput: LOOP_RETRY_TEXT, fortsetzen: 'anders', model: { ...first.opts.model, baseUrl: srv.url } }, (e) => events.push(e))
     const req = srv.requests[0].body.messages as { role: string; content: string }[]
     expect(JSON.stringify(req.slice(0, lastSent.length))).toBe(JSON.stringify(lastSent))
     const user = req.at(-1)!

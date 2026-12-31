@@ -250,10 +250,13 @@ export function markRepoFileDirty(cwd: string, rel: string): void {
   cache.get(normPathForCompare(resolve(cwd)))?.markDirty(rel)
 }
 
+/** So beginnt die Karte in der Kontext-Nachricht (Welle 85: daran erkennt der Agent, ob sie nach einem Zusammenfassen noch im Verlauf steht). */
+export const REPOMAP_KOPF = 'Repo-Karte –'
+
 /** Text der kompakten Karte fuer die Kontext-Nachricht (leer, wenn das Projekt klein ist). */
 export function repoMapBlock(map: RepoMap, minFiles: number, maxChars = REPOMAP_MAX_CHARS): string {
   if (map.fileCount < minFiles) return ''
   const body = map.compactMap(maxChars)
   if (!body) return ''
-  return `Repo-Karte – wichtigste Module (${map.fileCount}${map.truncated ? '+' : ''} Quelldateien; Definition + Verwendungen eines Namens mit find_symbol, Umriss einer Datei mit outline):\n${body}`
+  return `${REPOMAP_KOPF} wichtigste Module (${map.fileCount}${map.truncated ? '+' : ''} Quelldateien; Definition + Verwendungen eines Namens mit find_symbol, Umriss einer Datei mit outline):\n${body}`
 }

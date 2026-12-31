@@ -8,7 +8,7 @@ import { ForgeAgent } from '../src/core/agent'
 import { stepToBackgroundSoon } from '../src/core/step-background'
 import { visibleUserText, wieAngezeigt } from '../src/core/prompts/harness-display'
 import {
-  HARNESS_INTERRUPTED_NOTE, HARNESS_NUDGE, HARNESS_STEER_NOTE, HARNESS_STEER_QUESTION_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_OFFEN, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_WEITER,
+  HARNESS_INTERRUPTED_NOTE, HARNESS_NUDGE, HARNESS_STEER_NOTE, HARNESS_ZWISCHEN_MEHR, HARNESS_ZWISCHEN_NOTE, HARNESS_ZWISCHEN_OFFEN, HARNESS_ZWISCHEN_PLAN, HARNESS_ZWISCHEN_WEITER,
   type ChatMessage, type RunEvent, type RunOptions, type SteerMessage
 } from '../src/core/types'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
@@ -143,7 +143,8 @@ describe('Gegenprobe: kein endloser Lauf', () => {
   })
   it('K der Benutzer schreibt bei jedem Zeichen: der Lauf kommt trotzdem ans Ende, jede Nachricht steht genau einmal im Verlauf', async () => {
     let n = 0
-    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 3 }, { reasoning: denkt(), chunkDelayMs: 3 }, { reasoning: denkt(), chunkDelayMs: 3 }, { content: 'Alles klar.', ...schreibe('seite.txt', 'x\n') }, { content: 'Ja.', ...schreibe('b.txt', 'x\n') }, FERTIG, FERTIG, FERTIG],
+    // Welle 85: zwei leere Antworten nacheinander beenden den Auftrag mit „keine Antwort“ - hier denkt das Modell deshalb nur zweimal ohne Text
+    const r = await lauf([{ reasoning: denkt(), chunkDelayMs: 3 }, { reasoning: denkt(), chunkDelayMs: 3 }, { content: 'Alles klar.', ...schreibe('seite.txt', 'x\n') }, { content: 'Ja.', ...schreibe('b.txt', 'x\n') }, FERTIG, FERTIG, FERTIG],
       (e, s) => { if (e.type === 'token' && n < 25) { n++; s.sag(`Nachricht ${n}`) } })
     const ids = gelesen(r)
     expect(new Set(ids).size).toBe(ids.length)

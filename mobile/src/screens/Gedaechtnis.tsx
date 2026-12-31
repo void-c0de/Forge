@@ -7,7 +7,7 @@ import { punktFenster } from '../blatt/Punkt'
 import { pruefbefehlFenster } from '../blatt/Pruefbefehl'
 import { regelnFenster, useRegelZahl } from '../blatt/Regeln'
 import { basename, samePath } from '../lib/format'
-import { FILTER, gliedern, istNeu, type Datei, type Filter } from '../lib/gedaechtnis'
+import { FILTER, gliedern, istNeu, klasse, type Datei, type Filter, type Gliederung } from '../lib/gedaechtnis'
 import { ticken } from '../lib/native'
 import { CH, type MemoryPoint } from '../lib/types'
 import { call, refreshMemory, useStore } from '../state/store'
@@ -18,7 +18,7 @@ import { Gruppe, Knopf, Rund, Satz, useAbsenden, Warten, Zeig } from '../ui/Teil
 
 const STUECK = 60
 function Zeile({ p }: { p: MemoryPoint }): React.JSX.Element {
-  return <button type="button" onClick={() => { ticken(); punktFenster(p.id, p.title) }}><span className="t"><span className="zwei"><Satz text={p.title} /></span></span><span className="v">{p.uses ? `${p.uses} Mal` : istNeu(p) ? 'neu' : 'nie'}</span></button>
+  return <button type="button" onClick={() => { ticken(); punktFenster(p.id, p.title) }}><span className="t"><span className="zwei"><Satz text={p.title} /></span></span><span className="v">{p.art === 'stand' ? 'gebaut' : p.uses ? `${p.uses} Mal` : istNeu(p) ? 'neu' : klasse(p) === 'benutzer' ? 'immer' : 'nie'}</span></button>
 }
 /** Lange Liste: erst 60, der Rest kommt beim Scrollen. */
 function Punkte({ l, vorn }: { l: MemoryPoint[]; vorn?: React.ReactNode }): React.JSX.Element {
@@ -43,7 +43,7 @@ function Neu(): React.JSX.Element {
     <>
       <textarea className="feld kbd" rows={3} value={t} onChange={(e) => setT(e.target.value)} placeholder="Zum Beispiel: Antworten kurz und auf Deutsch" aria-label="Etwas merken" />
       {projekte.length > 0 && <div className="chips quer">{['', ...projekte].map((p) => <button key={p} type="button" className="chip" aria-pressed={p === projekt} onClick={() => setProjekt(p)}>{p ? basename(p) : 'Überall'}</button>)}</div>}
-      <p className="note">Forge bekommt passende Einträge bei neuen Aufträgen von selbst mit.</p>
+      <p className="note">Steht am Anfang jedes neuen Chats, in dem es gilt. Ausschalten kannst du das am Eintrag.</p>
       <div className="acts"><Knopf haupt text={geht ? 'Moment …' : 'Merken'} aus={geht || !t.trim()} onClick={los} /></div>
     </>
   )
@@ -98,7 +98,7 @@ export function Gedaechtnis({ aktiv }: { aktiv: boolean }): React.JSX.Element {
   const g = useMemo(() => gliedern(memory, { projekte }), [memory, projekte])
   // Womit Forge ein Projekt prueft, steht bei seinem Gemerkten - auch wenn es sonst noch nichts gibt
   const pb = usePruefbefehle(aktiv && da) ?? []
-  const gruppen = [...g.gruppen, ...pb.filter((x) => !g.gruppen.some((y) => y.projekt && samePath(y.projekt, x.cwd))).map((x) => ({ projekt: x.cwd, punkte: [] as MemoryPoint[] }))]
+  const gruppen: Gliederung['gruppen'] = [...g.gruppen, ...pb.filter((x) => !g.gruppen.some((y) => y.projekt && samePath(y.projekt, x.cwd))).map((x) => ({ projekt: x.cwd, punkte: [] as MemoryPoint[] }))]
   const pruef = (cwd: string | null | undefined): React.ReactNode => { const b = cwd && pruefbefehlVon(pb, cwd); return b ? <button type="button" onClick={() => { ticken(); pruefbefehlFenster(cwd, b) }}><span className="t"><Satz text={`\`${b}\` prüft dieses Projekt`} /></span></button> : null }
   const neuDazu = (): void => fenster({ name: 'Etwas merken', inhalt: <Neu /> })
   return (
@@ -110,8 +110,8 @@ export function Gedaechtnis({ aktiv }: { aktiv: boolean }): React.JSX.Element {
       <h1 className="big">Gedächtnis</h1>
       <main className="sf"><div className="sc">
         {!memory.length && <button type="button" className="hier" onClick={neuDazu} disabled={!da}><Icon name="plus" />Etwas merken</button>}
-        {!memory.length && <p className="leer">{da ? 'Noch nichts gemerkt. Forge merkt sich hier von selbst, was sich bei dir bewährt.' : 'Sobald dein PC da ist, steht hier, was Forge sich gemerkt hat.'}</p>}
-        {gruppen.map((x) => { const l = art === 'viel' ? [...x.punkte].sort((a, b) => b.uses - a.uses) : x.punkte; return <section key={x.projekt ?? ''}><div className="se">{x.projekt ? basename(x.projekt) : 'Überall'}</div><Punkte l={l} vorn={pruef(x.projekt)} /></section> })}
+        {!memory.length && <p className="leer">{da ? 'Noch nichts gemerkt. Forge hält hier fest, was gebaut wurde, und du trägst ein, was immer gelten soll.' : 'Sobald dein PC da ist, steht hier, was Forge sich gemerkt hat.'}</p>}
+        {gruppen.map((x) => { const l = art === 'viel' ? [...x.punkte].sort((a, b) => b.uses - a.uses) : x.punkte; return <section key={x.projekt ?? (x.ohneOrdner ? 'ohne' : '')}><div className="se">{x.projekt ? basename(x.projekt) : x.ohneOrdner ? 'Ohne Projektordner gebaut' : 'Überall'}</div><Punkte l={l} vorn={pruef(x.projekt)} /></section> })}
         <div className="se">Mehr</div>
         <Gruppe>
           {g.dateien.length > 0 && <Zeig text="Aus Dateien gelernt" wert={`${g.dateien.length} ${g.dateien.length === 1 ? 'Datei' : 'Dateien'}`} onClick={() => fenster({ name: 'Aus Dateien gelernt', inhalt: <Dateien l={g.dateien} /> })} />}

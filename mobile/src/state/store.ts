@@ -2,6 +2,7 @@
 import { alsEntwurf, eigenerText, type NachrichtZitate } from '../../../src/core/zitat'
 import { beigabenZu, holeZitate, merkeBeigaben, merkeZitate, zitateZu, type Beigaben } from '../lib/zitat'
 import { holeAnhaenge } from '../lib/anhang'
+import { setzeWeiterbau, weiterbauVon } from './weiterbau'
 import { visibleUserText } from '../lib/harness'
 import { weitermachenReicht } from '../lib/delivery'
 import type { ChatImage } from '../lib/types'
@@ -349,9 +350,9 @@ export async function stopPruefer(sessionId: string): Promise<void> {
   try { await call<boolean>(CH.PRUEFER_STOP, { sessionId }) } catch { /* egal */ }
 }
 
-export async function createSession(cwd: string, mode: Mode): Promise<void> {
+export async function createSession(cwd: string, mode: Mode, /** „Weiterbauen“ ohne Ordner: der PC nimmt den Arbeitsordner dieses Eintrags */ gedaechtnisEintrag?: string): Promise<void> {
   try {
-    const s = await call<Session>(CH.SESSION_CREATE, { cwd, mode })
+    const s = await call<Session>(CH.SESSION_CREATE, { cwd, mode, ...(gedaechtnisEintrag ? { gedaechtnisEintrag } : {}) })
     // Welle 74: Die Zeile steht sofort da. Lag an diesem Ort schon ein leerer neuer Chat, liefert der PC denselben (main/neuer-chat.ts)
     const zeile: SessionSummary = { id: s.id, title: s.title, cwd: s.cwd, updatedAt: s.updatedAt, createdAt: s.createdAt, lastUserAt: s.createdAt, messageCount: 0, ...(s.noFolder ? { noFolder: true } : {}), ...(s.project !== undefined ? { project: s.project } : {}) }
     set((st) => ({ sessions: [zeile, ...st.sessions.filter((x) => x.id !== s.id)], session: s, mode: s.mode, activeRunId: null, liveContent: '', liveReasoning: '', liveStep: null, toolMeta: {}, screen: 'chat', wunschChat: null }))
@@ -432,7 +433,7 @@ export async function uploadImage(name: string, base64: string): Promise<{ path:
   }
 }
 
-interface SendeExtra { /** nur dieser Auftrag laeuft so („/plan“), der Chat behaelt seine Berechtigung */ einmal?: Mode; zitate?: NachrichtZitate; fromPlan?: boolean; attachments?: string[]; imageChips?: { name: string; file: string; mime: string; w?: number; h?: number; tokens: number }[]; sendeId?: string }
+interface SendeExtra { /** nur dieser Auftrag laeuft so („/plan“), der Chat behaelt seine Berechtigung */ einmal?: Mode; zitate?: NachrichtZitate; fromPlan?: boolean; /** Knopf „Weitermachen“ bzw. „Anders versuchen“ (ältere PCs übergehen das Feld) */ fortsetzen?: 'weiter' | 'anders'; attachments?: string[]; imageChips?: { name: string; file: string; mime: string; w?: number; h?: number; tokens: number }[]; sendeId?: string }
 /** Ist ein Chat geladen, in den man schreiben kann? Sonst bleibt der Text im Eingabefeld stehen. */
 export const kannSenden = (): boolean => !!state.session
 
@@ -454,10 +455,11 @@ export async function send(text: string, extra?: SendeExtra): Promise<boolean> {
     return true
   }
   clearContinueOffer(s.id)
-  const userMsg: ChatMessage = { role: 'user', content: body, createdAt: Date.now(), delivery: 'sent', ...(extra?.imageChips?.length ? { images: extra.imageChips } : {}), ...(zitate ? { zitate } : {}) }
+  const bau = weiterbauVon(s.id) // Welle 85 „Weiterbauen“: der Eintrag hängt an genau dieser Nachricht
+  const userMsg: ChatMessage = { role: 'user', content: body, createdAt: Date.now(), delivery: 'sent', ...(bau ? { attachments: [`Gedächtnis: ${bau.titel}`] } : {}), ...(extra?.imageChips?.length ? { images: extra.imageChips } : {}), ...(zitate ? { zitate } : {}) }
   const sendeId = extra?.sendeId ?? newDeviceId()
   // Welle 74: bis der PC sie hat, gehoert sie uns (src/core/nachzuegler.ts) - mit Kennung und Beigaben fuer „Noch einmal senden“
-  const offen: OffeneNachricht = { text: body, at: userMsg.createdAt, sendeId, ...(zitate ? { zitate } : {}), ...(atts.length ? { dateien: atts } : {}), ...(extra?.imageChips?.length ? { bilder: extra.imageChips } : {}), ...(extra?.fromPlan ? { fromPlan: true } : {}), ...(extra?.einmal ? { einmal: extra.einmal } : {}) }
+  const offen: OffeneNachricht = { text: body, at: userMsg.createdAt, sendeId, ...(zitate ? { zitate } : {}), ...(atts.length ? { dateien: atts } : {}), ...(extra?.imageChips?.length ? { bilder: extra.imageChips } : {}), ...(extra?.fromPlan ? { fromPlan: true } : {}), ...(extra?.fortsetzen ? { fortsetzen: extra.fortsetzen } : {}), ...(extra?.einmal ? { einmal: extra.einmal } : {}) }
   set({
     // Welle 24: Lesebestaetigung - lokal sofort "gesendet" (✓); gelesen/nicht zugestellt meldet der PC
     session: { ...s, messages: [...s.messages, userMsg] }, // Welle 26b: Titel setzt der PC (Antwort unten), nicht mehr slice(0, 60)
@@ -472,8 +474,9 @@ export async function send(text: string, extra?: SendeExtra): Promise<boolean> {
       model: state.model || s.model,
       ...(atts.length ? { attachments: atts } : {}),
       ...(zitate ? { zitate } : {}), // aeltere PCs uebergehen das Feld - der Text traegt die Zitate ja schon
-      ...(extra?.fromPlan ? { fromPlan: true } : {}), ...(extra?.einmal ? { mode: extra.einmal, keepSessionMode: true } : {})
+      ...(extra?.fromPlan ? { fromPlan: true } : {}), ...(extra?.fortsetzen ? { fortsetzen: extra.fortsetzen } : {}), ...(bau ? { gedaechtnisEintrag: bau.id } : {}), ...(extra?.einmal ? { mode: extra.einmal, keepSessionMode: true } : {})
     })
+    if (bau) setzeWeiterbau(s.id, null)
     if (wiederholt) {
       // Die Nachricht war doch schon angekommen: kein zweiter Auftrag. Die Fassung vom PC zeigen und seinen Lauf uebernehmen.
       set((st) => (st.session?.id === s.id ? { waitSince: null, session: { ...st.session, messages: st.session.messages.filter((m) => m !== userMsg) } } : {}))
@@ -527,7 +530,7 @@ export async function resendFailed(createdAt: number): Promise<void> {
   if (weitermachenReicht(s.messages, msg)) return continueRun(s.id)
   set({ session: { ...s, messages: s.messages.filter((m) => m !== msg) } })
   const n = holeNichtZugestellte(s.id, createdAt)
-  await send(msg.content, { fromPlan: n?.fromPlan, einmal: n?.einmal, attachments: n?.dateien, imageChips: n?.bilder, sendeId: n?.sendeId, ...(msg.zitate ? { zitate: msg.zitate } : {}) }) // dieselbe Kennung: kam sie doch an, startet der PC nicht doppelt
+  await send(msg.content, { fromPlan: n?.fromPlan, fortsetzen: n?.fortsetzen, einmal: n?.einmal, attachments: n?.dateien, imageChips: n?.bilder, sendeId: n?.sendeId, ...(msg.zitate ? { zitate: msg.zitate } : {}) }) // dieselbe Kennung: kam sie doch an, startet der PC nicht doppelt
 }
 
 /** Pruefung Welle 14: Steuer-Nachrichten, die schon eingespeist bzw. als Folgeauftrag weitergereicht sind. */
@@ -740,13 +743,13 @@ export function clearContinueOffer(sessionId: string): void {
 export async function continueRun(sessionId: string): Promise<void> {
   clearContinueOffer(sessionId)
   if (state.session?.id !== sessionId) return
-  await send('weiter')
+  await send('weiter', { fortsetzen: 'weiter' })
 }
 /** Welle 18b: Karte "Schleife erkannt" -> "Anders versuchen" (der Agent am PC haengt den Hinweis auf einen anderen Ansatz an). */
 export async function retryDifferent(sessionId: string): Promise<void> {
   clearContinueOffer(sessionId)
   if (state.session?.id !== sessionId) return
-  await send(LOOP_RETRY_TEXT)
+  await send(LOOP_RETRY_TEXT, { fortsetzen: 'anders' })
 }
 /** Welle 18b: Karte "Schleife erkannt" -> "Stopp": der Auftrag bleibt angehalten, nur die Karte schliessen. */
 export function stopAfterLoop(sessionId: string): void {
@@ -868,7 +871,7 @@ export function handleEvent(e: RunEvent): void {
   if (weg && editierte.has(weg.chat)) holeNichtZugestellte(weg.chat, weg.n.at)
   // Welle 77: selbst angehalten, waehrend der Auftrag noch wartete - der Text steht wieder im Eingabefeld (ein Plan bleibt „Nicht zugestellt“: nur
   // „Noch einmal senden“ schickt ihn wieder als Plan)
-  else if (weg && e.type === 'done' && !weg.n.einmal && !weg.n.fromPlan && state.session?.id === weg.chat) {
+  else if (weg && e.type === 'done' && !weg.n.einmal && !weg.n.fromPlan && !weg.n.fortsetzen && state.session?.id === weg.chat) {
     holeNichtZugestellte(weg.chat, weg.n.at)
     set({ session: { ...state.session, messages: state.session.messages.filter((m) => !(m.role === 'user' && m.createdAt === weg.n.at && !m.runId)) } })
     insFeld(weg.chat, weg.n)

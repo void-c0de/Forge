@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ForgeAgent } from '../src/core/agent'
 import { REASON_AFTER_STAGES, REASON_COMPRESSED, resetKvRegistry } from '../src/core/llm/kvcache'
-import { LEARN_HARNESS_PREFIX } from '../src/core/memory/learn'
+/** So begann der frühere Lernaufruf am Laufende - seit Welle 85 darf es ihn nicht mehr geben. */
+const LEARN_HARNESS_PREFIX = '[Harness] Lernspeicher (nur Text, KEIN Tool-Aufruf, Aufgabe ist abgeschlossen)'
 import { HARNESS_CRITIC_PREFIX, HARNESS_NOTES_PREFIX, type CacheRound, type ChatMessage, type ContextStats, type MemoryPoint, type ModelConfig, type RunEvent, type RunOptions } from '../src/core/types'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
 
@@ -155,7 +156,6 @@ function script(): MockTurn[] {
     verify, // 15
     t({ content: '## Fertig\n- Geändert: a.txt (Zeilenende geprüft)' }), // 16 -> Kritiker 2
     t({ content: 'KRITIK: OK' }), // Kritiker 2
-    t({ content: 'Regel: Fehlende Pflichtzeilen vor dem Testlauf ergänzen.' }), // Lernen (nach der Rundenschleife)
     // zweite und dritte Nachricht der Sitzung
     t({ content: 'a.txt hat jetzt drei Zeilen.' }),
     read('f0.txt'),
@@ -211,19 +211,17 @@ async function longSession(model: Partial<ModelConfig> = {}, prewarm = false) {
 }
 
 describe('KV-Cache-Langlauf: jedes Request-Paar auf dem Cache-Platz', () => {
-  it('adaptives Denken: >10 Runden, rot -> gruen, Reflexion, Kritiker, Notizblock, Lernen, Kompression; danach 2 weitere Nachrichten', async () => {
+  it('adaptives Denken: >10 Runden, rot -> gruen, Reflexion, Kritiker, Notizblock, Kompression (Welle 85: ohne Lernaufruf); danach 2 weitere Nachrichten', async () => {
     const { r1, r2, r3, all, reqs } = await longSession()
     for (const r of [r1, r2, r3]) expect((r.events.find((e) => e.type === 'done') as { status: string }).status).toBe('success')
     expect(srv!.remaining()).toBe(0)
     // Das Szenario hat wirklich alles ausgeloest
     expect(r1.events.filter((e) => e.type === 'verify_result').map((e) => (e as { ok: boolean }).ok)).toEqual([false, true, true])
     expect(r1.events.some((e) => e.type === 'compressed')).toBe(true)
-    expect(r1.events.some((e) => e.type === 'memory')).toBe(true)
-    // Lernaufruf erst nach dem letzten Agenten-/Kritiker-Request des Laufs (nicht mitten in der Rundenschleife)
-    const kinds = reqs.map(kindOf)
-    const learnAt = kinds.indexOf('learn')
-    expect(kinds.slice(0, learnAt).filter((k) => k === 'main').length).toBe(r1.events.filter((e) => e.type === 'context_stats' && (e as { stats: ContextStats }).stats.pendingCache).length)
-    expect(kinds[learnAt - 1]).toBe('critic')
+    // Welle 85: nach rot -> gruen wird nichts mehr von selbst gelernt - kein Eintrag, kein Lernaufruf, nur die Tatsache „behoben“
+    expect(r1.events.some((e) => e.type === 'memory')).toBe(false)
+    expect(r1.events.filter((e) => e.type === 'behoben')).toHaveLength(1)
+    expect(reqs.map(kindOf)).not.toContain('learn')
     expect(r1.events.filter((e) => e.type === 'loop_guard' && (e as { kind: string }).kind === 'critic')).toHaveLength(2)
     const { pendings, rounds } = collect(all)
     const a = analyze(reqs, pendings, rounds)
@@ -234,8 +232,6 @@ describe('KV-Cache-Langlauf: jedes Request-Paar auf dem Cache-Platz', () => {
     expect(a.errors, a.report.join('\n')).toEqual([])
     // Bewusste Abweichungen: genau die erwarteten Arten
     expect(a.report.some((l) => l.includes('Kompression'))).toBe(true)
-    // Bewusst geaendert: der Lernaufruf ist kein fremder Zwischenaufruf mehr, die naechste Nachricht findet ihr Praefix im Cache
-    expect(a.report.some((l) => l.includes('learn: Fortsetzung der Unterhaltung'))).toBe(true)
     // Lauf 1 selbst: keine einzige Runde als Fehltreffer (Lernen mitten im Lauf hatte vorher alles neu einlesen lassen)
     const n1 = r1.events.filter((e) => e.type === 'context_stats' && (e as { stats: ContextStats }).stats.pendingCache).length
     expect(rounds.slice(0, n1).filter((r) => r.miss)).toEqual([])
@@ -283,17 +279,15 @@ describe('KV-Cache-Langlauf: jedes Request-Paar auf dem Cache-Platz', () => {
     const { reqs, all } = await longSession({ thinking: 'auto' }, true)
     const agentReqs = reqs.filter((r) => kindOf(r) === 'main' || kindOf(r) === 'critic')
     expect(agentReqs.length).toBeGreaterThanOrEqual(15)
-    // Lernaufrufe: nur enable_thinking=false zusaetzlich (haengt einen leeren Denkblock ans Prompt-ENDE, Praefix bleibt gleich)
-    for (const r of reqs.filter((x) => kindOf(x) === 'learn')) expect(r.chat_template_kwargs).toEqual({ reasoning_effort: 'medium', enable_thinking: false })
+    expect(reqs.map(kindOf)).not.toContain('learn') // Welle 85: kein Lernaufruf mehr
     expect(new Set(agentReqs.map((r) => JSON.stringify(r.chat_template_kwargs)))).toEqual(new Set([JSON.stringify({ reasoning_effort: 'medium' })]))
     // reasoning_budget ist ein Request-Feld (nicht im Prompt) - darf je Schwierigkeit wechseln, steht aber nie in den kwargs
     for (const r of agentReqs) expect(r.chat_template_kwargs).not.toHaveProperty('reasoning_budget_tokens')
-    // Mit Vorwaermen nach Lauf 1: der Lernaufruf am Laufende kostet die naechste Nachricht nichts mehr
+    // Mit Vorwaermen nach Lauf 1: die naechste Nachricht findet ihren Anfang im Cache
     const { pendings, rounds } = collect(all)
     const a = analyze(reqs, pendings, rounds)
     expect(a.errors, a.report.join('\n')).toEqual([])
     expect(a.kinds.filter((k) => k === 'prewarm')).toHaveLength(1)
-    expect(a.report.some((l) => l.includes('prewarm') && l.includes('nach learn'))).toBe(true)
     expect(rounds.filter((r) => r.miss)).toEqual([])
   }, 60_000)
 })
