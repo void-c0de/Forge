@@ -2052,7 +2052,7 @@ Regel: In einem Chat sind `tools` und Systemprompt von der ersten bis zur letzte
   vergleicht mit dem bekannten Stand (`PromptStart.state` + `ChatMessage.promptState` der Nachrichten) und hängt genau einmal
   `[Harness] Neu: …` an. Regeldateien bis `RULE_NOTE_MAX_CHARS` (4000) im Wortlaut, sonst „bitte lesen“. Neue Chats haben den neuen Stand vorne.
 - **Aufwand:** Einmal-Wünsche (`ModelConfig.effortOnce`) steuern nur das Denk-Budget, wenn die Vorlage die Stufe vorne rendert, und werden nicht
-  am Chat gemerkt. „Ohne Nachdenken“ bei Qwen 4 = `reasoning_budget_tokens: 0`, die Stufe bleibt.
+  am Chat gemerkt. „Ohne Nachdenken“ bei Qwen 4 = `reasoning_budget_tokens: 0`, die Stufe bleibt. Welle 93: „low“/„minimal“ für den Chat = Grenze 1.024 (beim Ändern 2.048) statt 4.096/8.192.
 - **Vorlagen, die altes Nachdenken wegwerfen:** der Selbsttest prüft `reasoning_content` + neue Benutzer-Nachricht. Hilft
   `chat_template_kwargs.preserve_thinking`, wird es immer mitgeschickt (`Session.thinkingWire = 'preserve'`). Sonst (`'drops'`) gehen Steuer-
   und Kritiker-Text als Werkzeug-Ausgabe hinten an, und der Chat meldet es einmal (`THINKING_DROPS_TEXT`).
