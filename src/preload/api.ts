@@ -150,7 +150,7 @@ export interface ForgeApi {
     onResolved(cb: (p: { runId: string; askId: string }) => void): () => void
   }
   context: {
-    compress(o: { sessionId: string; method: CompressMethod }): Promise<{ removedTokens: number; stats: ContextStats }>
+    compress(o: { sessionId: string; method: CompressMethod; /** Welle 87: Text hinter „/komprimieren“ */ fokus?: string }): Promise<{ removedTokens: number; stats: ContextStats }>
   }
   files: {
     read(o: { sessionId: string; path: string }): Promise<{ path: string; content: string; language: string }>

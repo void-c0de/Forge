@@ -2155,13 +2155,13 @@ export async function reloadPreview(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Kontext / Einstellungen / Vorschau
 // ---------------------------------------------------------------------------
-export async function compress(method: CompressMethod): Promise<void> {
+export async function compress(method: CompressMethod, fokus = ''): Promise<void> {
   const s = state.session
   if (!s) return
   // Welle 13b: gesperrt, solange ein Auftrag laeuft (Lauf-Nachrichten; das Modell hat nur einen Platz)
   if (anyRunActive()) { toast(`${method === 'summarize' ? 'Zusammenfassen' : 'Entfernen'} geht erst, wenn kein Auftrag mehr läuft.`, 'info'); return }
   try {
-    const r = await getApi().context.compress({ sessionId: s.id, method })
+    const r = await getApi().context.compress({ sessionId: s.id, method, ...(fokus.trim() ? { fokus: fokus.trim() } : {}) })
     // Pruefung 13b: Zusammenfassen kann auf den GPU-Slot warten (Lernen) - inzwischen gewechselte Unterhaltung bzw. neue
     // Nachrichten nicht mit dem alten Stand ueberschreiben, nur die Stats der richtigen Sitzung setzen
     set((st) => (st.session?.id === s.id ? { session: { ...st.session, stats: r.stats } } : {}))

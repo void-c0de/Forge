@@ -38,7 +38,7 @@ export async function befehl(id: string, eingabe: string, setze: (t: string, zei
     case 'verify': void pruefen(id); return WEG
     case 'komprimieren':
       if (getState().activeRunId) { melde('Geht, sobald der laufende Auftrag fertig ist.'); return BLEIBT }
-      void verkleinern(id); return WEG
+      void verkleinern(id, c.arg); return WEG
     case 'modell':
       if (c.arg && !waehleModell(c.arg)) melde(`Ein Modell „${c.arg}“ gibt es am PC nicht.`)
       else if (c.arg) return WEG

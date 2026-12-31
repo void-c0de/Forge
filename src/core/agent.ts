@@ -12,7 +12,7 @@ import { effectiveCacheRamMiB, engineInfoFor, learnRamFit, ramFitFor, ramNote, r
 import { HYBRID_CHECKPOINT_STEP, isHybridModel } from './llm/model-caps'
 import { hasToolCallMarkup, parseToolCallsFromText } from './llm/toolcall-parser'
 import { isTodoFlag, openTaskTitles, parseTasks } from './tools/set_tasks'
-import { ALL_TOOLS, toOpenAiTools, dispatchTool, getTool, callKind, planRefusal } from './tools/registry'
+import { ALL_TOOLS, toOpenAiTools, dispatchTool, getTool, callKind, planRefusal, unbekanntesTool } from './tools/registry'
 import { nachgereicht, RunTelemetryTracker } from './telemetry'
 import { kontextTeile } from './lauf-zahlen'
 import { adaptiveThinkingBudget } from './llm/thinking-budget'
@@ -366,6 +366,26 @@ export interface CompressedView {
   covered: string[]
   replacement: ChatMessage[]
 }
+/**
+ * Welle 87: der Stand, soweit er zu diesem Verlauf passt. Passt jeder Schluessel, ist es der Stand selbst. Fehlt nur das Ende des
+ * abgedeckten Teils („Neu generieren“, „Bearbeiten“, Abzweig, Zurueckspulen) und stehen genau diese Nachrichten woertlich am Ende von
+ * replacement, gilt der Stand ohne sie weiter: gesendet wird dann ein Anfang dessen, was schon gesendet war. Reicht die Stelle in den
+ * zusammengefassten Teil oder hat sich vorn etwas geaendert: undefined (voller Verlauf, wie bisher).
+ */
+export function viewFor(view: CompressedView | undefined, messages: readonly ChatMessage[]): CompressedView | undefined {
+  if (!view) return undefined
+  let n = 0
+  while (n < view.covered.length && n < messages.length && view.covered[n] === messageKey(messages[n])) n++
+  if (n === view.covered.length) return view
+  const weg = view.covered.length - n
+  const bleibt = view.replacement.length - weg
+  if (bleibt < 1) return undefined
+  for (let i = 0; i < weg; i++) {
+    const m = view.replacement[bleibt + i] as CoveringMessage
+    if (m.covers || messageKey(m) !== view.covered[n + i]) return undefined
+  }
+  return { covered: view.covered.slice(0, n), replacement: view.replacement.slice(0, bleibt) }
+}
 /** Welle 39 Punkt 3: dauerhafter Speicher der komprimierten Staende (Main: Datei je Chat). Fehlt = nur im Speicher (wie frueher). */
 export interface CompressedViewStore {
   load(sessionId: string): CompressedView | undefined
@@ -591,18 +611,35 @@ export class ForgeAgent implements AgentCore {
    * Welle 72: Knopf "Zusammenfassen" - wie die automatische Kompression als Fortsetzung des Chats (gleiches Praefix: System + Tools +
    * Verlauf, nur die Anweisung ist neu). Nur, wenn der Platz den Verlauf wirklich haelt und er noch ins Fenster passt; sonst waere der
    * ganze Verlauf neu einzulesen - dann der bisherige eigene Prompt (gekuerzter Verlauf). opts = dieselben Lauf-Optionen wie beim Vorwaermen.
+   * Welle 87: zusammengefasst wird, was das Modell zuletzt bekam (sentHistory - ein frueherer Stand bleibt die Grundlage); das Ergebnis
+   * ist nur fuer setView gedacht, der gespeicherte Chat bleibt. fokus = Wunsch aus „/komprimieren <Text>“.
    */
-  async compressChat(opts: RunOptions, signal?: AbortSignal): Promise<ChatMessage[]> {
+  async compressChat(opts: RunOptions, signal?: AbortSignal, fokus?: string): Promise<ChatMessage[]> {
     let conversation: { prefix: ChatMessage[]; tools?: object[] } | undefined
+    const history = this.sentHistory(opts)
     try {
       const { system, openAiTools } = await this.prefixParts(opts)
-      const prefix = [system, ...this.historyFor(opts).history]
+      const prefix = [system, ...history]
       const segs = requestSegments({ model: opts.model, messages: prefix, tools: openAiTools })
       const total = totalTokens(segs)
       const win = opts.model.contextWindow || opts.rememberedContextWindow || 0
       if ((slotReuse(lastOnSlot(slotKey(opts.model)), segs) ?? 0) >= total * 0.8 && (!win || total < win * 0.9)) conversation = { prefix, tools: openAiTools }
     } catch { /* eigener Prompt */ }
-    return summarize(opts.messages, opts.model, signal, conversation ? { conversation } : {})
+    return summarize(history, opts.model, signal, { ...(conversation ? { conversation } : {}), ...(fokus ? { fokus } : {}) })
+  }
+
+  /** Welle 87: der Verlauf, wie ihn das Modell hinter dem Systemprompt bekommt (gekuerzter Stand, falls er noch zum Chat passt). */
+  sentHistory(o: Pick<RunOptions, 'sessionId' | 'messages'>): ChatMessage[] {
+    return this.historyFor(o).history
+  }
+
+  /**
+   * Welle 87: Stand nur fuers Modell setzen (Knopf „Zusammenfassen“ / „Alte Ausgaben entfernen“) - derselbe Weg wie die Automatik.
+   * covered = die gespeicherten Nachrichten, die replacement darstellt. Passen ihre Schluessel spaeter nicht mehr (Chat gekuerzt oder
+   * zurueckgespult), wird der Stand nicht benutzt (historyFor) - der gespeicherte Chat selbst wird hier nie angefasst.
+   */
+  setView(sessionId: string, covered: readonly ChatMessage[], replacement: ChatMessage[]): void {
+    this.putView(sessionId, { covered: covered.map(messageKey), replacement })
   }
 
   /**
@@ -621,7 +658,7 @@ export class ForgeAgent implements AgentCore {
     const runId = opts.runId
     // Welle 14: Hintergrund-Prozesse vor dem Laufende beenden (Fertig, unvollstaendig, Abbruch, Fehler) und sichtbar melden
     const stopBackground = (): void => {
-      const stopped = opts.background ? opts.background.runEnded() : state.background.dispose()
+      const stopped = opts.background ? opts.background.runEnded(state.aborted) : state.background.dispose() // Welle 87: Stopp beendet auch Umgezogenes
       if (stopped.length) onEvent({ type: 'error', runId, message: `Hintergrund-Prozesse am Auftragsende beendet: ${stopped.map((x) => `${x.id} (${x.command})`).join(', ')}`, fatal: false, hinweis: true })
     }
     // Welle 86: letzte Antwort mit Werkzeug-Aufrufen samt den Ergebnissen dahinter - fuer das Nachtragen bei Stopp oder Fehler
@@ -678,7 +715,7 @@ export class ForgeAgent implements AgentCore {
     } finally {
       // Welle 72: gelernt wird erst nach dem Laufende - diese Anfragen gehoeren trotzdem in die Messwerte des Laufs
       if (state.late && state.reported) onEvent({ type: 'telemetry', runId, telemetry: { ...state.reported, ...nachgereicht(state.telemetry) } })
-      if (opts.background) opts.background.runEnded()
+      if (opts.background) opts.background.runEnded(state.aborted)
       else state.background.dispose()
       // Welle 85: im Gedächtnis gelesene Einträge einmal als „benutzt“ sichern (Lesen selbst schreibt nichts auf die Platte)
       try { opts.memory?.sichern?.() } catch { /* Zähler ist nicht kritisch */ }
@@ -735,8 +772,8 @@ export class ForgeAgent implements AgentCore {
 
   /** Verlauf, wie er hinter dem Systemprompt gesendet wird (komprimierter Stand des letzten Laufs, falls noch passend). */
   private historyFor(opts: Pick<RunOptions, 'sessionId' | 'messages'>): { view: CompressedView | undefined; viewOk: boolean; history: ChatMessage[] } {
-    const view = this.viewOf(opts.sessionId)
-    const viewOk = !!view && view.covered.length <= opts.messages.length && view.covered.every((k, i) => k === messageKey(opts.messages[i]))
+    const view = viewFor(this.viewOf(opts.sessionId), opts.messages) // Welle 87: auch, wenn nur das woertlich behaltene Ende fehlt
+    const viewOk = !!view
     // Welle 27 Punkt 1: Fix-Laeufe des Pruefers nur als Auftrag + Ergebnis
     const history = viewOk ? [...view!.replacement, ...collapseFixRuns(opts.messages.slice(view!.covered.length))] : collapseFixRuns(opts.messages)
     return { view, viewOk, history }
@@ -1157,6 +1194,7 @@ export class ForgeAgent implements AgentCore {
       readLedger: opts.loopGuard !== false ? new ReadLedger() : undefined,
       changedFiles: () => [...fileKinds.keys()],
       background: state.background, // Welle 14: run_background/read_output/stop_process
+      nachrichtWartet: () => !!opts.steer?.pending(), // Welle 87: read_output wartet nicht weiter, wenn der Benutzer schreibt
       askUser: askUserBridge(runId, emit, opts.askUser), // Welle 21: Rueckfrage ask_user (Lauf wartet, Ereignis 'ask_user')
       noVerifyNote, // Welle 43
       proposeVerify
@@ -2662,7 +2700,7 @@ export class ForgeAgent implements AgentCore {
               : callKind(def, call.arguments)
             : 'exec'
           if (!def) {
-            output = `Unbekanntes Tool: ${call.name}`
+            output = unbekanntesTool(call.name) // Welle 87: mit den erlaubten Namen
           } else if (noTools) {
             // Smalltalk/Wissensfrage/Abbruch: nichts ausfuehren, das Modell soll direkt antworten
             output = HARNESS_NO_TOOLS
@@ -2808,7 +2846,8 @@ export class ForgeAgent implements AgentCore {
               const live = liveOutput((text) => emit({ type: 'tool_output', runId, callId: call.id, text }))
               const raw: ToolResult = tierRun && tiered ? { ok: tierRun.ok, output: trimOutput(tierRun.output, Math.max(ctx.maxOutputLines, 420)) } : await (prefetched ?? inStep(step, () => dispatchTool(call.name, partial ? partial.args : call.arguments, { ...ctx, signal: handle.signal, onOutput: live.onOutput }))).finally(() => { if (ctx.readLedger) ctx.readLedger.current = null; live.stop(); handle.end() })
               if (befehlAendert) await opts.befehle!.nachher(runId, befehl).catch(() => undefined)
-              moved = !!step.moved
+              // Welle 87: am Zeitlimit umgezogen (run_command) - lief nicht regulaer durch, zaehlt hier wie verschoben
+              moved = !!step.moved || (def.name === 'run_command' && !!raw.extra?.background)
               const r: ToolResult = step.moved ? { ok: true, output: movedText(step.moved, ctx.maxOutputLines), extra: { background: step.moved.info.id } } : raw
               if (step.moved && def.name === 'verify' && !tiers.length && !verifyTarget(call.arguments)) movedVerify = { id: step.moved.info.id, at: mutations, t0 }
               if (handle.aborted()) { r.ok = false; r.output += `\n\n${STEP_ABORTED}` } else if (signal.aborted && !r.ok && def.name !== ASK_USER_TOOL) r.output += `\n\n${STEP_STOPPED}` // die Rueckfrage sagt es selbst

@@ -5,11 +5,13 @@ import type { ToolDefinition } from '../types'
 import { MCP_TOOL } from '../types'
 import { TOOL_OFF } from './tool-off'
 import { saveStepImages } from '../step-extra'
+import { jsonUmbrechen } from './output'
 
 export const mcpTool: ToolDefinition = {
   name: MCP_TOOL,
   kind: 'exec',
   readActions: ['list', 'read_resource'],
+  ganzeZeilen: true, // Welle 87: Antworten und Schemas kommen ohne Zeilenkappung an
   description:
     'MCP-Bridge (stdio/HTTP): list zeigt Server/Tools/Schemas; call ruft ein MCP-Tool auf; read_resource liest eine URI.',
   parameters: {
@@ -43,7 +45,8 @@ export const mcpTool: ToolDefinition = {
         : {}
       const { images: raw, ...res } = await ctx.mcp.call(ctx.cwd, server, tool, rawArgs, ctx.signal)
       const images = saveStepImages(raw) // Welle 74: Bilder des Werkzeugs klein in der Schritt-Zeile (nur Anzeige)
-      return { ...res, ...(images.length ? { extra: { images } } : {}) }
+      // Welle 87: eine Antwort als einzeiliges JSON umbrechen (je Eintrag eine Zeile) - sonst griffe weder die Zeilengrenze noch read_file mit Bereich
+      return { ...res, output: jsonUmbrechen(res.output), ...(images.length ? { extra: { images } } : {}) }
     }
     return { ok: false, output: `Unbekannte MCP-Aktion „${action}“ (erlaubt: list, call, read_resource).` }
   }

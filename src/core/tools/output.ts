@@ -13,12 +13,13 @@ export const GREP_MAX_CHARS = 6000
 /** Welle 13b: Hinweis bei gekuerzter Ausgabe - wie das Modell den Rest gezielt holt (statt alles erneut auszugeben). */
 export const TRIM_HINT = 'gezielt nachlesen: read_file mit start_line/end_line oder grep nach dem gesuchten Begriff'
 
-export function trimOutput(raw: string, maxLines: number, maxChars: number = MAX_OUTPUT_CHARS): string {
+/** ganzeZeilen (Welle 87): Zeilen ueber 300 Zeichen bleiben ganz (use_skill, mcp) - Zeilenzahl und Gesamtgrenze gelten weiter. */
+export function trimOutput(raw: string, maxLines: number, maxChars: number = MAX_OUTPUT_CHARS, ganzeZeilen = false): string {
   let lines = raw
     .replace(ANSI_RE, '')
     .replace(/\r/g, '')
     .split('\n')
-    .map((l) => (l.length > 300 ? l.slice(0, 299) + '…' : l))
+  if (!ganzeZeilen) lines = lines.map((l) => (l.length > 300 ? l.slice(0, 299) + '…' : l))
   if (lines.length > maxLines) {
     const keep = new Set<number>()
     for (let i = 0; i < Math.min(20, lines.length); i++) keep.add(i)
@@ -102,4 +103,51 @@ function pruneLogs(dir: string): void {
 /** Hinweiszeile fuer das Modell: wo die volle Ausgabe liegt und wie es gezielt nachliest. */
 export function logNote(rel: string, lines: number): string {
   return `[Volle Ausgabe (${lines} Zeilen): ${rel} – bei Bedarf gezielt lesen: read_file path="${rel}" mit start_line/end_line, oder grep in dieser Datei]`
+}
+
+// ---- Welle 87: Werkzeuge, deren lange Zeilen ganz ankommen (ToolDefinition.ganzeZeilen: use_skill, mcp) ----
+
+/**
+ * Einzeiliges JSON (Liste oder Objekt) umbrechen: je Eintrag bzw. Schluessel eine Zeile. So greifen Zeilengrenze und read_file mit Bereich
+ * auch bei einer MCP-Antwort, die in einer einzigen Zeile kommt. Alles andere bleibt, wie es ist. Der Text wird nur an den Kommas der
+ * obersten Ebene getrennt und NICHT neu geschrieben: grosse Zahlen (Kennungen ueber 2^53), die Reihenfolge der Schluessel und die
+ * Schreibweise bleiben Zeichen fuer Zeichen; nur Leerraum zwischen den Eintraegen faellt weg.
+ */
+export function jsonUmbrechen(text: string): string {
+  const t = text.trim()
+  if (t.includes('\n') || !/^[[{][\s\S]*[\]}]$/.test(t)) return text
+  try { JSON.parse(t) } catch { return text }
+  const teile: string[] = []
+  let tiefe = 0
+  let inText = false
+  let ab = 1
+  for (let i = 1; i < t.length - 1; i++) {
+    const c = t[i]
+    if (inText) {
+      if (c === '\\') i++
+      else if (c === '"') inText = false
+    } else if (c === '"') inText = true
+    else if (c === '[' || c === '{') tiefe++
+    else if (c === ']' || c === '}') tiefe--
+    else if (c === ',' && tiefe === 0) { teile.push(t.slice(ab, i).trim()); ab = i + 1 }
+  }
+  const letzter = t.slice(ab, -1).trim()
+  if (!letzter && !teile.length) return text // leer: [] bzw. {}
+  teile.push(letzter)
+  return `${t[0]}\n${teile.join(',\n')}\n${t.at(-1)}`
+}
+
+/**
+ * Ausgabe eines Werkzeugs mit ganzen Zeilen: nichts wird je Zeile gekappt. Ueber der Gesamtgrenze (12.000 Zeichen bzw. maxLines) liegt die
+ * volle Ausgabe in .forge/tmp/<prefix>-<id>.log, im Text stehen Kopf, Ende und der Pfad (wie bei Befehlen, Welle 33). spill false bzw.
+ * nicht schreibbar = nur gekuerzt.
+ */
+export function ganzeAusgabe(raw: string, maxLines: number, cwd: string, prefix: string, spill = true): string {
+  if (!exceedsLimit(raw, maxLines)) return trimOutput(raw, maxLines, MAX_OUTPUT_CHARS, true)
+  const clean = cleanOutput(raw)
+  const log = spill ? spillOutputLog(cwd, clean, prefix) : null
+  // 8 Zeichen Luft: der Vermerk „gekürzt“ in trimOutput ist etwas laenger als dort eingerechnet
+  if (!log) return trimOutput(raw, maxLines, MAX_OUTPUT_CHARS - 8, true)
+  const note = logNote(log, clean.split('\n').length)
+  return `${trimOutput(raw, maxLines, MAX_OUTPUT_CHARS - note.length - 9, true)}\n${note}`
 }

@@ -118,7 +118,8 @@ export const SEITEN: readonly Seite[] = [
         sch('agent.backups', 'Dateien vor der Änderung sichern', 'Damit „Rückgängig“ alles wiederherstellt. Die letzten 20 Aufträge.', undefined, { suche: 'sicherungen backup' })
       ] },
       { id: 'waehrend', titel: 'Während Forge arbeitet', felder: [
-        sch('agent.zwischenantwort', 'Zwischendurch antworten', 'Du schreibst, Forge antwortet kurz und arbeitet weiter.', 'Steckt ein Wunsch darin, kommt er in denselben Auftrag. Eine Datei, die gerade entsteht, ein laufender Befehl und die Schlussantwort werden immer erst fertig. Aus heißt: Deine Nachricht kommt vor dem nächsten Schritt als Hinweis dazu.', { sonst: true, suche: 'steuern zwischenfrage dazwischen nachricht während auftrag unterbrechen' })
+        sch('agent.zwischenantwort', 'Zwischendurch antworten', 'Du schreibst, Forge antwortet kurz und arbeitet weiter.', 'Steckt ein Wunsch darin, kommt er in denselben Auftrag. Eine Datei, die gerade entsteht, ein laufender Befehl und die Schlussantwort werden immer erst fertig. Aus heißt: Deine Nachricht kommt vor dem nächsten Schritt als Hinweis dazu.', { sonst: true, suche: 'steuern zwischenfrage dazwischen nachricht während auftrag unterbrechen' }),
+        sch('agent.wachBeimAuftrag', 'Wach bleiben, solange Forge arbeitet', 'Der Computer schläft nicht mitten im Auftrag ein. Der Bildschirm darf ausgehen.', 'Wartet Forge nur noch auf deine Antwort, darf der Computer schlafen. Die Frage steht danach noch da. Ist der Zugriff vom Handy an und der Computer am Netz, bleibt er auch dann wach, damit du von unterwegs antworten kannst. Im Akkubetrieb bleibt er nur wach, solange wirklich gerechnet wird. „Computer wach halten“ in der Befehlsliste gilt unabhängig davon und lässt auch den Bildschirm an.', { sonst: true, suche: 'ruhezustand standby schlafen energiesparen akku wachhalten' })
       ] }
     ],
     erweitert: [

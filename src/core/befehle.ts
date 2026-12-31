@@ -4,7 +4,7 @@ export const SLASH_COMMANDS = [
   { name: 'neu', aliases: ['new'], description: 'Neuer Chat im selben Projekt' },
   { name: 'plan', aliases: [], description: 'Diese Aufgabe nur planen, nichts ändern' },
   { name: 'verify', zeigen: 'prüfen', aliases: ['prüfen', 'pruefen'], description: 'Prüfbefehl des Projekts jetzt ausführen' },
-  { name: 'komprimieren', aliases: ['compact'], description: 'Verlauf jetzt zusammenfassen, damit wieder Platz ist' },
+  { name: 'komprimieren', aliases: ['compact'], description: 'Verlauf fürs Modell zusammenfassen, dein Chat bleibt stehen. Text dahinter: worauf es achten soll' },
   { name: 'modell', aliases: ['model'], description: 'Modell wechseln' },
   { name: 'skill', aliases: [], description: 'Skill laden' },
   { name: 'export', aliases: [], description: 'Chat als Datei speichern (Markdown)' },

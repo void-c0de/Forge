@@ -12,6 +12,68 @@ export const FUZZY_HASH_WINDOW = 5
 /** Welle 38: Kontextzeilen im selbstheilenden Ablehnungs-Ausschnitt. */
 export const SELF_HEAL_PAD = 10
 const SELF_HEAL_MAX_LINES = 60
+/** Welle 87: Ausschnitt nach „old_text nicht gefunden“ - hoechstens so viele Zeilen. */
+export const ANKER_MAX_ZEILEN = 12
+/** Welle 87: Zeilen, die oefter als so oft in der Datei stehen, stimmen nicht mit ab (grosse Datendateien: sonst Sekunden Rechenzeit). */
+const ANKER_MAX_ORTE = 1000
+/** Welle 87: fester Satz, wenn new_content schon in der Datei steht. */
+export const schonAngewandt = (start: number, end: number): string => `new_content steht schon in der Datei (Zeilen ${start}-${end}). Sieh nach, ob die Änderung schon drin ist.`
+
+/**
+ * Welle 87: Welche Stelle meint old_text? Jede Zeile von old_text, die (ohne Einrueckung) in der Datei steht, stimmt fuer die Startzeile, zu
+ * der sie passt; die Startzeile mit den meisten Stimmen gewinnt (bei Gleichstand die erste). Vorher zaehlte nur das erste Vorkommen der ersten
+ * Zeile - bei einer haeufigen ersten Zeile war das irgendeine Stelle. Ohne Stimme: wie bisher die erste Zeile, die den Text enthaelt.
+ */
+export function ankerPerAbstimmung(lines: string[], oldLines: string[]): { start: number; end: number } | null {
+  const wo = new Map<string, number[]>()
+  lines.forEach((l, i) => {
+    const t = l.trim()
+    if (!t) return
+    const a = wo.get(t)
+    if (a) a.push(i)
+    else wo.set(t, [i])
+  })
+  const stimmen = new Map<number, number>()
+  oldLines.forEach((l, k) => {
+    const orte = wo.get(l.trim())
+    if (!orte || orte.length > ANKER_MAX_ORTE) return // eine Zeile, die es tausendfach gibt, sagt nichts ueber die Stelle (und kostete nur Zeit)
+    for (const j of orte) stimmen.set(j - k, (stimmen.get(j - k) ?? 0) + 1)
+  })
+  let best = -1
+  let bestN = 0
+  for (const [st, n] of stimmen) if (n > bestN || (n === bestN && st < best)) { best = st; bestN = n }
+  if (bestN === 0) {
+    const probe = oldLines.map((l) => l.trim()).find((l) => l.length >= 4)
+    const idx = probe ? lines.findIndex((l) => l.includes(probe)) : -1
+    return idx >= 0 ? { start: idx + 1, end: idx + 1 } : null
+  }
+  const start = Math.max(1, Math.min(lines.length, best + 1))
+  return { start, end: Math.max(start, Math.min(lines.length, best + oldLines.length)) }
+}
+
+/** Welle 87: Steht new_content schon als Block in der Datei, und fehlt zugleich alles, was nur in old_text steht? Dann ist die Aenderung vermutlich drin. */
+function schonDa(lines: string[], oldLines: string[], neu: string[]): { start: number; end: number } | null {
+  const n = neu.map((l) => l.trimEnd())
+  // eine Allerweltszeile („}“) sagt nichts
+  if (!n.length || n.length > lines.length || n.join('').trim().length < 8) return null
+  const neuSet = new Set(n.map((l) => l.trim()))
+  const nurAlt = oldLines.map((l) => l.trim()).filter((l) => l && !neuSet.has(l))
+  if (nurAlt.length) {
+    const da = new Set(lines.map((l) => l.trim()))
+    if (nurAlt.some((l) => da.has(l))) return null // etwas vom alten Text steht noch da
+  }
+  for (let i = 0; i <= lines.length - n.length; i++) {
+    if (n.every((l, k) => lines[i + k]!.trimEnd() === l)) return { start: i + 1, end: i + n.length }
+  }
+  return null
+}
+
+/** Welle 87: Ausschnitt um start..end mit hoechstens ANKER_MAX_ZEILEN Zeilen (Bereich zuerst, der Rest ist Umgebung). */
+export function ankerAusschnitt(lines: string[], start: number, end: number): { from: number; to: number; text: string } {
+  const bis = Math.min(end, start + ANKER_MAX_ZEILEN - 1)
+  const pad = Math.min(SELF_HEAL_PAD, Math.floor((ANKER_MAX_ZEILEN - (bis - start + 1)) / 2))
+  return selfHealExcerpt(lines, start, bis, pad, ANKER_MAX_ZEILEN)
+}
 
 /** Sucht in +-window Zeilen um start..end nach genau EINEM Bereich gleicher Laenge mit passendem expected_hash. */
 export function findFuzzyHashRange(
@@ -57,7 +119,7 @@ export function resolveOldTextEdit(
   lines: string[],
   oldTextRaw: string,
   newContentRaw: string
-): { ok: true; start: number; end: number; newLines: string[]; reindented: boolean } | { ok: false; error: string; anchorLine?: number } {
+): { ok: true; start: number; end: number; newLines: string[]; reindented: boolean } | { ok: false; error: string; anchorLine?: number; anchorEnd?: number } {
   const normOld = oldTextRaw.replace(/\r\n/g, '\n')
   if (!normOld.trim()) {
     return { ok: false, error: 'old_text darf nicht leer sein – zum Einfügen start_line und end_line = start_line - 1 nutzen.' }
@@ -109,19 +171,20 @@ export function resolveOldTextEdit(
     }
   }
 
-  // Ankerzeile fuer selbstheilenden Ausschnitt suchen
-  const probe = oldLines.map((l) => l.trim()).find((l) => l.length >= 4)
-  const anchorIdx = probe ? lines.findIndex((l) => l.includes(probe)) : -1
-  return { ok: false, error: 'old_text nicht in der Datei gefunden.', ...(anchorIdx >= 0 ? { anchorLine: anchorIdx + 1 } : {}) }
+  // Welle 87: steht new_content schon da (und der alte Text nicht mehr), sagt es ein fester Satz - sonst die Stelle, die old_text meint
+  const da = schonDa(lines, oldLines, rawNew)
+  if (da) return { ok: false, error: `old_text nicht in der Datei gefunden. ${schonAngewandt(da.start, da.end)}`, anchorLine: da.start, anchorEnd: da.end }
+  const anker = ankerPerAbstimmung(lines, oldLines)
+  return { ok: false, error: 'old_text nicht in der Datei gefunden.', ...(anker ? { anchorLine: anker.start, anchorEnd: anker.end } : {}) }
 }
 
 /** Welle 38: Aktueller Dateiausschnitt mit Zeilennummern und Hashes fuer selbstheilende Ablehnungen. */
-export function selfHealExcerpt(lines: string[], start: number, end: number, pad = SELF_HEAL_PAD): { from: number; to: number; text: string } {
+export function selfHealExcerpt(lines: string[], start: number, end: number, pad = SELF_HEAL_PAD, maxLines = SELF_HEAL_MAX_LINES): { from: number; to: number; text: string } {
   if (!lines.length) return { from: 1, to: 0, text: '(Datei ist leer)' }
   const anchorStart = Math.max(1, Math.min(lines.length, start || 1))
   const anchorEnd = Math.max(anchorStart, Math.min(lines.length, end >= start ? end : anchorStart))
   const from = Math.max(1, anchorStart - pad)
-  const to = Math.min(lines.length, from + SELF_HEAL_MAX_LINES - 1, anchorEnd + pad)
+  const to = Math.min(lines.length, from + maxLines - 1, anchorEnd + pad)
   const width = String(to).length
   const headHashes = [`hash(${from}-${to})=${hashLines(lines.slice(from - 1, to))}`]
   if (start >= 1 && end >= start && end <= lines.length && (start !== from || end !== to)) {
@@ -199,7 +262,7 @@ export const editFileTool: ToolDefinition = {
       const m = resolveOldTextEdit(lines, String(args.old_text), newContent)
       if (!m.ok) {
         ctx.readCache?.set(abs, hashText(text))
-        const ex = m.anchorLine ? `\nAktueller Ausschnitt um Zeile ${m.anchorLine} (Datei gilt jetzt als gelesen):\n${selfHealExcerpt(lines, m.anchorLine, m.anchorLine).text}` : ''
+        const ex = m.anchorLine ? `\nAktueller Ausschnitt um Zeile ${m.anchorLine} (Datei gilt jetzt als gelesen):\n${ankerAusschnitt(lines, m.anchorLine, m.anchorEnd ?? m.anchorLine).text}` : ''
         return { ok: false, output: `Edit abgelehnt in ${rel}: ${m.error}${ex}` }
       }
       start = m.start

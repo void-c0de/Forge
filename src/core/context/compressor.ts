@@ -179,14 +179,22 @@ export function readFileOutline(content: string): string | null {
 /** Welle 69: Platz fuer die Zusammenfassung (vorher 1024 - reichte nicht, wenn das Modell trotz noThinking nachdachte). */
 const SUMMARY_MAX_TOKENS = 4096
 
+/** Welle 87: „/komprimieren <Text>“ - so viele Zeichen des Wunsches gehen hoechstens an die Anweisung. */
+export const SUMMARY_FOKUS_MAX = 300
+/** Welle 87: der Wunsch des Benutzers woertlich als ein Satz hinter der Anweisung ('' = keiner; dann bleibt die Anweisung Byte fuer Byte wie bisher). */
+export function fokusSatz(fokus?: string): string {
+  const t = (fokus ?? '').trim().slice(0, SUMMARY_FOKUS_MAX)
+  return t ? ` Achte besonders auf: ${t}` : ''
+}
+
 /** Ein Zusammenfassungs-Aufruf (ohne Nachdenken). Leere Antwort = Fehler: sonst ersetzte ein leerer Text den ganzen Verlauf. */
-async function summarizeText(text: string, model: ModelConfig, signal?: AbortSignal): Promise<string> {
+async function summarizeText(text: string, model: ModelConfig, signal?: AbortSignal, fokus = ''): Promise<string> {
   const res = await chatCompletion(
     {
       model: { ...model, maxTokens: Math.min(model.maxTokens, SUMMARY_MAX_TOKENS) },
       messages: [
         { role: 'system', content: 'Du fasst Verlaeufe eines Coding-Agenten knapp zusammen.', createdAt: Date.now() },
-        { role: 'user', content: `${SUMMARY_PROMPT}\n\n---\n${text}`, createdAt: Date.now() }
+        { role: 'user', content: `${SUMMARY_PROMPT}${fokus}\n\n---\n${text}`, createdAt: Date.now() }
       ],
       signal,
       noThinking: true,
@@ -204,11 +212,11 @@ async function summarizeText(text: string, model: ModelConfig, signal?: AbortSig
 export const SUMMARY_HARNESS_PREFIX = `${HARNESS_TAG} Zusammenfassung des Verlaufs (nur Text, KEIN Tool-Aufruf)`
 
 /** Zusammenfassung als Fortsetzung der Unterhaltung: prefix = genau der zuletzt gesendete Verlauf, gleiche Tools (tool_choice none). */
-async function summarizeConversation(conv: { prefix: ChatMessage[]; tools?: object[] }, model: ModelConfig, signal?: AbortSignal): Promise<string> {
+async function summarizeConversation(conv: { prefix: ChatMessage[]; tools?: object[] }, model: ModelConfig, signal?: AbortSignal, fokus = ''): Promise<string> {
   const res = await chatCompletion(
     {
       model: { ...model, maxTokens: Math.min(model.maxTokens, SUMMARY_MAX_TOKENS) },
-      messages: [...conv.prefix, { role: 'user', content: `${SUMMARY_HARNESS_PREFIX}:\n${SUMMARY_PROMPT} Halte dich nur an den Verlauf oben.`, createdAt: Date.now() }],
+      messages: [...conv.prefix, { role: 'user', content: `${SUMMARY_HARNESS_PREFIX}:\n${SUMMARY_PROMPT} Halte dich nur an den Verlauf oben.${fokus}`, createdAt: Date.now() }],
       ...(conv.tools?.length ? { tools: conv.tools, toolChoice: 'none' as const } : {}),
       signal,
       noThinking: true,
@@ -229,8 +237,10 @@ export function summaryChunkChars(model: ModelConfig): number {
 /** Alle Nachrichten ausser Systemprompt und den letzten 6 durch Modell-Zusammenfassung ersetzen.
  *  Welle 8 Fix: der Verlauf wird vorher ohne alte Tool-Ausgaben gebildet und bei Bedarf STUECKWEISE zusammengefasst
  *  (jeder Aufruf passt ins Kontextfenster), sonst lehnt der Server mit "exceeds the available context size" ab.
- *  Welle 13c: der Auftrag (o.task, sonst die erste Auftrags-Nachricht) bleibt woertlich in der Zusammenfassung erhalten. */
-export async function summarize(messages: ChatMessage[], model: ModelConfig, signal?: AbortSignal, o: { task?: string; conversation?: { prefix: ChatMessage[]; tools?: object[] } } = {}): Promise<ChatMessage[]> {
+ *  Welle 13c: der Auftrag (o.task, sonst die erste Auftrags-Nachricht) bleibt woertlich in der Zusammenfassung erhalten.
+ *  Welle 87: o.fokus = Wunsch des Benutzers aus „/komprimieren <Text>“ (ein Satz hinter der Anweisung). */
+export async function summarize(messages: ChatMessage[], model: ModelConfig, signal?: AbortSignal, o: { task?: string; conversation?: { prefix: ChatMessage[]; tools?: object[] }; fokus?: string } = {}): Promise<ChatMessage[]> {
+  const fokus = fokusSatz(o.fokus)
   const sys = messages.filter((m) => m.role === 'system')
   const rest = dropToolOutputs(messages).filter((m) => m.role !== 'system')
   if (rest.length <= KEEP_TAIL) return messages
@@ -246,7 +256,7 @@ export async function summarize(messages: ChatMessage[], model: ModelConfig, sig
   let viaConv = ''
   if (o.conversation?.prefix.length) {
     try {
-      viaConv = await summarizeConversation(o.conversation, model, signal)
+      viaConv = await summarizeConversation(o.conversation, model, signal, fokus)
     } catch (e) {
       if (signal?.aborted) throw e
     }
@@ -264,12 +274,12 @@ export async function summarize(messages: ChatMessage[], model: ModelConfig, sig
   if (cur) chunks.push(cur)
   let text: string
   if (viaConv) text = viaConv
-  else if (chunks.length === 1) text = await summarizeText(chunks[0], model, signal)
+  else if (chunks.length === 1) text = await summarizeText(chunks[0], model, signal, fokus)
   else {
     const partial: string[] = []
-    for (let i = 0; i < chunks.length; i++) partial.push(`Teil ${i + 1}/${chunks.length}:\n${await summarizeText(chunks[i], model, signal)}`)
+    for (let i = 0; i < chunks.length; i++) partial.push(`Teil ${i + 1}/${chunks.length}:\n${await summarizeText(chunks[i], model, signal, fokus)}`)
     const joined = partial.join('\n\n')
-    text = joined.length > limit ? await summarizeText(joined.slice(0, limit), model, signal) : await summarizeText(joined, model, signal)
+    text = joined.length > limit ? await summarizeText(joined.slice(0, limit), model, signal, fokus) : await summarizeText(joined, model, signal, fokus)
   }
   // Auftrag woertlich behalten - ausser er steht ohnehin noch im behaltenen Ende des Verlaufs
   const task = o.task !== undefined ? taskTextOf(o.task) : firstTask(head)

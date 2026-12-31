@@ -2,20 +2,19 @@
 import { ipcMain, dialog, shell, BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { IPC } from '../core/ipc-channels'
-import { CHAT_LAEUFT, ModeSchema, contextLimits, type Mode, type CompressMethod, type ContextWindowSource, type QualityProfile, type EffortChoice } from '../core/types'
+import { CHAT_LAEUFT, ModeSchema, type Mode, type QualityProfile, type EffortChoice } from '../core/types'
 import { loadSettings, saveSettings, dataDir, onEinstellungenWiederDa } from './settings'
 import { sichereGemerktesBald } from './gemerkt'
 import { applyWindowLook } from './look'
 import { zitateFeld } from './zitate'
 import type { NachrichtZitate } from '../core/zitat'
 import { neuerChat } from './neuer-chat'
-import { listSessions, getSession, getSessionForUi, renameSession, setSessionMeta, listProjects, adoptFolder, forgetProject, replaceMessages, workspaceRoot, deleteProject, sessionExists, trashedSessionIds } from './sessions'
-import { visionState, engineReport, prewarmSession, type WarmZiel, startRun, startRunRemote, abortRun, listRuns, laufendStand, replyPermission, replyAsk, replyGpuYield, pendingAskList, steerRun, agent, gpuSlot, isRunBusy, isSessionRunBusy, rewarmSession, abortPrewarm, steerNow, steerCancel, steerEdit, noteUser, effortCapsFor, profileNachsehen, summarizeSession, yieldLearning, retitleSession } from './runs'
+import { listSessions, getSession, getSessionForUi, renameSession, setSessionMeta, listProjects, adoptFolder, forgetProject, workspaceRoot, deleteProject, sessionExists, trashedSessionIds } from './sessions'
+import { visionState, engineReport, prewarmSession, type WarmZiel, startRun, startRunRemote, abortRun, listRuns, laufendStand, replyPermission, replyAsk, replyGpuYield, pendingAskList, steerRun, isSessionRunBusy, steerNow, steerCancel, steerEdit, noteUser, effortCapsFor, profileNachsehen, retitleSession } from './runs'
 import { meldeTitel, titelVon } from './titel'
 import { readProjectFile } from './fs-bridge'
 import { pathStartsWith } from '../core/platform'
-import { estimateMessagesTokens } from '../core/context/tokens'
-import { mergeCompressed } from '../core/context/compressor'
+import { verlaufKuerzen } from './kompression'
 import { z } from 'zod'
 import { getModelsInfo, resetModelsCache, modelFallbackText, probeWindow, fallbackWindow } from './models'
 import { engineMemory } from './engine-info'
@@ -27,6 +26,7 @@ import { registerStrayIpc } from './stray-files'
 import { registerGitCheckpointIpc } from './git-checkpoints'
 import { registerSandboxIpc } from './sandbox'
 import { registerForkIpc } from './fork'
+import { autoWachPruefen, registerAutoWach } from './wach-wire'
 import { registerRulesIpc } from './rules'
 import { registerRewindIpc } from './rewind'
 import { registerHooksIpc } from './hooks'
@@ -56,7 +56,7 @@ import { applyMcpSettings, registerMcpIpc } from './mcp-wire'
 import { bgTaskManager, registerBgTasksIpc } from './bg-tasks-wire'
 import { backgroundSettingsChanged, registerBackgroundIpc } from './background-wire'
 import { broadcast, keepAwakeGet, keepAwakeSet, memoryDir, memoryStore, serverManager, usageStore } from './services'
-import { UsageRangeSchema, type ContextStats } from '../core/types'
+import { UsageRangeSchema } from '../core/types'
 import { MemoryPunktSchema, vomBenutzerGemerkt } from '../core/memory/einordnung'
 import { STUFEN_WORT } from '../core/llm/model-caps'
 
@@ -78,6 +78,7 @@ export function registerIpc(): void {
   registerGitCheckpointIpc()
   registerSandboxIpc() // Welle 46c: Sandkasten-Lauf (raeumt beim Start verwaiste Worktrees auf)
   registerForkIpc()
+  registerAutoWach() // Welle 87: Rechner wach, solange ein Auftrag rechnet
   registerNotifyIpc()
   // Welle 14 Teil 2: /init, globale Regeln, Zurueckspulen, Hunks im Aenderungspanel
   registerRulesIpc()
@@ -128,6 +129,7 @@ export function registerIpc(): void {
     backgroundSettingsChanged() // Welle 18: Infobereich, Taskleiste, "Mit Forge öffnen" sofort anpassen
     applyWindowLook() // Welle 74: Hell/Dunkel auch fuer das Fenster selbst
     applyMcpSettings() // Welle 43: geaenderte MCP-Server sofort uebernehmen
+    autoWachPruefen() // Welle 87: „Wach bleiben, solange Forge arbeitet“ an/aus sofort
   }
   onEinstellungenWiederDa(() => { angewendet(); broadcast(IPC.SETTINGS_CHANGED, loadSettings()) })
 
@@ -265,50 +267,8 @@ export function registerIpc(): void {
     replyGpuYield(z.object({ runId: z.string(), pause: z.boolean(), remember: z.boolean().optional() }).parse(o))
   )
 
-  ipcMain.handle(IPC.CONTEXT_COMPRESS, async (_e, o: unknown) => {
-    const { sessionId, method } = z.object({ sessionId: z.string(), method: z.enum(['drop_tool_outputs', 'summarize']) }).parse(o)
-    // Welle 13b: nie waehrend eines Laufs (Lauf-Nachrichten wuerden ueberschrieben); Zusammenfassen braucht das Modell - nur ein Platz
-    if (isSessionRunBusy(sessionId) || (method === 'summarize' && isRunBusy())) {
-      throw new Error('Während ein Auftrag läuft, geht das Zusammenfassen nicht – bitte warten, bis er fertig ist.')
-    }
-    const s = loadSettings()
-    if (method === 'summarize') { abortPrewarm(); yieldLearning() } // Vorwaermen und Lernen haben keinen Vorrang - danach wird ohnehin nachgewaermt
-    const release = method === 'summarize' ? await gpuSlot.acquire('Zusammenfassen') : null
-    let result: { removedTokens: number; stats: ContextStats }
-    try {
-      const session = getSession(sessionId)
-      const before = estimateMessagesTokens(session.messages)
-      // Welle 72: Zusammenfassen als Fortsetzung des Chats (gleiches Praefix wie die automatische Kompression, Modell dieses Chats)
-      const compressed = method === 'summarize' ? await summarizeSession(sessionId, session.messages) : await agent.compress(session.messages, s.model, method as CompressMethod)
-      // N6: inzwischen angehaengte Nachrichten bleiben erhalten; hat sich der Verlauf vorne geaendert, nichts ueberschreiben
-      const merged = mergeCompressed(session.messages, compressed, getSession(sessionId).messages)
-      if (!merged) throw new Error('Der Chat hat sich beim Zusammenfassen geändert – bitte noch einmal versuchen.')
-      const after = estimateMessagesTokens(merged)
-      // Welle 15 Punkt 8 / Welle 16: Herkunft behalten bzw. bestimmen (Einstellung -> zuletzt gemessen -> "geschätzt")
-      const fb = session.stats?.contextWindow ? null : fallbackWindow(s.model, engineInfo)
-      const contextWindow = session.stats?.contextWindow || fb!.contextWindow
-      const contextWindowSource: ContextWindowSource | undefined = fb ? fb.source : session.stats?.contextWindowSource
-      const lim = contextLimits(contextWindow, s.agent.compressThresholdPct)
-      const stats: ContextStats = {
-        ...(session.stats ?? { lastPromptTokens: 0, lastCompletionTokens: 0, tokensPerSecond: 0, lastResponseMs: 0 }),
-        contextWindow,
-        ...(contextWindowSource ? { contextWindowSource } : {}),
-        usedTokens: after,
-        usedPct: Math.min(100, Math.round((after / contextWindow) * 1000) / 10),
-        compressThresholdPct: lim.compressPct,
-        compressAtTokens: lim.compressAt,
-        warnAtTokens: lim.warnAt,
-        newChatAtTokens: lim.newChatAt
-      }
-      replaceMessages(sessionId, merged, stats)
-      result = { removedTokens: Math.max(0, before - after), stats }
-    } finally {
-      release?.()
-    }
-    // Der gekuerzte Verlauf ist vorne neu -> diese Unterhaltung einmal nachwaermen
-    if (method === 'summarize') void rewarmSession(sessionId)
-    return result
-  })
+  // Welle 87: der Ablauf steht in kompression.ts (ohne Fenster pruefbar); PC und App rufen denselben Weg
+  ipcMain.handle(IPC.CONTEXT_COMPRESS, (_e, o: unknown) => verlaufKuerzen(o, engineInfo))
 
   ipcMain.handle(IPC.FILE_READ, (_e, o: unknown) => readProjectFile(z.object({ sessionId: z.string(), path: z.string() }).parse(o)))
   ipcMain.handle(IPC.FILE_OPEN_EXTERNAL, async (_e, absPath: unknown) => {

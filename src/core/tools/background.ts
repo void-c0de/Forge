@@ -5,7 +5,7 @@
 // killAllBackground() (main/runs.ts shutdownRuns).
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { BackgroundApi, BackgroundInfo, BackgroundRead, ToolContext, ToolDefinition, ToolResult } from '../types'
-import { BACKGROUND_BUFFER_CHARS, BACKGROUND_MAX_PROCS, BACKGROUND_MAX_WAIT_SEC } from '../types'
+import { BACKGROUND_BUFFER_CHARS, BACKGROUND_LIMIT_MAX_MIN, BACKGROUND_MAX_PROCS, BACKGROUND_MAX_WAIT_SEC, BACKGROUND_NACHRICHT_MS } from '../types'
 import { isWindows, windowsCmdExe } from '../platform'
 import { killTree, posixShell, projectToolEnv, utf8Env } from './run_command'
 import { orte, resolveForWrite } from './paths'
@@ -29,6 +29,12 @@ interface Proc {
   closed: Promise<void>
   /** Welle 74: verschobener Befehl ist fertig, das Modell weiss es noch nicht. */
   offen: boolean
+  /** Welle 87: vom Auftragsende beendet - dazu kommt kein Hinweis mehr. */
+  still?: boolean
+  /** Welle 87: nach der Hoechstdauer im Hintergrund beendet (steht im Hinweis). */
+  zuLang?: boolean
+  /** Welle 87: Zeitgeber der Hoechstdauer (nur 'limit'). */
+  frist?: ReturnType<typeof setTimeout>
 }
 
 /** Welle 74: Adresse eines Entwicklungsservers in der Ausgabe („Local: http://localhost:5173/“). */
@@ -55,6 +61,8 @@ export interface BackgroundOptions {
   /** Welle 74: Start, erkannte Adresse, Ende (fuer den Reiter „Hintergrund“) und neue Ausgabe (nur, wenn jemand zusieht). */
   onChange?: (info: BackgroundInfo, was: 'start' | 'url' | 'ende') => void
   onOutput?: (id: string, text: string) => void
+  /** Welle 87, nur Tests: Hoechstdauer eines am Zeitlimit umgezogenen Befehls (ms). */
+  limitMaxMs?: number
 }
 
 export class BackgroundRegistry implements BackgroundApi {
@@ -104,9 +112,19 @@ export class BackgroundRegistry implements BackgroundApi {
     return this.beobachte(o.command, o.child, { output: o.output, startedAt: o.startedAt })
   }
 
-  private beobachte(command: string, child: ChildProcess, vor?: { output: string; startedAt: number }): BackgroundInfo {
+  /**
+   * Welle 87: einen run_command uebernehmen, ohne dass der Benutzer ihn verschoben hat. 'limit' = er lief am Zeitlimit noch (Ergebnis kommt
+   * als Hinweis, Hoechstdauer BACKGROUND_LIMIT_MAX_MIN); 'rest' = die Shell ist fertig, ein von ihr gestarteter Prozess haelt die Ausgabe
+   * offen. Beide zaehlen wie vom Modell gestartet (runEnded). null = die Liste ist voll - dann bleibt es beim bisherigen Beenden.
+   */
+  uebernimm(o: { command: string; child: ChildProcess; output: string; startedAt: number }, art: 'limit' | 'rest'): BackgroundInfo | null {
+    if (this.runningIds().length >= this.maxProcs) return null
+    return this.beobachte(o.command, o.child, { output: o.output, startedAt: o.startedAt }, art)
+  }
+
+  private beobachte(command: string, child: ChildProcess, vor?: { output: string; startedAt: number }, art?: 'limit' | 'rest'): BackgroundInfo {
     const id = `bg${++this.seq}`
-    const info: BackgroundInfo = { id, command, pid: child.pid ?? null, startedAt: vor?.startedAt ?? Date.now(), running: true, exitCode: null, ...(vor ? { moved: true } : {}) }
+    const info: BackgroundInfo = { id, command, pid: child.pid ?? null, startedAt: vor?.startedAt ?? Date.now(), running: true, exitCode: null, ...(art ? { uebernommen: art } : vor ? { moved: true } : {}) }
     let resolveClosed: () => void = () => undefined
     const p: Proc = { info, child, buf: '', base: 0, total: 0, readPos: 0, wake: new Set(), closed: new Promise<void>((r) => (resolveClosed = r)), offen: false }
     const poke = (): void => { for (const w of [...p.wake]) w() }
@@ -139,7 +157,8 @@ export class BackgroundRegistry implements BackgroundApi {
       if (info.exitCode === null) info.exitCode = code
       info.running = false
       info.endedAt = Date.now()
-      p.offen = info.moved === true
+      if (p.frist) clearTimeout(p.frist)
+      p.offen = info.moved === true || (info.uebernommen === 'limit' && !p.still)
       resolveClosed()
       poke()
       if (this.procs.has(id)) this.o.onChange?.({ ...info }, 'ende')
@@ -147,6 +166,11 @@ export class BackgroundRegistry implements BackgroundApi {
     child.on('error', (e) => { append(`Startfehler: ${e.message}\n`); finish(-1) })
     child.on('close', (code) => finish(code))
     this.procs.set(id, p)
+    if (art === 'limit') {
+      // einmaliger Zeitgeber je umgezogenem Befehl, haelt Forge nicht am Leben und endet mit dem Prozess; ein Entwicklungsserver (Adresse) laeuft weiter
+      p.frist = setTimeout(() => { if (info.running && !info.url) { p.zuLang = true; this.beenden(p) } }, this.o.limitMaxMs ?? BACKGROUND_LIMIT_MAX_MIN * 60_000)
+      p.frist.unref?.()
+    }
     if (vor) {
       append(vor.output)
       p.readPos = p.total // das Bisherige steht schon im Ergebnis des Schritts
@@ -171,16 +195,22 @@ export class BackgroundRegistry implements BackgroundApi {
       const r: BackgroundRead = { info: { ...p.info }, output: p.buf.slice(Math.max(0, Math.max(p.readPos, p.base) - p.base)), dropped }
       p.readPos = p.total
       p.offen = false
-      out.push(`${HARNESS_BG_DONE} ${formatRead(r, { maxOutputLines: maxLines })}`)
+      out.push(`${HARNESS_BG_DONE} ${formatRead(r, { maxOutputLines: maxLines }, p.zuLang ? { head: `Nach ${BACKGROUND_LIMIT_MAX_MIN} Minuten im Hintergrund beendet (Höchstdauer).` } : {})}`)
     }
     return out
   }
 
-  /** Welle 74: Auftrag zu Ende - beendet, was nur fuer ihn da war. Entwicklungsserver und Verschobenes laufen weiter. */
-  runEnded(): BackgroundInfo[] {
+  /**
+   * Welle 74: Auftrag zu Ende - beendet, was nur fuer ihn da war. Entwicklungsserver und Verschobenes laufen weiter. Welle 87: gestoppt =
+   * der Benutzer hat den Auftrag angehalten - dann endet auch, was Forge selbst aus einem run_command uebernommen hat (uebernommen), selbst
+   * wenn es eine Adresse genannt hat: Nach „Stoppen“ laeuft kein Befehl weiter, den nicht der Benutzer in den Hintergrund gelegt hat.
+   */
+  runEnded(gestoppt = false): BackgroundInfo[] {
     const out: BackgroundInfo[] = []
     for (const p of this.procs.values()) {
-      if (!p.info.running || p.info.moved || p.info.url) continue
+      if (!p.info.running) continue
+      if (p.info.uebernommen) p.still = true // der Auftrag, der auf das Ergebnis wartete, ist vorbei: kein Hinweis mehr
+      if (!(gestoppt && p.info.uebernommen) && (p.info.moved || p.info.url)) continue
       out.push({ ...p.info })
       this.beenden(p)
     }
@@ -190,6 +220,10 @@ export class BackgroundRegistry implements BackgroundApi {
   private beenden(p: Proc): void {
     p.info.killed = true
     killTree(p.child, this.platform)
+    // Welle 87: Bei 'rest' ist die Shell schon fertig. Laesst sich der fremde Prozess nicht beenden (eigene Sitzung; Windows: der Baum der
+    // fertigen cmd.exe ist nicht mehr zu finden), hielte er den Eintrag fuer immer als „laeuft“ fest und belegte einen der Plaetze. Deshalb
+    // die Leitungen schliessen: der Eintrag endet, und schreibt der Prozess noch einmal, bekommt er einen Schreibfehler.
+    if (p.info.uebernommen === 'rest') { p.child.stdout?.destroy(); p.child.stderr?.destroy() }
   }
 
   private runningIds(): string[] {
@@ -205,17 +239,23 @@ export class BackgroundRegistry implements BackgroundApi {
     return p
   }
 
-  async read(id: string, o: { waitSec?: number; waitFor?: string; signal?: AbortSignal } = {}): Promise<BackgroundRead> {
+  async read(id: string, o: { waitSec?: number; waitFor?: string; signal?: AbortSignal; wartet?: () => boolean } = {}): Promise<BackgroundRead> {
     const p = this.get(id)
     const waitFor = (o.waitFor ?? '').trim().toLowerCase()
     const waitMs = Math.max(0, Math.min(BACKGROUND_MAX_WAIT_SEC, Number(o.waitSec) || 0)) * 1000
     const fresh = (): string => p.buf.slice(Math.max(0, Math.max(p.readPos, p.base) - p.base))
     const satisfied = (): boolean => !p.info.running || (!!waitFor && fresh().toLowerCase().includes(waitFor))
-    if (waitMs > 0 && !satisfied() && !o.signal?.aborted) {
+    // Welle 87: wartet eine Nachricht des Benutzers, endet das Warten (sofort bzw. beim naechsten Nachsehen) - sie kommt vor der naechsten Runde hinein
+    let nachricht = false
+    if (waitMs > 0 && !satisfied() && !o.signal?.aborted && o.wartet?.()) nachricht = true
+    if (waitMs > 0 && !satisfied() && !o.signal?.aborted && !nachricht) {
       await new Promise<void>((resolve) => {
         let timer: ReturnType<typeof setTimeout> | null = null
+        // nur waehrend dieses Wartens und nur, wenn es die Abfrage gibt - kein Zeitgeber im Leerlauf
+        const schau = o.wartet ? setInterval(() => { if (o.wartet!()) { nachricht = !satisfied(); end() } }, BACKGROUND_NACHRICHT_MS) : null
         const end = (): void => {
           if (timer) clearTimeout(timer)
+          if (schau) clearInterval(schau)
           p.wake.delete(check)
           o.signal?.removeEventListener('abort', end)
           resolve()
@@ -232,6 +272,7 @@ export class BackgroundRegistry implements BackgroundApi {
     if (!p.info.running) p.offen = false // das Modell liest das Ende gerade selbst
     const r: BackgroundRead = { info: { ...p.info }, output, dropped }
     if (waitFor) r.matched = output.toLowerCase().includes(waitFor)
+    if (nachricht) r.nachricht = true
     return r
   }
 
@@ -280,6 +321,8 @@ export class BackgroundRegistry implements BackgroundApi {
 // ---------------------------------------------------------------------------
 /** Welle 74: Anfang des Hinweises, dass ein verschobener Befehl fertig ist. */
 export const HARNESS_BG_DONE = '[Harness] Im Hintergrund fertig:'
+/** Welle 87: fester Satz, wenn read_output/run_background nicht zu Ende gewartet haben. */
+export const WARTEN_BEENDET = 'Warten beendet: Eine Nachricht des Benutzers wartet.'
 const NOT_AVAILABLE = 'Hintergrund-Prozesse sind hier nicht verfügbar.'
 const fmtSec = (ms: number): string => `${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`
 const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v)).trim()
@@ -303,6 +346,7 @@ export function formatRead(r: BackgroundRead, ctx: Pick<ToolContext, 'maxOutputL
   if (o.waitFor) lines.push(r.matched ? `„${o.waitFor}“ in der Ausgabe gefunden.` : `„${o.waitFor}“ noch nicht in der Ausgabe${o.waitedSec ? ` (${o.waitedSec} s gewartet)` : ''}.`)
   if (r.dropped > 0) lines.push(`[… ${r.dropped.toLocaleString('de-DE')} Zeichen ältere Ausgabe verworfen (Puffer voll) …]`)
   lines.push(r.output.trim() ? `Neue Ausgabe:\n${trimOutput(r.output.replace(/\n+$/, ''), ctx.maxOutputLines)}` : '(keine neue Ausgabe)')
+  if (r.nachricht) lines.push(WARTEN_BEENDET) // Welle 87: ganz hinten
   return lines.join('\n')
 }
 
@@ -335,7 +379,7 @@ export const runBackgroundTool: ToolDefinition = {
     }
     const waitFor = str(args.wait_for)
     const waitSec = waitSecOf(args.wait_sec, waitFor ? 30 : 3)
-    const r = await ctx.background.read(info.id, { waitSec, waitFor, signal: ctx.signal })
+    const r = await ctx.background.read(info.id, { waitSec, waitFor, signal: ctx.signal, ...(ctx.nachrichtWartet ? { wartet: ctx.nachrichtWartet } : {}) })
     const head = `Hintergrund-Prozess ${info.id} gestartet${info.pid ? ` (PID ${info.pid})` : ''}.`
     const tail = r.info.running ? `\nWeiter: read_output id=${info.id} (neue Ausgabe; wait_for/wait_sec zum Warten), stop_process id=${info.id} zum Beenden.` : ''
     return { ok: ok(r), output: formatRead(r, ctx, { head, waitFor, waitedSec: waitSec }) + tail }
@@ -361,7 +405,7 @@ export const readOutputTool: ToolDefinition = {
     const waitFor = str(args.wait_for)
     const waitSec = waitSecOf(args.wait_sec, waitFor ? 30 : 0)
     try {
-      const r = await ctx.background.read(str(args.id), { waitSec, waitFor, signal: ctx.signal })
+      const r = await ctx.background.read(str(args.id), { waitSec, waitFor, signal: ctx.signal, ...(ctx.nachrichtWartet ? { wartet: ctx.nachrichtWartet } : {}) })
       return { ok: ok(r), output: formatRead(r, ctx, { waitFor, waitedSec: waitSec }) }
     } catch (e) {
       return { ok: false, output: `read_output: ${(e as Error).message}` }

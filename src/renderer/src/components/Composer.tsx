@@ -468,7 +468,7 @@ export default function Composer(): React.JSX.Element {
       }
       case 'komprimieren':
         clearInput()
-        await compress('summarize')
+        await compress('summarize', cmd.arg) // Welle 87: Text dahinter = worauf die Zusammenfassung besonders achten soll
         return true
       case 'modell': {
         // Name laut Server oder ID, beides geht
