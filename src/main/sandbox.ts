@@ -153,7 +153,7 @@ export class SandboxStore {
   }
 
   /**
-   * Forge-Start: abgestuerzte Laeufe abschliessen, sehr alte offene Sandkaesten verwerfen, Ordner erledigter/unbekannter
+   * Forge-Start: abgestuerzte Laeufe abschliessen, sehr alte offene Sandkaesten OHNE Aenderungen verwerfen, Ordner erledigter/unbekannter
    * Sandkaesten entfernen und je Repo `git worktree prune`. Gibt die entfernten Ordnernamen zurueck.
    */
   async startup(now = Date.now()): Promise<string[]> {
@@ -166,7 +166,10 @@ export class SandboxStore {
         await this.finish(info.runId)
       }
       const cur = this.load(info.runId) ?? info
-      if ((cur.state === 'open' || cur.state === 'running') && now - cur.createdAt > maxAge) {
+      // Welle 86: Nichts verschwindet ungefragt - eine alte Kopie raeumt Forge nur weg, wenn sie leer ist (Endstand bekannt und
+      // keine Datei geaendert, oder der Ordner fehlt schon). Kopien mit Aenderungen bleiben in jedem Alter stehen.
+      const leer = !existsSync(cur.dir) || (!!cur.after && cur.files.length === 0)
+      if ((cur.state === 'open' || cur.state === 'running') && now - cur.createdAt > maxAge && leer) {
         this.save(await discardSandbox(cur).catch(() => ({ ...cur, state: 'discarded' as const })))
         continue
       }

@@ -29,6 +29,7 @@ import { befehlUndNurLesen } from './tools/nur-lesen'
 import { ordnerFragen } from './tools/ordner-frage'
 import { heimatVon, imHauptordner, ordnerBlock, ordnerNeuigkeiten, ordnerSperre, ordnerStand, relIn, type Wurzel } from './ordner'
 import { buildEditPreview, partialEditArgs } from './tools/preview'
+import { leseText } from './tools/datei-text'
 import { hashText } from './tools/hash'
 import { detectVerifyCommand, verifyPromptForm, readForgeConfig, checkForgeJsonText, isBuildOrTestCommand } from './verify/detect'
 import { HARNESS_NO_VERIFY_HEAD, NO_VERIFY_CHOSEN_PROMPT } from './types'
@@ -90,6 +91,7 @@ import { globalRulesBlock, repoRuleFiles, repoRulesBlock, subfolderRules, subRul
 import { afterEditNote, createHookRunner, hookBlockedOutput, hookCommandOf, type HookResult } from './hooks'
 // Welle 18b: Schleifen-Bremse (fast derselbe fehlgeschlagene Schritt bzw. derselbe Gedankensatz ohne Fortschritt)
 import { listProjectFiles, newStrayBinaries, strayNote } from './tools/stray-binaries'
+import { offeneAufrufeNachtragen } from './offene-aufrufe'
 import { LoopBrake, LOOP_END_TAIL, LOOP_RETRY_NOTE, LOOP_SKIPPED, LOOP_STOP_AT, commandWrites, loopBrakeNote, loopCommandOf, loopRepeatNote, loopRepeatStopNote, loopStopNote, loopThoughts, normLoopPath, type LoopObservation } from './review/loop-brake'
 import { gitWorkingTreeNote } from './git/working-tree'
 
@@ -622,7 +624,13 @@ export class ForgeAgent implements AgentCore {
       const stopped = opts.background ? opts.background.runEnded() : state.background.dispose()
       if (stopped.length) onEvent({ type: 'error', runId, message: `Hintergrund-Prozesse am Auftragsende beendet: ${stopped.map((x) => `${x.id} (${x.command})`).join(', ')}`, fatal: false, hinweis: true })
     }
+    // Welle 86: letzte Antwort mit Werkzeug-Aufrufen samt den Ergebnissen dahinter - fuer das Nachtragen bei Stopp oder Fehler
+    let runde: ChatMessage[] = []
     const emit = (e: RunEvent): void => {
+      if (e.type === 'message') {
+        if (e.message.role !== 'tool') runde = e.message.toolCalls?.length ? [e.message] : []
+        else if (runde.length) runde.push(e.message)
+      }
       if (e.type === 'done' || (e.type === 'error' && e.fatal)) {
         // Welle 84: Auftrag zu Ende - was das Modell dazu nicht gesagt hat, bleibt neutral („Kam dazu“), nie „Erledigt“
         for (const w of state.wuensche) if (w.stand === 'offen') { w.stand = 'dazu'; onEvent({ type: 'wunsch', runId, id: w.id, text: w.text, stand: 'dazu' }) }
@@ -644,6 +652,9 @@ export class ForgeAgent implements AgentCore {
     try {
       await requestScope.run(onRequest, () => this.loop(opts, state, emit))
     } catch (e) {
+      // Welle 86: Stopp oder Fehler mitten in einer Runde - jeder Aufruf ohne Ergebnis bekommt hinten eine Werkzeug-Nachricht
+      // (core/offene-aufrufe.ts), damit der Verlauf fuer den naechsten Auftrag vollstaendig ist. Nur angehaengt, nie davor.
+      if (!state.ended) for (const m of offeneAufrufeNachtragen(runde)) emit({ type: 'message', runId, message: m })
       if (state.ended) {
         // Welle 72: Fehler/Abbruch erst beim Lernen nach dem Laufende - der Auftrag ist schon fertig gemeldet
       } else if (state.aborted) {
@@ -1636,7 +1647,7 @@ export class ForgeAgent implements AgentCore {
           }
           let cur: string
           try {
-            cur = hashText(await readFile(abs, 'utf8'))
+            cur = hashText(await leseText(abs)) // Welle 86: wie read_file in der Kodierung der Datei
           } catch {
             return false
           }
@@ -2792,7 +2803,7 @@ export class ForgeAgent implements AgentCore {
               if (ctx.readLedger) ctx.readLedger.current = { callId: call.id, step: round + 1 }
               const prefetched = !tierRun && !partial ? parallelReads.get(call.id) : undefined
               // Welle 74: Stand vor dem Schritt (Unterschied in der Schritt-Zeile), eigener Abbruch und Live-Ausgabe je Schritt
-              const textBefore = target ? await readFile(target, 'utf8').catch(() => null) : null
+              const textBefore = target ? await leseText(target).catch(() => null) : null
               const handle = beginStep(runId, call.id, signal)
               const live = liveOutput((text) => emit({ type: 'tool_output', runId, callId: call.id, text }))
               const raw: ToolResult = tierRun && tiered ? { ok: tierRun.ok, output: trimOutput(tierRun.output, Math.max(ctx.maxOutputLines, 420)) } : await (prefetched ?? inStep(step, () => dispatchTool(call.name, partial ? partial.args : call.arguments, { ...ctx, signal: handle.signal, onOutput: live.onOutput }))).finally(() => { if (ctx.readLedger) ctx.readLedger.current = null; live.stop(); handle.end() })
@@ -2878,7 +2889,7 @@ export class ForgeAgent implements AgentCore {
                 if (state.aborted) throw new Error('abgebrochen')
               }
               if (target && ok) {
-                const d = stepDiff(toRel(orte, target), textBefore, await readFile(target, 'utf8').catch(() => textBefore ?? ''))
+                const d = stepDiff(toRel(orte, target), textBefore, await leseText(target).catch(() => textBefore ?? ''))
                 if (d) extra = mergeExtra(extra, { diffs: [d] })
               }
               // Welle 9 CORE-A: Syntaxpruefung nur dieser Datei direkt nach write_file/edit_file (Fehler in Sekunden statt nach dem Build)

@@ -4,6 +4,8 @@ import { orte, resolveForWrite, toRel } from './paths'
 import { hashLines, hashText, splitLines } from './hash'
 import { langOf, outlineOf } from '../context/outline'
 import { findSymbolRange } from '../context/symbol-range'
+import { dekodiere, kodiere, KEIN_TEXT, type Kodierung } from './datei-text'
+import { eolsNachEdits, setzeZeilen, zerlegeZeilen } from '../zeilenenden'
 
 /** Welle 38: Suchradius (Zeilen nach oben/unten) fuer die automatische Korrektur verschobener Zeilennummern anhand expected_hash. */
 export const FUZZY_HASH_WINDOW = 5
@@ -151,14 +153,19 @@ export const editFileTool: ToolDefinition = {
     const abs = resolveForWrite(orte(ctx), String(args.path ?? ''))
     const rel = toRel(orte(ctx), abs)
     let text: string
+    let kodierung: Kodierung
     try {
-      text = await readFile(abs, 'utf8')
+      // Welle 86: in der Kodierung der Datei lesen (und unten genau so zurueckschreiben); nicht verlustfrei lesbar -> nichts aendern
+      const d = dekodiere(await readFile(abs))
+      if (!d) return { ok: false, output: `Edit abgelehnt in ${rel}: ${KEIN_TEXT}` }
+      text = d.text
+      kodierung = d.kodierung
     } catch (e) {
       return { ok: false, output: `Datei nicht lesbar: ${rel} (${(e as Error).message})` }
     }
-    const eol = text.includes('\r\n') ? '\r\n' : '\n'
     const hadTrailingNl = text.endsWith('\n')
-    const lines = splitLines(text.replace(/\r\n/g, '\n'))
+    // Welle 86: Zeilenende je Zeile merken - unveraenderte Zeilen behalten ihres
+    const { lines, eols } = zerlegeZeilen(text)
     const newContent = String(args.new_content ?? '')
     const hasOldText = typeof args.old_text === 'string' && args.old_text !== ''
     const symName = typeof args.symbol === 'string' ? args.symbol.trim() : ''
@@ -246,9 +253,10 @@ export const editFileTool: ToolDefinition = {
     }
 
     const result = [...lines.slice(0, start - 1), ...newLines, ...lines.slice(end)]
-    let out = result.join(eol)
-    if (hadTrailingNl && result.length) out += eol
-    await writeFile(abs, out, 'utf8')
+    const out = setzeZeilen(result, eolsNachEdits(eols, [{ start, end, neu: newLines.length }]), hadTrailingNl)
+    const bytes = kodiere(out, kodierung)
+    if (typeof bytes === 'string') return { ok: false, output: `Edit abgelehnt in ${rel}: ${bytes}` }
+    await writeFile(abs, bytes)
     // Der neue Inhalt ist dem Modell bekannt: Folge-Edits ohne erneutes Lesen erlauben.
     ctx.readCache?.set(abs, hashText(out))
     const removed = end - start + 1

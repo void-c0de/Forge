@@ -15,6 +15,10 @@
 // zaehlt er als Wiederholung (auch A-B-A-B); Stufen wie oben (3 Hinweis, 6 Anhalten). Fortschritt: eine Datei geaendert, eine neue
 // Ausgabe (Schluessel im Fenster noch nicht gesehen), eine Nachricht des Benutzers. Lesende Tools (read_file, grep …) behandelt der
 // Lese-Waechter - der Agent nimmt sie hier aus (repeatIgnore).
+// Welle 86: Gezaehlt werden RUNDEN, nicht Aufrufe. Mehrere aehnliche Aufrufe in EINER Antwort des Modells (z. B. sechs Testdateien,
+// alle scheitern am selben fehlenden Programm) sind ein Versuch: Zaehler = 1 + Zahl der verschiedenen frueheren Runden mit passendem
+// Eintrag; "gleicher Schritt, gleiches Ergebnis" zaehlt denselben Schluessel je Runde einmal. Schwellen und Texte unveraendert. Auch die
+// Fenster zaehlen Runden: eine Schleife ueber sechs Runden wird angehalten, gleich wie viele Aufrufe jede Antwort hat.
 // Kopie des Anzeige-Teils fuer die Android-App: mobile/src/lib/loop.ts.
 
 /** Ab so vielen fast gleichen fehlgeschlagenen Schritten (bzw. gleichem Gedankensatz) ohne Fortschritt: Hinweis an der Tool-Ausgabe. */
@@ -23,7 +27,7 @@ export const LOOP_HINT_AT = 3
 export const LOOP_STOP_AT = 6
 /** Fenster: Schritte, Fehler und geaenderte Dateien der letzten so vielen Modellrunden zaehlen. */
 export const LOOP_WINDOW_ROUNDS = 12
-/** Hoechstens so viele fehlgeschlagene Schritte im Fenster. */
+/** Hoechstens so viele Runden mit fehlgeschlagenen Schritten im Fenster (Welle 86: Runden statt Schritte). */
 export const LOOP_WINDOW_STEPS = 12
 /** "Fast gleich": Trigramm-Aehnlichkeit (Dice) ueber dieser Schwelle. */
 export const LOOP_SIMILARITY = 0.8
@@ -467,6 +471,7 @@ export class LoopBrake {
     this.errors.clear()
     this.files.clear()
     this.series = []
+    this.seriesRounds = []
     this.known = []
   }
 
@@ -482,6 +487,8 @@ export class LoopBrake {
 
   /** Welle 23: Schluessel (Befehl + Ausgabe-Hash) der Schritte seit dem letzten Fortschritt bzw. der letzten Schritte ueberhaupt. */
   private series: string[] = []
+  /** Welle 86: Runde zu jedem Eintrag von series (gleiche Laenge, gleiche Reihenfolge). */
+  private seriesRounds: number[] = []
   private known: string[] = []
 
   observe(o: LoopObservation): LoopVerdict {
@@ -501,13 +508,29 @@ export class LoopBrake {
     const key = `${exactCallKey(o.name, o.args)}\u0002${loopOutputKey(o.output)}`
     const wrote = o.ok && (o.writes ?? []).some(Boolean)
     // Fortschritt: Datei geaendert, neue Ausgabe (Schluessel noch nicht bekannt); gruen/der rote Befehl laeuft (reset() oben)
-    if (wrote || reset === 'green' || reset === 'passed' || !this.known.includes(key)) this.series = []
-    this.series.push(key)
-    this.known.push(key)
-    if (this.series.length > LOOP_REPEAT_KEEP) this.series.shift()
+    if (wrote || reset === 'green' || reset === 'passed' || !this.known.includes(key)) {
+      this.series = []
+      this.seriesRounds = []
+    }
+    // Welle 86: derselbe Schluessel wird je Runde nur einmal aufgenommen - sonst fuellte eine einzige Antwort das Fenster, und eine
+    // echte Schleife mit vielen gleichen Aufrufen je Runde fiele nie mehr auf
+    if (!this.series.some((k, i) => k === key && this.seriesRounds[i] === o.round)) {
+      this.series.push(key)
+      this.seriesRounds.push(o.round)
+      this.known.push(key)
+    }
+    if (this.series.length > LOOP_REPEAT_KEEP) {
+      this.series.shift()
+      this.seriesRounds.shift()
+    }
     if (this.known.length > LOOP_REPEAT_KEEP) this.known.shift()
-    const inWindow = this.series.slice(-LOOP_REPEAT_WINDOW).filter((k) => k === key).length
-    return inWindow >= LOOP_REPEAT_MIN ? this.series.filter((k) => k === key).length : 0
+    // Welle 86: derselbe Schluessel zaehlt je Runde einmal (mehrfach in einer Antwort = ein Versuch)
+    const rounds = (from: number): number => {
+      const seen = new Set<number>()
+      for (let i = Math.max(0, from); i < this.series.length; i++) if (this.series[i] === key) seen.add(this.seriesRounds[i])
+      return seen.size
+    }
+    return rounds(this.series.length - LOOP_REPEAT_WINDOW) >= LOOP_REPEAT_MIN ? rounds(0) : 0
   }
 
   private observeFail(o: LoopObservation): LoopVerdict {
@@ -541,9 +564,13 @@ export class LoopBrake {
     if (newError) this.fails = []
     const step: BrakeStep = { round: o.round, sig, thoughts: (o.thoughts ?? []).map((t) => ({ text: t, grams: grams(t) })), err }
     // Welle 20: ein aehnlicher Schritt zaehlt nur mit GLEICHEM Fehler-Fingerabdruck - ein anderer Fehler ist Fortschritt
-    const count = 1 + this.fails.filter((f) => f.err === err && (similarCall(f.sig, sig) || (f.round !== step.round && sharedThought(f.thoughts, step.thoughts)))).length
+    // Welle 86: gezaehlt werden die verschiedenen FRUEHEREN Runden - Aufrufe derselben Runde (eine Antwort) sind ein Versuch
+    const count = 1 + new Set(this.fails.filter((f) => f.round !== step.round && f.err === err && (similarCall(f.sig, sig) || sharedThought(f.thoughts, step.thoughts))).map((f) => f.round)).size
     this.fails.push(step)
-    if (this.fails.length > LOOP_WINDOW_STEPS) this.fails.shift()
+    // Welle 86: das Fenster fasst die letzten LOOP_WINDOW_STEPS RUNDEN mit Fehlschlag (bei einem Aufruf je Runde dasselbe wie vorher
+    // Schritte). Nach Schritten gekappt reichte es bei drei und mehr Aufrufen je Runde nie fuer LOOP_STOP_AT Runden.
+    const runden = [...new Set(this.fails.map((f) => f.round))]
+    if (runden.length > LOOP_WINDOW_STEPS) this.fails = this.fails.filter((f) => f.round >= runden[runden.length - LOOP_WINDOW_STEPS]!)
     const action: LoopVerdict['action'] = count >= LOOP_STOP_AT ? 'stop' : count >= LOOP_HINT_AT ? 'hint' : 'none'
     const label = loopStepLabel(o.name, o.args)
     return { count, action, detail: action === 'none' ? '' : `${count}× fast derselbe fehlgeschlagene Schritt: ${label}`, label, ...(newError ? { reset: 'error' as const } : {}) }

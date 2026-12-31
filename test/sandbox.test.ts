@@ -214,12 +214,13 @@ describe.skipIf(!hasGit)('Welle 46c: Sandkasten-Lauf', () => {
     expect(await fresh.startup()).toEqual(['verwaist'])
     expect((await fresh.get('lauf-2'))?.state).toBe('open')
     expect(existsSync(r2.cwd)).toBe(true)
-    // nach 15 Tagen: offene Sandkaesten werden verworfen
+    // nach 15 Tagen: offene Sandkaesten OHNE Aenderungen werden verworfen
     await fresh.startup(Date.now() + 15 * 24 * 3600 * 1000)
     expect((await fresh.get('lauf-2'))?.state).toBe('discarded')
     expect(existsSync(r2.cwd)).toBe(false)
-    const ap = await fresh.apply('lauf-1').catch((e: Error) => e)
-    expect(ap).toBeInstanceOf(Error) // lauf-1 wurde mit verworfen (ebenfalls zu alt)
+    // Welle 86: lauf-1 hat eine geaenderte Datei - bleibt in jedem Alter und laesst sich noch uebernehmen
+    expect((await fresh.get('lauf-1'))?.state).toBe('open')
+    expect((await fresh.apply('lauf-1')).state).toBe('applied')
   })
 
   it('Panel-Abschnitt: offene Sandkaesten zeigen Uebernehmen/Verwerfen, erledigte den Stand', () => {

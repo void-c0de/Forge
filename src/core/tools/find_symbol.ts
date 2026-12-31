@@ -1,5 +1,6 @@
 // Welle 12c Baustein 7: find_symbol - Definition(en) eines Namens aus der Repo-Karte + Verwendungen (Wortsuche nur in Dateien,
 // die den Namen enthalten). Billiger als grep + read_file, weil die Karte inkrementell im Speicher bleibt.
+import { isUtf8 } from 'node:buffer'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ToolContext, ToolDefinition, ToolResult } from '../types'
@@ -199,7 +200,12 @@ async function runLspRename(raw: string, newName: string, args: Record<string, u
   const planned: { abs: string; rel: string; before: string; after: string; count: number }[] = []
   for (const f of editable) {
     let before: string
-    try { before = await readFile(f.abs, 'utf8') } catch { return { ok: false, output: `Datei nicht lesbar: ${f.rel}` } }
+    try {
+      // Welle 86: Der Sprachserver rechnet mit UTF-8 - eine anders gespeicherte Datei wuerde beim Zurueckschreiben beschaedigt
+      const buf = await readFile(f.abs)
+      if (!isUtf8(buf)) return { ok: false, output: `Nichts umbenannt – ${f.rel} wäre auch zu ändern: Datei ist nicht UTF-8. Nichts geändert.` }
+      before = buf.toString('utf8')
+    } catch { return { ok: false, output: `Datei nicht lesbar: ${f.rel}` } }
     const applied = applyLspTextEdits(before, f.edits)
     if (!applied) return { ok: false, output: `Überlappende LSP-Änderungen in ${f.rel} – nichts geschrieben.` }
     if (applied.text !== before) planned.push({ abs: f.abs, rel: f.rel, before, after: applied.text, count: applied.count })

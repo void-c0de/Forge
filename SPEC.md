@@ -291,6 +291,8 @@ export interface ToolDefinition {
 
 **`read_file`-Hash-Hilfe:** Hinter der Kopfzeile folgt `hash(a-b)=xxxxxxxx` für den gelesenen Bereich. Das Modell liest also, kopiert den Hash in `edit_file`. Bei Teilbereichen muss es den Bereich exakt so lesen, wie es ihn ersetzen will (die Spec ermutigt im Systemprompt: „Lies genau die Zeilen, die du ersetzen willst, und übernimm den Hash").
 
+**Kodierung und Zeilenenden (Welle 86, `tools/datei-text.ts`, `core/zeilenenden.ts`):** `read_file`, `edit_file`, `multi_edit`, `write_file` und die Diff-Vorschau lesen eine vorhandene Datei in IHRER Kodierung und schreiben sie genau so zurück: UTF-8, UTF-8 mit BOM (die BOM gehört nicht zum Text und bleibt), UTF-16 LE/BE (mit BOM; ohne BOM, wenn jedes zweite Byte 0 ist), sonst Windows-1252 (Byte für Byte umkehrbar, auch für ISO-8859-1). Nicht verlustfrei lesbar (Binärdaten, kaputtes UTF-16) oder ein neues Zeichen, das es in Windows-1252 nicht gibt → `ok:false`, fester Satz mit „Nichts geändert.“, 0 geänderte Bytes; `write_file` überschreibt so eine Datei nicht. `read_file` hängt bei Nicht-UTF-8 eine Tatsachenzeile ganz hinten an. Neue Dateien: UTF-8 ohne BOM wie bisher. Zeilenende je Zeile: unveränderte Zeilen behalten ihres (LF oder CRLF), neue Zeilen bekommen das der ersetzten Stelle (sonst der Zeile davor, sonst das häufigere); das gilt auch für „einzelne Blöcke verwerfen“ (`applyHunks`). `write_file` auf eine durchgehend mit CRLF gespeicherte Datei schreibt Inhalt ohne CR mit CRLF und nennt das hinten im Ergebnis („ – Zeilenenden CRLF wie bisher in der Datei.“). Beginnt der neue Text selbst mit einer BOM, steht sie in einer BOM-Datei trotzdem nur einmal. Umbenennen über den Sprachserver (`find_symbol`) lehnt Nicht-UTF-8-Dateien ab. „Rückgängig“ kopiert Bytes (Sicherung bzw. git) und ist davon unberührt. Werkzeugbeschreibungen unverändert.
+
 Hash-Funktion (Core, von beiden Seiten verwendet, exportiert als `hashLines(lines: string[]): string`):
 ```ts
 sha256(lines.map(l => l.replace(/\r$/, '')).join('\n')).hex.slice(0, 8)
@@ -691,6 +693,11 @@ der Agent-Kern, Systemprompt und Tool-Liste bleiben unberührt (kein Einfluss au
   enthält auch Änderungen durch Befehle oder von Hand). **Commit-Vorschlag** `suggestion` nur bei `done.status === 'success'` und
   `verifyGreen` mit mindestens einer Datei: Betreff = erste Zeile der Aufgabe (ohne `/befehl`-Zeilen, ≤ 60 Zeichen), dann Dateiliste
   (≤ 20) und „Geprüft: verify grün (Forge)“ – ohne Modellaufruf.
+- **Nach einem Absturz** (Welle 86, `GitCheckpointStore.startup()` beim Forge-Start): Checkpoints ohne Stand danach (nicht laufend, nicht
+  zurückgesetzt, nicht committet) werden abgeschlossen – Schnappschuss vom Stand beim Start, ohne Commit-Vorschlag. Damit geht
+  „Über git zurücksetzen“ auch für einen abgebrochenen Auftrag. Nur wenn seither nichts erkennbar Fremdes dazukam: kein später begonnener Auftrag im selben Ordner, HEAD und Zweig wie vor dem Lauf. Sonst bleibt der Rückweg gesperrt wie bisher (der Stand JETZT enthielte fremde Arbeit, „Zurücksetzen“ nähme sie mit). Kopien (Sandkasten, `SandboxStore.startup()`): eine offene Kopie räumt
+  Forge nach `SANDBOX_MAX_AGE_DAYS` (14) nur weg, wenn sie leer ist (Endstand bekannt und keine Datei geändert, oder Ordner fehlt);
+  Kopien mit Änderungen bleiben in jedem Alter. Das Fenster „Änderungen“ zeigt bei einer offenen Kopie Dateizahl und Alter (`kopieAlter`).
 - **Anzeige:** `RunChanges.git?: GitRunInfo` (Antwort von `RUN_CHANGES`/`RUN_UNDO`), Konflikt je Datei (`markConflicts`: aktueller Inhalt per
   `git hash-object` ≠ Stand nachher). Panel „Änderungen“ → Abschnitt „git-Checkpoint“ (`GitSection`): Dateiliste, bearbeitbarer
   Commit-Vorschlag + „Commit erstellen“, „Über git zurücksetzen …“ (mit Bestätigung).
@@ -831,6 +838,12 @@ Ergebnis: Tabelle (bestanden Ø, Δ zu „alle an“, fertig, verify-Runden, Dau
   einer anderen Runde denselben Gedankensatz haben (`loopThoughts`: Antwort- und Denktext, Sätze ≥ 20 Zeichen, Ähnlichkeit > 0.8).
   Nicht gezählt: vom Benutzer abgelehnt, nur lesende Befehle (`isReadOnlyCommand`, z. B. grep ohne Treffer), zurückgehaltene Änderung
   (Reflexion), Zeitlimit, verify NEUTRAL grün, abgeschnittene Argumente.
+- **Eine Antwort zählt einmal (Welle 86):** gezählt werden Runden, nicht Aufrufe. Zähler = 1 + Zahl der verschiedenen früheren Runden
+  mit passendem Eintrag; Aufrufe derselben Runde zählen einander nicht (sechs ähnliche Befehle in einer Antwort, die alle am selben
+  Grund scheitern, sind ein Versuch). Für „gleicher Schritt, gleiches Ergebnis“ (Welle 23) zählt derselbe Schlüssel je Runde einmal.
+  Schwellen und Texte bleiben; bei einem Aufruf je Runde ist alles wie vorher. Auch die Fenster zählen Runden: `LOOP_WINDOW_STEPS` = Runden
+  mit Fehlschlag, und derselbe Schlüssel steht je Runde nur einmal in der Serie – sonst füllte eine Antwort mit vielen Aufrufen das Fenster
+  allein, und eine echte Schleife über sechs Runden würde nie angehalten.
 - **Fortschritt** setzt die Serie zurück: verify grün (auch Auto-Verify), der vorher rote Befehl läuft jetzt (Text > 0.8), eine andere
   Datei geändert (write/edit bzw. Schreibziel eines Befehls: Umleitung, `tee`, `sed -i`, `cp`/`mv`, im Fenster noch nicht geändert und
   nicht Ziel der roten Schritte), ein neuer Fehler (Fingerabdruck `loopErrorKey` im Fenster noch nicht gesehen), eine Nachricht des
@@ -1757,6 +1770,17 @@ Ziel: 60 Bilder je Sekunde beim Schreiben, 0 Bilder im Leerlauf, kaum Last. Mess
 - **Stopp mitten in der Antwort:** das Geschriebene bleibt als Nachricht mit `HARNESS_STOPPED_NOTE` im Verlauf (auf der Platte und im Fenster), auch wenn es erst ein Gedanke war.
   Reißt die Verbindung ab, ebenso mit `HARNESS_ABRISS_NOTE`, erst danach kommt der Fehler (Welle 77): „Weitermachen“ setzt dort fort. Zu sehen ist nur „Unterbrochen“.
 - **Stopp, während ein Befehl läuft** (Welle 77): `STEP_STOPPED` am Ergebnis, die Zeile sagt „abgebrochen“ statt „Fehler“.
+- **Kein Aufruf bleibt ohne Ergebnis** (Welle 86, `core/offene-aufrufe.ts`): Die Antwort mit den Werkzeug-Aufrufen wird gespeichert, bevor
+  die Werkzeuge laufen. Endet die Runde mittendrin (Stopp, Fehler, Absturz), trägt `offeneAufrufeNachtragen` für jeden Aufruf ohne Ergebnis
+  eine Werkzeug-Nachricht (`ok: false`) nach – **nur am Ende des Verlaufs**, nie davor (steht hinter der Antwort schon etwas anderes als
+  Werkzeug-Ergebnisse, bleibt alles, wie es ist; sonst läse der Server ab dort neu ein). Zwei feste Sätze, Beginn `HARNESS_OFFEN_PREFIX`:
+  lesender Aufruf → `AUFRUF_NICHT_AUSGEFUEHRT` („nicht mehr ausgeführt, wiederhole ihn, falls nötig“); schreibend, ausführend, Web oder
+  unbekannt → `AUFRUF_UNTERBROCHEN` („Wirkung unbekannt: erst nachsehen, dann wiederholen“). Zwei Stellen: der Agent beim Stopp bzw. Fehler
+  (vor `done`/`error`, als `message`), und `main/runs.ts` vor jedem Start (deckt den Absturz ab; nicht, solange ein anderer Auftrag
+  desselben Chats arbeitet). Der Schritt, der beim Stopp gerade lief, behält sein echtes Ergebnis mit `STEP_STOPPED`. Anzeige unverändert:
+  die Schritt-Zeile sagt „abgebrochen“ („Der Auftrag endete, bevor dieser Schritt fertig war.“), eine nachgetragene Prüfung zählt in
+  Endzeile und Chatliste nicht. „Weitermachen“ und „Antwort zwischendurch“ (3.18a) arbeiten auf dem vollständigen Verlauf weiter; eine
+  beim Stopp noch wartende Nachricht verfällt wie bisher (`dropSteer`). Abzweig und Zurückspulen schneiden weiter mit `trimDanglingToolTurn`.
 - **Ein Takt:** `lib/takt.ts`. `taktAn(f)` = höchstens 60 Schläge je Sekunde auf jedem Bildschirm, `langsamAn(f, ms)` = ab 500 ms, `useSekunden()`,
   `naechsterSchlag(f)` = ein einzelnes Bild. Ohne Anmeldung oder bei verdecktem Fenster läuft nichts. Eigene `requestAnimationFrame`-Schleifen und
   endlose CSS-Animationen gibt es nicht. Lebenszeichen: `html[data-tick]` (0/1) und `html[data-viertel]` (0–3), siehe `lib/ruhe.ts`.

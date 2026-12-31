@@ -17,6 +17,7 @@ import { pruefbefehle } from './pruefbefehl'
 import { readGlobalRules } from './rules'
 import { createKeywordRulesApi } from './keyword-rules'
 import { ordnerErlauben, ordnerNein, satzFuer } from './ordner'
+import { offeneAufrufeNachtragen } from '../core/offene-aufrufe'
 import { getSession, appendMessages, saveSession, setMessageDelivery, setWunsch, applyAutoTitle, applyModelTitle, flushSession, merkeEigeneNachricht, wantTitle, workspaceDir } from './sessions'
 import { titelAnzeige, titelStand } from '../core/title'
 import { nachfrageBeenden, type TitelAntwort } from '../core/title-tag'
@@ -1037,6 +1038,9 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   q.zwischen = settings.agent.zwischenantwort !== false
   if (!q.keepSessionMode) session.mode = q.mode
   session.model = q.model || session.model || settings.model.model // Welle 32 Punkt 3: ohne Angabe das Modell des Chats
+  // Welle 86: Endet der gespeicherte Verlauf mitten in einer Runde (Absturz, Programm beendet), bekommt jeder Aufruf ohne Ergebnis hinten
+  // eine Werkzeug-Nachricht - nur am Ende, nie davor. Nicht, solange ein anderer Auftrag dieses Chats noch arbeitet (seine Ergebnisse kommen noch).
+  if (![...laeufe.values()].some((x) => x.q.sessionId === q.sessionId && x.q.runId !== q.runId && !x.q.ended)) session.messages.push(...offeneAufrufeNachtragen(session.messages))
   saveSession(session)
   const model = { ...settings.model, model: session.model }
   let lastStats: ContextStats | null = null

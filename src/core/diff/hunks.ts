@@ -4,6 +4,7 @@
 // Hunk-Nummern stimmen darum ueberall ueberein.
 
 import type { DiffHunk, DiffLine } from '../types'
+import { setzeZeilen, zerlegeZeilen } from '../zeilenenden'
 export type { DiffHunk, DiffLine }
 
 /** Zeilen ohne abschliessende Leerzeile (CRLF wird zu LF). */
@@ -132,12 +133,17 @@ export function applyHunks(oldText: string, newText: string, accepted: Iterable<
   // Index in der Diff-Liste -> Block-ID
   const groupOf = new Int32Array(lines.length).fill(-1)
   groups.forEach((g, gi) => { for (const r of g) for (let k = r.from; k < r.to; k++) groupOf[k] = gi })
+  // Welle 86: Zeilenende je Zeile aus dem Text, aus dem die Zeile stammt (gleiche und neue Zeilen: neuer Stand, zurueckgeholte: alter)
+  const eolAlt = zerlegeZeilen(oldText).eols
+  const eolNeu = zerlegeZeilen(newText).eols
   const out: string[] = []
+  const outEol: string[] = []
   for (let k = 0; k < lines.length; k++) {
     const l = lines[k]
-    if (l.kind === ' ') { out.push(l.text); continue }
-    const take = ok.has(groupOf[k])
-    if ((l.kind === '+' && take) || (l.kind === '-' && !take)) out.push(l.text)
+    const take = l.kind === ' ' || ok.has(groupOf[k])
+    if (l.kind !== ' ' && (l.kind === '+') !== take) continue
+    out.push(l.text)
+    outEol.push((l.kind === '-' ? eolAlt[l.oldNo! - 1] : eolNeu[l.newNo! - 1]) ?? '')
   }
   const eol = (newText.includes('\r\n') || (!newText.includes('\n') && oldText.includes('\r\n'))) ? '\r\n' : '\n'
   // Abschliessender Umbruch: gehoert zum letzten Block, wenn dieser bis ans Ende einer der beiden Dateien reicht
@@ -146,7 +152,7 @@ export function applyHunks(oldText: string, newText: string, accepted: Iterable<
   const reachesEnd = !lines.slice(lastChange).some((l) => l.kind === ' ')
   const trailing = reachesEnd && ok.has(lastGroup) ? /\n$/.test(newText) : /\n$/.test(oldText)
   if (!out.length) return ''
-  return out.join(eol) + (trailing ? eol : '')
+  return setzeZeilen(out, outEol, trailing, eol)
 }
 
 /** Kurzbeschreibung eines Blocks fuer Hinweise/Anzeige: "Zeilen 10–14 (+3 −1)". */

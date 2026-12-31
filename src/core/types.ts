@@ -2331,7 +2331,7 @@ export interface RunChanges {
 // ---- Welle 46c: Sandkasten-Lauf (isolierter git-Worktree unter <Daten>/worktrees/<runId>) ----
 /** Eigene Ref-Ablage (nicht refs/forge/: dort raeumt der git-Checkpoint die aeltesten Refs weg). Haelt Ausgangs- und Endstand. */
 export const SANDBOX_REF_PREFIX = 'refs/forge-sandbox/'
-/** Offene Sandkaesten, die so alt sind, raeumt Forge beim Start weg (Tage). */
+/** Offene Sandkaesten OHNE Aenderungen, die so alt sind, raeumt Forge beim Start weg (Tage). Mit Aenderungen bleiben sie (Welle 86). */
 export const SANDBOX_MAX_AGE_DAYS = 14
 export interface SandboxInfo {
   runId: string
@@ -2712,6 +2712,9 @@ export const HARNESS_STEER_PREFIX = '[Harness] Nachricht während des Laufs'
 export const HARNESS_INTERRUPTED_NOTE = '\n\n[unterbrochen – der Benutzer hat eine Nachricht sofort eingespeist]'
 /** Welle 74: dasselbe nach „Stopp“ mitten in der Antwort. */
 export const HARNESS_STOPPED_NOTE = '\n\n[unterbrochen – der Benutzer hat den Auftrag gestoppt]'
+/** Welle 86: Beginn des Werkzeug-Ergebnisses, das Forge fuer einen Aufruf nachtraegt, der wegen Stopp oder Absturz keines bekam
+ *  (core/offene-aufrufe.ts). Anzeige und Pruefstand erkennen daran: nicht gelaufen, weder gruen noch rot. */
+export const HARNESS_OFFEN_PREFIX = '[Harness] Auftrag angehalten'
 /** Welle 77: dasselbe, wenn die Verbindung zum Modell-Server mitten in der Antwort abreisst. */
 export const HARNESS_ABRISS_NOTE = '\n\n[unterbrochen – die Verbindung zum Modell ist abgerissen]'
 /** Welle 78: dasselbe, wenn sich der Text ab hier nur noch endlos wiederholt hat (die Wiederholungen sind weg, einmal steht er da). */

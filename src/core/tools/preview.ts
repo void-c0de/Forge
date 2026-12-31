@@ -1,7 +1,7 @@
 // Welle 7 (CORE-B): Diff-Vorschau fuer write_file/edit_file. Der Agent haengt sie an das permission_request-Event,
 // damit der Nutzer im Manuell-Modus sieht, WAS sich aendert (alte Zeilen rot, neue gruen), bevor er erlaubt.
 // Liest nur, schreibt nie. Fehler (Pfad ausserhalb, Datei nicht lesbar, ungueltiger Bereich) -> undefined (dann ohne Vorschau).
-import { readFile, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import type { DiffHunk, EditPreview, ToolCall } from '../types'
 import { resolveInCwd, toRel } from './paths'
 import type { Wurzel } from '../ordner'
@@ -9,6 +9,7 @@ import { hashLines, splitLines } from './hash'
 import { applyHunks, computeHunks, hunkLabel, HUNKS_MAX_SELECTABLE, HUNKS_MAX_TEXT_CHARS } from '../diff/hunks'
 import { applyLineEdits, bindEditsToFile, checkLineEdits, parseLineEdits } from './multi_edit'
 import { findFuzzyHashRange, resolveOldTextEdit } from './edit_file'
+import { leseTextDatei } from './datei-text'
 
 /** Hoechstens so viele Zeichen je Seite (alt/neu) - laengere Texte werden an einer Zeilengrenze gekuerzt. */
 export const PREVIEW_MAX_CHARS = 4000
@@ -35,7 +36,10 @@ async function readCurrent(abs: string): Promise<string | null> {
     throw e
   }
   if (size > PREVIEW_MAX_FILE_BYTES) throw new Error('Datei zu gross fuer die Vorschau')
-  return (await readFile(abs, 'utf8')).replace(/\r\n/g, '\n')
+  // Welle 86: wie die Werkzeuge in der Kodierung der Datei lesen; kein verlustfrei lesbarer Text -> keine Vorschau (das Werkzeug lehnt ab)
+  const d = await leseTextDatei(abs)
+  if (!d.kodierung) throw new Error('kein Text')
+  return d.text.replace(/\r\n/g, '\n')
 }
 
 /**

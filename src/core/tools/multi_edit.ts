@@ -6,6 +6,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import type { ToolDefinition } from '../types'
 import { orte, resolveForWrite, toRel } from './paths'
 import { hashLines, hashText, splitLines } from './hash'
+import { dekodiere, kodiere, KEIN_TEXT, type Kodierung } from './datei-text'
+import { eolsNachEdits, setzeZeilen, zerlegeZeilen } from '../zeilenenden'
 import { EDIT_CONTEXT, EDIT_SNIPPET_MAX, findFuzzyHashRange, resolveOldTextEdit, selfHealExcerpt } from './edit_file'
 
 export const MULTI_EDIT_TOOL = 'multi_edit'
@@ -176,14 +178,18 @@ export const multiEditTool: ToolDefinition = {
     const parsed = parseLineEdits(args.edits)
     if (typeof parsed === 'string') return { ok: false, output: parsed }
     let text: string
+    let kodierung: Kodierung
     try {
-      text = await readFile(abs, 'utf8')
+      // Welle 86: Kodierung und Zeilenende je Zeile bleiben erhalten (wie edit_file)
+      const d = dekodiere(await readFile(abs))
+      if (!d) return { ok: false, output: `multi_edit abgelehnt (nichts geschrieben): ${KEIN_TEXT}` }
+      text = d.text
+      kodierung = d.kodierung
     } catch (e) {
       return { ok: false, output: `Datei nicht lesbar: ${rel} (${(e as Error).message})` }
     }
-    const eol = text.includes('\r\n') ? '\r\n' : '\n'
     const hadTrailingNl = text.endsWith('\n')
-    const lines = splitLines(text.replace(/\r\n/g, '\n'))
+    const { lines, eols } = zerlegeZeilen(text)
     const bound = bindEditsToFile(parsed, lines)
     if (typeof bound === 'string') {
       ctx.readCache?.set(abs, hashText(text))
@@ -208,9 +214,10 @@ export const multiEditTool: ToolDefinition = {
       return { ok: false, output: `Hash-Konflikt in ${rel} Zeilen ${bad.start}-${bad.end}: erwartet ${bad.expectedHash || '(leer)'}, aktuell ${actual}. Nichts geschrieben – lies den Bereich erneut.` }
     }
     const { result, placed, steps } = applyLineEdits(lines, sorted)
-    let out = result.join(eol)
-    if (hadTrailingNl && result.length) out += eol
-    await writeFile(abs, out, 'utf8')
+    const out = setzeZeilen(result, eolsNachEdits(eols, sorted.map((e) => ({ start: e.start, end: e.end, neu: newLinesOf(e).length }))), hadTrailingNl)
+    const bytes = kodiere(out, kodierung)
+    if (typeof bytes === 'string') return { ok: false, output: `multi_edit abgelehnt (nichts geschrieben): ${bytes}` }
+    await writeFile(abs, bytes)
     ctx.readCache?.set(abs, hashText(out))
     const snip = multiSnippet(result, placed)
     // Lese-Buch: jede Aenderung der Reihe nach (Zwischenstaende), der Ausschnitt zaehlt zum Endstand

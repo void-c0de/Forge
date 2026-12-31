@@ -2,9 +2,24 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w86",
+      "welle": "86",
+      "datum": "2026-12-31",
+      "titel": "Deine Dateien sind besser geschützt",
+      "punkte": [
+        "Ändert Forge eine alte Windows-Datei, bleiben Umlaute und Zeilenenden heil. Kann Forge eine Datei nicht sicher ändern, rührt es sie nicht an und sagt es.",
+        "Arbeitskopien mit Änderungen, die du noch nicht übernommen hast, löscht Forge nicht mehr nach 14 Tagen. Unter „Änderungen“ siehst du, wie alt sie sind.",
+        "Ist Forge mitten im Auftrag abgestürzt, kannst du ihn nach dem Neustart über git wieder zurücksetzen. Hast du danach schon weitergearbeitet, bleibt das gesperrt, damit nichts davon verloren geht.",
+        "Scheitern in einer Antwort mehrere ähnliche Befehle, hält Forge nicht mehr fälschlich an. Echte Schleifen erkennt es weiter.",
+        "Nach „Stoppen“ und „Weitermachen“ weiß das Modell, welche Schritte nicht mehr liefen, und wiederholt nichts blind."
+      ]
+    },
+    {
       "id": "w85",
       "welle": "85",
       "datum": "2026-12-31",
+      "build": 120,
+      "app": 82,
       "titel": "Dein Modell versteht dich, Forge baut nur",
       "punkte": [
         "Dein Satz geht unverändert ans Modell. Forge sucht keine Wörter mehr heraus und legt wegen „Fahrrad“ oder „safe“ nichts Unpassendes dazu.",

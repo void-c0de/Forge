@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { writeFileAtomicSync } from '../core/fs-atomic'
 import { IPC } from '../core/ipc-channels'
 import type { GitRunInfo } from '../core/types'
-import { beginCheckpoint, commitCheckpoint, finishCheckpoint, markConflicts, undoCheckpoint } from '../core/git/checkpoint'
+import { beginCheckpoint, commitCheckpoint, finishCheckpoint, git, markConflicts, undoCheckpoint } from '../core/git/checkpoint'
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,100}$/
 /** So viele Lauf-Dateien bleiben unter <Daten>/git-checkpoints. */
@@ -87,10 +87,51 @@ export class GitCheckpointStore {
     const info = this.load(runId)
     if (!info || info.after || this.pending.has(runId)) return
     const p = finishCheckpoint(info, { runId, ...o })
-      .then((next) => this.save(runId, next))
+      .then((next) => { if (next !== info) this.save(runId, next) }) // ohne neuen Stand nichts schreiben (Datum der Datei bleibt)
       .catch(() => undefined)
       .finally(() => this.pending.delete(runId))
     this.pending.set(runId, p)
+  }
+
+  /**
+   * Welle 86, Forge-Start: Nach einem Absturz fehlt dem Checkpoint der Stand danach - "Zuruecksetzen" war dann gesperrt. Hier wird
+   * er nachgeholt (Stand JETZT, wie bei den Kopien in sandbox.ts; ohne Commit-Vorschlag, denn niemand weiss, ob der Auftrag gruen
+   * war). Laufende, zurueckgesetzte und committete Auftraege bleiben unberuehrt. Gibt die abgeschlossenen Lauf-IDs zurueck.
+   * Der Stand JETZT gilt nur als Stand danach, wenn seither nichts Fremdes dazukam, das Forge erkennen kann: kein spaeterer Auftrag
+   * im selben Ordner, kein neuer Commit, kein anderer Zweig. Sonst bleibt der Rueckweg gesperrt wie bisher - "Zuruecksetzen" naehme
+   * sonst die Arbeit spaeterer Auftraege oder eines anderen Zweigs mit zurueck.
+   */
+  async startup(): Promise<string[]> {
+    let alle: { id: string; at: number }[] = []
+    try {
+      const dir = this.dir()
+      alle = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({ id: f.slice(0, -5), at: statSync(join(dir, f)).mtimeMs }))
+    } catch { return [] }
+    alle.sort((a, b) => a.id.localeCompare(b.id))
+    const done: string[] = []
+    for (const { id, at } of alle) {
+      const info = this.load(id)
+      if (!info || info.after || info.undone || info.committed || this.isActive(id)) continue
+      if (alle.some((x) => x.id !== id && x.at > at && this.load(x.id)?.root === info.root)) continue // spaeterer Auftrag im selben Ordner
+      if (!(await this.standWieVorDemLauf(info))) continue
+      this.finish(id, { green: false, task: '' })
+      await this.pending.get(id)
+      if (this.load(id)?.after) done.push(id)
+    }
+    return done
+  }
+
+  /** HEAD und Zweig sind noch die von vor dem Lauf (seither kein Commit, kein Zweigwechsel). */
+  private async standWieVorDemLauf(info: GitRunInfo): Promise<boolean> {
+    try {
+      const h = await git(info.root, ['rev-parse', '--verify', '-q', 'HEAD^{commit}'])
+      const b = await git(info.root, ['symbolic-ref', '-q', '--short', 'HEAD'])
+      const head = h.code === 0 ? h.stdout.trim() : null
+      const branch = b.code === 0 && b.stdout.trim() ? b.stdout.trim() : null
+      return head === (info.head ?? null) && branch === (info.branch ?? null)
+    } catch {
+      return false
+    }
   }
 
   /** Stand fuer die Anzeige (mit Konflikt-Markierung). undefined = kein Checkpoint fuer diesen Lauf. */
@@ -140,6 +181,7 @@ export function registerGitCheckpointIpc(): void {
       () => join(settings.dataDir(), 'git-checkpoints'),
       (runId) => runs.listRuns().some((r) => r.runId === runId && (r.status === 'running' || r.status === 'queued'))
     )
+    void gitCheckpoints.startup().catch(() => undefined) // Welle 86: nach einem Absturz offene Checkpoints abschliessen
     const asRunId = (v: unknown): string => {
       if (typeof v !== 'string' || !RUN_ID_RE.test(v)) throw new Error('Ungültige Lauf-ID')
       return v

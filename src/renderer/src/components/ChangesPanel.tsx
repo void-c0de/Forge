@@ -545,6 +545,12 @@ function SandboxFileRow({ runId, path, kind, conflict }: { runId: string; path: 
   )
 }
 
+/** Welle 86: Alter einer offenen Kopie in Worten - Forge raeumt Kopien mit Aenderungen nie von selbst weg, darum steht es da. */
+export function kopieAlter(createdAt: number, now = Date.now()): string {
+  const tage = Math.floor(Math.max(0, now - createdAt) / 86_400_000)
+  return tage === 0 ? 'heute angelegt' : tage === 1 ? 'gestern angelegt' : `vor ${tage} Tagen angelegt`
+}
+
 /** Welle 46c: Abschnitt "Sandkasten" im Panel: Gesamt-Diff des isolierten Laufs mit "Übernehmen" und "Verwerfen". */
 export function SandboxSection({ runId, box, active }: { runId: string; box: SandboxView; active: boolean }): React.JSX.Element {
   const [busy, setBusy] = useState<'' | 'apply' | 'discard'>('')
@@ -576,6 +582,7 @@ export function SandboxSection({ runId, box, active }: { runId: string; box: San
       {box.state !== 'running' && !active && (
         <div className="small">
           {box.files.length === 0 ? 'In der Kopie hat sich nichts geändert.' : `In der Kopie ${box.files.length === 1 ? '1 Datei' : `${box.files.length} Dateien`} geändert`}
+          {open && ` · ${kopieAlter(box.createdAt)}`}
           {box.state === 'applied' && <b> · übernommen</b>}
           {box.state === 'discarded' && <b> · verworfen</b>}
         </div>

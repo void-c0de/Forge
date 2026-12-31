@@ -201,3 +201,21 @@ describe('Welle 48b Punkt 3: Chat-Cache (chat-slots.ts) in runs.ts verdrahtet', 
     expect(actions().length).toBe(n)
   })
 })
+
+describe('Welle 86: offene Werkzeug-Aufrufe vor dem Start nachtragen (Absturz mitten in einer Runde)', () => {
+  it('endet der gespeicherte Verlauf mit Aufrufen ohne Ergebnis, stehen die Ergebnisse vor dem Start hinten im Chat und im Auftrag', async () => {
+    const offen: Session['messages'] = [
+      { role: 'user', content: 'Erfundene Aufgabe davor', createdAt: 1 },
+      { role: 'assistant', content: '', createdAt: 2, toolCalls: [{ id: 'c1', name: 'write_file', arguments: { path: 'a.txt', content: 'a' } }, { id: 'c2', name: 'read_file', arguments: { path: 'a.txt' } }] },
+      { role: 'tool', content: 'ok', toolCallId: 'c1', toolName: 'write_file', ok: true, createdAt: 3 }
+    ]
+    h.sessions.set('chat-a', { ...newSession('chat-a'), messages: structuredClone(offen) })
+    const a = await run('chat-a')
+    expect(a.messages.slice(0, 3)).toEqual(offen) // davor ändert sich nichts
+    expect(a.messages.slice(3).map((m) => [m.role, m.toolCallId, m.ok, m.content.includes('nicht mehr ausgeführt')])).toEqual([['tool', 'c2', false, true]])
+    expect(h.sessions.get('chat-a')!.messages.slice(0, 4)).toEqual(a.messages) // gespeichert, nicht nur für diesen Auftrag
+    // vollständiger Verlauf: nichts kommt dazu
+    h.sessions.set('chat-b', { ...newSession('chat-b'), messages: structuredClone(a.messages) })
+    expect((await run('chat-b')).messages).toEqual(a.messages)
+  })
+})

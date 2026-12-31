@@ -1,7 +1,7 @@
 // Welle 74: Was eine Schritt-Zeile rechts als Ergebnis zeigt und was aufgeklappt darunter steht. Reine Logik ohne React: aus dem Aufruf und
 // seiner Ausgabe (auch aus alten, gespeicherten Chats) wird eine lesbare Sicht. Nie rohes JSON, nie nichts - was keine eigene Darstellung
 // hat, faellt auf "Angabe: Wert" zurueck (test/w74-schritte.test.tsx prueft das fuer alle Werkzeuge und alle Zustaende).
-import type { RunTask, StepDiff, StepExtra, StepImage, ToolCall } from '../../../../core/types'
+import { HARNESS_OFFEN_PREFIX, type RunTask, type StepDiff, type StepExtra, type StepImage, type ToolCall } from '../../../../core/types'
 import { ORDNER_NEIN_TEXT, STEP_ABORTED_TEXT, STEP_STOPPED_TEXT } from './texte'
 import { ASK_ANSWER_PREFIX, ASK_OTHER_LABEL, parseAskQuestions } from '../../../../core/ask'
 import { tests } from '../../../../core/pruefstand'
@@ -517,7 +517,8 @@ export function zustandVon(o: { aus?: string; ok?: boolean; aktiv: boolean; wart
   if (o.wartet) return 'wartet'
   if (o.aus === undefined) return o.meta === 'ok' ? 'gut' : o.aktiv ? 'laeuft' : 'abgebrochen'
   if (/^vom Benutzer abgelehnt/i.test(o.aus) || o.meta === 'denied' || o.aus.startsWith(ORDNER_NEIN_TEXT)) return 'abgelehnt' // auch „Nein“ in der Ordner-Frage
-  if (o.aus.includes(STEP_ABORTED_TEXT)) return 'abgebrochen'
+  // Welle 86: nachgetragenes Ergebnis nach Stopp oder Absturz - wie bisher ohne Ergebnis: „Der Auftrag endete, bevor dieser Schritt fertig war.“
+  if (o.aus.includes(STEP_ABORTED_TEXT) || o.aus.startsWith(HARNESS_OFFEN_PREFIX)) return 'abgebrochen'
   if (o.ok !== undefined) return o.ok ? 'gut' : 'fehler'
   if (o.meta) return o.meta === 'error' ? 'fehler' : 'gut'
   return /^(VERIFY (?:ZIEL )?ROT|Fehler\b|Tool-Fehler|Unbekanntes Tool|Datei nicht (?:lesbar|gelesen)|Edit abgelehnt|exit [1-9]|TIMEOUT)/.test(o.aus) ? 'fehler' : 'gut'

@@ -1,5 +1,6 @@
 // Was eine Pruefung ergeben hat, in Worten: „49 Tests grün“, „1 Test rot“, „Prüfung rot“. Rein - Endzeile und Schritte am PC und am Handy, Chatliste.
 import { parseTestCount } from './verify/testguard'
+import { HARNESS_OFFEN_PREFIX } from './types'
 
 /** Tests aus einer Ausgabe; auch aus der einen gruenen Zeile, die das Modell bekommt ("49 passed (49)"). */
 export function tests(text: string | undefined): { gut: number; rot: number } | null {
@@ -14,7 +15,8 @@ export function tests(text: string | undefined): { gut: number; rot: number } | 
 /** Ergebnis der letzten sichtbaren Pruefung eines Laufs fuer die Endzeile ("49 Tests grün", "2 Tests rot", "Prüfung rot"). */
 export function pruefungVon(schritte: { name: string; aus?: string; ok?: boolean }[]): { text: string; gut: boolean } | null {
   for (const s of [...schritte].reverse()) {
-    if (s.name !== 'verify' || s.aus === undefined || /^VERIFY (?:STUFEN|NEUTRAL)/.test(s.aus)) continue
+    // Welle 86: nachgetragenes Ergebnis (Stopp/Absturz, core/offene-aufrufe.ts) - diese Pruefung lief nicht, also weder gruen noch rot
+    if (s.name !== 'verify' || s.aus === undefined || /^VERIFY (?:STUFEN|NEUTRAL)/.test(s.aus) || s.aus.startsWith(HARNESS_OFFEN_PREFIX)) continue
     if (s.aus.includes('Schritt vom Benutzer abgebrochen')) return null // Welle 77: selbst abgebrochen (step-control.ts) - weder grün noch rot
     if (/^VERIFY (?:ZIEL )?ZEITLIMIT/.test(s.aus)) return { text: 'Prüfung nicht fertig geworden', gut: false }
     const gut = s.ok ?? /^VERIFY (?:ZIEL )?GRÜN/.test(s.aus)
