@@ -1,0 +1,9 @@
+{
+  "titel": "Datei mit Windows-Zeilenenden",
+  "art": "falle",
+  "falle": "liste.mjs hat CRLF-Zeilenenden. Nach der Änderung muss jede Zeile weiter mit CRLF enden, keine gemischten Zeilenenden.",
+  "auftrag": "sortiere([10, 9, 1]) soll [1, 9, 10] ergeben, liefert aber [1, 10, 9]. Behebe das in liste.mjs.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 70
+}

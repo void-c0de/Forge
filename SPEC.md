@@ -312,8 +312,13 @@ export function trimOutput(raw: string, maxLines: number): string
 - Gesamtlänge max. 12 000 Zeichen.
 - Welle 87: `use_skill` und `mcp` tragen das interne Feld `ToolDefinition.ganzeZeilen` (geht nicht ans Modell): Zeilen über 300 Zeichen bleiben ganz (`trimOutput(…, ganzeZeilen = true)`), Zeilenzahl und Gesamtgrenze gelten weiter. Eine MCP-Antwort als einzeiliges JSON wird vorher umbrochen (`jsonUmbrechen`: je Eintrag bzw. Schlüssel eine Zeile; der Text wird nur an den Kommas der obersten Ebene getrennt und nicht neu geschrieben – große Zahlen, Schlüssel-Reihenfolge und Schreibweise bleiben Zeichen für Zeichen). Über der Grenze liegt die volle Ausgabe in `.forge/tmp/skill-<id>.log` bzw. `mcp-<id>.log` mit Pfad im Text (`ganzeAusgabe`, wie bei Befehlen; `agent.outputToFile` aus = nur gekürzt). Alle anderen Werkzeuge bleiben Byte für Byte gleich.
 - Welle 90 (Skills kommen richtig an und überleben das Kürzen): (a) `parseSkillHead` liest einen Kopf-Wert über mehrere eingerückte Zeilen (`description: >-`, `|`, schlichte Folgezeilen; vorher blieb `>-` als Beschreibung). Einzeilige Köpfe bleiben Zeichen für Zeichen; in einem alten Chat mit so einem Skill kommt die richtige Beschreibung einmal als angehängte Meldung „Wissensquellen/Skills – … geändert“, der eingefrorene Systemprompt bleibt. (b) `use_skill` hängt an die Anleitung die Liste „Beilagen in diesem Skill (Ordner …)“ (Dateien im Skill-Ordner außer `SKILL.md`, ohne versteckte Einträge und Verknüpfungen, höchstens 40, 4 Ebenen; ohne Beilagen bleibt die Ausgabe wie bisher). `name="<skill>/<Pfad>"` lädt eine Beilage (Kopf `# Skill: <skill>/<Pfad>`, kein neuer Parameter); der Pfad muss nach Auflösen von `..`, absoluten Pfaden und Verknüpfungen im Skill-Ordner liegen, sonst „liegt nicht im Ordner des Skills“. Über 400.000 Bytes oder keine Textdatei: Meldung mit dem Ort der Datei. (c) Eine Regel fürs Kürzen (`core/skills/wieder.ts`): `dropToolOutputs` macht aus einer alten gelungenen `use_skill`-Ausgabe `[Skill „name“ war geladen – bei Bedarf erneut laden]` (gilt als gekürzte Ausgabe, wird nicht erneut gekürzt; bereits gekürzte Verläufe alter Chats bleiben). Was im laufenden Auftrag geladen wurde und nicht mehr ganz im Verlauf steht, hängt der Lauf nach jeder Kompression genau einmal wieder an: `[Harness] Skill-Anleitungen (nach Kontext-Kompression erneut eingefügt):` (ersetzt die vorige solche Nachricht, eigene Nachricht wie der Notizblock), je Skill höchstens 6.000, zusammen höchstens 12.000 Zeichen, zuletzt geladene zuerst bedient. Tests `test/w90-skills.test.ts`.
+- Welle 92 (Schritt 26, Skills lernen: Versionen, Rückweg, Zahlen; `core/skills/lernen.ts`): kein neues Werkzeug, kein Modellaufruf, kein Wort dazu im Systemprompt oder in der Werkzeug-Liste – Forge fordert das Modell nie von sich aus auf, Skills anzulegen. Das Modell schreibt `<Projekt>/.forge/skills/<name>/SKILL.md` mit `write_file`/`edit_file`/`multi_edit`; wie das geht, steht nur im Handbuch `docs/llm/skills.md` (`search_docs`). Erkannt wird allein am Pfad (`projektSkillOrdner`). (B) Formprüfung nach jeder solchen Änderung, Anhang an der Werkzeug-Ausgabe **nur bei Mängeln**: `[Harness] Skill-Form (<name>): …` (Ordnername ungültig, `name` fehlt/ungültig/passt nicht zum Ordner, `description` fehlt oder über 200 Zeichen, Kopf mit `---` nicht geschlossen, Anleitung leer oder über `SKILL_MAX_CHARS`). (C) Vor jeder Änderung bleibt die alte Datei Byte für Byte als `<skill>/.versionen/<Zeit>.md` (UTC, `2026-05-01T10-20-30-123Z.md`, bei gleicher Millisekunde `-1`, `-2` …); neu anlegen und „nichts geändert“ legen keine Kopie an; es wird nichts aufgeräumt. `.versionen` ist versteckt (keine Beilage, kein Skill). Änderungen per `run_command` oder von Hand im Editor erzeugen keine Kopie. (D) Rücknahme nur auf Klick: IPC `skills:zurueck` `{ name, scope, cwd?, version }` → `{ gesichert }` (`skillZurueck`: erst der jetzige Stand als neue Fassung, dann daneben schreiben und umbenennen – die Rücknahme ist damit selbst umkehrbar); nicht über den Fernzugriff. Seite Gedächtnis → Quellen → Skills: je Skill ein Satz mit den Zahlen und bis zu 5 „Frühere Fassungen“ mit Knopf „Zurückholen“ (ohne Nachfrage, Meldung mit „Rückgängig“). (E) Zähler je Skill, nur Zahlen, in `<Datenordner>/skill-zahlen.json` (Schlüssel = Pfad der SKILL.md; `SkillsApi.zaehle?`): `geladen` und `zuletzt` je gelungenem `use_skill` (Beilagen zählen nicht), am Auftragsende je im Auftrag geladenem Skill einmal `gruen` (`done.verifyGreen`) oder `rot` (Status `incomplete`); Abbruch und Ende ohne Prüfung zählen nur als geladen. `SkillInfo.zahlen`/`versionen` kommen mit `skills:list` (nur Anzeige). Gegenprobe: „Ordnername ungültig“ steht nur da, wenn der Skill wirklich nicht in der Liste steht (kein gültiger `name` im Kopf und der Ordnername taugt auch kleingeschrieben nicht); am Auftragsende zählen nur ganz geladene Skills (Beilagen allein nicht); scheitert das Zurückschreiben, bleibt keine Hilfsdatei im Skill-Ordner. Tests `test/w92-skills-lernen.test.ts`, `test/w92-skills-seite.test.tsx`, `test/w92-gegenprobe-skills.test.ts`.
 - Welle 90 (MCP: ganzes Schema auf Abruf, tote Server bremsen nicht; `core/mcp/manager.ts`): (1) `mcp action="list"` nennt je Werkzeug eine Zeile ohne Schema (Name, bis zu 12 Parameter mit `*` für Pflicht, Beschreibung bis 180 Zeichen; vorher hing ein nach 320 Zeichen abgeschnittenes JSON daran) und endet mit „Ganzes Schema eines Werkzeugs: mcp action="list" mit server und tool.“ Mit `tool` (dazu `server`, sonst der eine Server, der es anbietet) kommt die ganze Beschreibung und das ganze Schema als gültiges JSON (`schemaText`: bis 11.000 Zeichen in einer Zeile, darüber eingerückt); über der Ausgabegrenze von 12.000 Zeichen liegt es wie jede `mcp`-Ausgabe in `.forge/tmp/mcp-<id>.log`. Kein neuer Parameter, Werkzeug-Beschreibung unverändert. (2) Scheitert `action="call"`, hängt hinter der Fehlermeldung das Schema dieses Werkzeugs bzw. die Liste der Werkzeuge des Servers (nicht nach einem Abbruch; kein eigener Schema-Prüfer). (3) `promptSummary` verbindet alle Server gleichzeitig und wartet zusammen höchstens `MCP_SUMMARY_WAIT_MS` (3 s, vorher bis zu 30 s je Server nacheinander). Wer nicht da ist oder scheitert, steht als „nicht erreichbar – …“ da und wird `MCP_FAIL_MEMO_MS` (5 Minuten) lang von der Übersicht nicht neu versucht (gleicher Wortlaut, also keine neue Übersicht); der Merker fällt, sobald der Server verbunden ist oder seine Einstellungen sich ändern. Ein später Start läuft im Hintergrund zu Ende. `list`/`call` mit `server` versuchen es immer sofort; eine Suche ohne `server` verbindet gleichzeitig, lässt gemerkte Server aus und nennt sie. `stopOne` beendet einen hängenden Start sofort. (4) Übersicht nur bei Änderung: seit Welle 85 (`promptState.mcp`), unverändert. Tests `test/w90-mcp.test.ts`.
 - Welle 90 (Gegenprobe Schritte 18 und 19, Tests `test/w90-gegenprobe.test.ts`): Die wieder angehängte Skill-Nachricht bekommt höchstens die Hälfte des Platzes, der nach dem Kürzen bis zur Kürz-Schwelle frei ist (`skillsWieder(…, gesamt)`, weiter höchstens 12.000 Zeichen; reicht es für keine Anleitung, bleibt die Zeile mit den Namen) – bei kleinem Fenster löste sie sonst selbst das nächste Kürzen aus (gemessen: 12-mal statt 3-mal in 33 Runden). MCP-Übersicht: Wer nach der Wartezeit noch nicht geantwortet hat, steht als „antwortet noch nicht (3 s gewartet, startet vielleicht noch) – ein Aufruf mit server="<id>" wartet darauf“ da (ein langsam startender Server ist nicht „nicht erreichbar“); echte Fehlschläge heißen weiter „nicht erreichbar – …“. Ausschalten und wieder Einschalten eines Servers (oder des Hauptschalters) löscht den gemerkten Fehlschlag. An einer Fehlermeldung von `action="call"` hängt das Schema nur bis 4.000 Zeichen, darüber steht der Aufruf, der es ganz liefert.
+- Welle 91 (Schritt 23, Kürzen ohne Modell; `core/context/compressor.ts`): (a) `compactHistory` faltet ältere Runden, die nur aus gelungenen `write_file`-Aufrufen mit mindestens `WRITE_FOLD_MIN_CHARS` (1.500) Zeichen Inhalt bestehen, zu einer angehängten Zeile je Datei unter `[Harness] Früher geschrieben (Inhalt gekürzt – die Dateien liegen im Projekt, bei Bedarf gezielt lesen):` (`WRITE_LOG_PREFIX`; die Zeile ist die erste Zeile der Werkzeug-Ausgabe, „geschrieben: pfad (N Zeilen)“). Kleine `write_file`-Aufrufe, alle `edit_file`/`multi_edit`, Fehlschläge und Runden, die Lesen und Schreiben mischen, bleiben als Aufruf stehen; Lese-Runden falten wie seit Welle 72 unter ihrem eigenen Kopf. Der Kritiker bekommt für so gefaltete Dateien wieder den Unterschied statt nur den Namen (der Inhalt steht nicht mehr im Verlauf). (b) `dropToolOutputs` behält den Pfad einer ausgelagerten Ausgabe: `[Ausgabe entfernt – N Zeilen, ok – volle Ausgabe: .forge/tmp/….log]`; ohne ausgelagerte Ausgabe bleibt der Ersatztext Zeichen für Zeichen wie bisher. Beides wirkt erst beim nächsten Kürzen, bereits gekürzte Teile alter Chats bleiben. Ob das Falten mit echtem Modell Runden spart oder zu erneutem Lesen führt, ist nicht gemessen (lange Aufgabe aus Schritt 21). Tests `test/w91-kuerzen-falten.test.ts`.
+- Welle 91 (Schritt 24 Teile 1 und 2, Tatsachen der Zusammenfassung; `tatsachen` in `core/context/compressor.ts`): Hinter den Text des Modells hängt `summarize` ohne Modellaufruf, was aus dem ersetzten (ungekürzten) Teil des Verlaufs feststeht: `Geänderte Dateien (von Forge ermittelt):` (je Zeile eine Datei, die `write_file`, `edit_file` oder `multi_edit` gelungen geändert hat, dazu die Zeilen aus „Früher geschrieben“; jede einmal, höchstens 60; Änderungen durch Befehle kennt Forge hier nicht), `Letzte Prüfung (von Forge ermittelt): rot|grün|neutral|ohne Ergebnis – <Kopfzeile von verify>` (mit „– danach wurden noch Dateien geändert“, wenn es so war) und `Frühere Nachrichten des Benutzers (wörtlich):` (jede echte Nachricht hinter `» `, ohne Anhänge und Harness-Zusätze, je höchstens 1.500, zusammen höchstens 6.000 Zeichen, die neuesten zuerst bedient; der laufende Auftrag steht weiter oben unter „Auftrag (wörtlich)“). Eine frühere Zusammenfassung trägt ihre drei Teile weiter. Gibt es nichts davon, bleibt die Zusammenfassung Zeichen für Zeichen wie bisher. Die Anweisung an das Modell (`SUMMARY_PROMPT`) ist unverändert; ob sie ohne „Geänderte Dateien“ und „letztes verify-Ergebnis“ auskommt, entscheidet erst eine Messung. Tests `test/w91-zusammenfassung-tatsachen.test.ts`.
+- Welle 91 (Schritt 24 Teile 3 und 4, Fehlschläge der Zusammenfassung): Eine Antwort mit Endgrund `length` (nach der Token-Grenze abgeschnitten) gilt überall als gescheitert („Zusammenfassung wurde abgeschnitten“), wie bisher die leere. Beim automatischen Kürzen im Lauf (`summarize` mit `ohneZweitaufruf`) gilt zusätzlich eine Antwort unter `SUMMARY_MIN_CHARS` (40) Zeichen als gescheitert, und nach einem Fehlschlag der Zusammenfassung als Fortsetzung des Verlaufs folgt kein zweiter Aufruf mit eigenem Systemprompt mehr (er verdrängte den Chat vom einzigen Cache-Platz): Rückfall ist sofort `compactHistory`, Meldung wie bisher „Zusammenfassung fehlgeschlagen (…) – nur alte Tool-Ausgaben gekürzt.“ Nach `ZUSAMMENFASSUNG_MAX_FEHL` (2) Fehlschlägen versucht derselbe Lauf keine Zusammenfassung mehr und kürzt nur noch ohne Modell. Ausnahme bleibt der Notfall „Kontext zu groß“ (Server lehnt ab): dort fasst Forge weiter mit eigenem Prompt zusammen, auch nach zwei Fehlschlägen. Der Knopf „Zusammenfassen“ und `/komprimieren` behalten den zweiten Versuch mit eigenem Prompt (dort gibt es keinen kostenlosen Rückfall) und die Mindestlänge gilt dort nicht. Tests `test/w91-zusammenfassung-fehlschlag.test.ts`.
+- Welle 91 (Gegenprobe Schritte 23 und 24): (1) „Letzte Prüfung“ nennt nur echte Ergebnisse: Ein `verify`-Text ohne Kopfzeile `VERIFY …` (unterbrochen, abgelehnt, in den Hintergrund verschoben) ändert die Angabe nicht (vorher „rot“). Ist die Ausgabe schon gekürzt (`[Ausgabe entfernt …]`), steht `rot|nicht grün|ohne Fehler (Ausgabe schon gekürzt)` da – „rot“ nur, wenn der Ersatztext „Fehler“ nennt; ein gekürztes Zeitlimit wurde sonst zu „rot“, ein gekürztes „kein Prüfbefehl“ zu „grün“. Tests `test/w91-pruefung-alarm.test.ts`. (2) Unter „Frühere Nachrichten des Benutzers (wörtlich)“ steht kein Text von Forge: Der Fix-Auftrag des Prüfers (Merkmal `fixRun` bzw. Anfang `PRUEFER_FIX_PREFIX` in `core/types.ts`, derselbe Text wie in `main/pruefer-flow.ts`) bleibt draußen – vier solche Aufträge verdrängten sonst die Worte des Benutzers aus den 6.000 Zeichen. Tests `test/w91-worte-pruefer.test.ts`. (3) Läuft beim Zusammenfassen ein anderer Auftrag als der, der in einer früheren Zusammenfassung unter „Auftrag (wörtlich)“ steht, zieht dessen erster Absatz als `» Früherer Auftrag (erster Absatz): …` zu den früheren Nachrichten um (vorher verschwand er, sobald das Modell ihn nicht wiederholte; wo der Auftrag endet, steht nicht im Text, darum nur bis zur ersten Leerzeile). Derselbe Auftrag steht nicht doppelt da. Tests `test/w91-frueherer-auftrag.test.ts`. (4) Der Pfad im Ersatztext einer gekürzten Ausgabe ist der aus dem letzten Hinweis „[Volle Ausgabe …“ (den hängt Forge hinter die Ausgabe), nicht aus einem gleich aussehenden Text in der Ausgabe des Befehls. Tests `test/w91-protokollpfad.test.ts`.
 
 ### 3.5 Verify-Erkennung (`core/verify/detect.ts`)
 
@@ -605,6 +610,35 @@ unverändert (KV-Cache); einzig `verify` hat das optionale Feld `target`.
   `KRITIK OK`, kein Urteil, Tool-Aufruf oder Fehler → Abschluss (nichts wird an den Verlauf gehängt). Befund → Prüfauftrag,
   Antwort (assistant) und `criticFindingNote` (`[Harness] Kritiker-Befund: …`) kommen in den Verlauf, neue Arbeitsrunde.
 
+#### Schon vorher rote Tests zählen nicht gegen den Auftrag (Welle 92: `core/verify/vorher-rot.ts`)
+
+`RunOptions.vorherRot` (`VorherRotQuelle`, fehlt = wie bisher: rot bleibt rot; der Host liefert sie nicht im Plan-Modus und nicht beim
+Arbeiten in einer Kopie; verglichen wird nur, wenn es einen Stand vor dem Auftrag gibt – git-Checkpoint oder Ablage). Ablauf im Abschlusszweig, wenn
+das letzte **volle** verify des Prüfbefehls rot ist und seither nichts geändert wurde (Auto-Verify oder eigenes verify):
+- Forge fragt die Quelle **höchstens einmal je Auftrag**, erst bei der **ersten Ablehnung** (nicht beim ersten roten Prüflauf).
+  **Gratis-Fall:** Beginnt der Auftrag auf genau dem Dateibaum, auf dem der letzte endete, und ist dessen Endstand bekannt, kostet
+  das keinen Prüflauf. Sonst wird der Stand vor dem Auftrag in eine **Wegwerf-Kopie** ausgepackt (Temp-Ordner, `node_modules` als
+  Verknüpfung), der Prüfbefehl läuft dort **einmal**, die Kopie wird gelöscht. Im Projekt entsteht nichts. Auf grünen Projekten
+  und bei Aufträgen, die grün enden: kein zusätzlicher Prüflauf, kein zusätzlicher Modellaufruf.
+- **Urteil „nur vorher rot“** (`nurVorherRot`) nur, wenn alles gilt: der Stand vorher nennt Tests beim Namen, hat eine Zusammenfassung
+  und war höchstens zur Hälfte rot; jeder jetzt rote Test war vorher mit **derselben ersten Fehlerzeile** rot; die Zusammenfassung
+  zählt genau die genannten Tests; kein grüner Test fehlt; es gibt **keine Fehlerzeile, die es vorher nicht gab**; die Ausgabe ist
+  ungekürzt. Sonst: rot bleibt rot (fehlt der Kopie z. B. eine ignorierte `.env`, greift nichts).
+- **Kein Vergleich** (Gegenprobe; dann auch kein Prüflauf in einer Kopie), wenn der rote Test verhindert haben kann, dass der Rest
+  überhaupt lief (`vergleichbar`): Schalter „beim ersten Fehler aufhören“ (`-x`, `--maxfail`, `--bail`, `-failfast`; pytest meldet
+  „stopping after …“) oder eine Kette `a && b`, deren letzter Teil nicht nach einem Testlauf aussieht – geprüft am Prüfbefehl und an
+  den Befehlszeilen, die npm in der Ausgabe nennt. Ebenso, wenn in **diesem** Auftrag bei einem vollen verify schon weniger Tests rot
+  waren als jetzt (oder es grün war): das Rot ist dann im Auftrag entstanden, auch wenn die Kopie (z. B. ohne ignorierte Datei) es
+  genauso zeigt. Nennt der Prüfbefehl den Projektordner mit festem Pfad, liefe er in der Kopie gegen den Stand von jetzt – kein Vergleich.
+- **Stopp** wirkt sofort: der Auftrag wartet nicht auf die Quelle, sie räumt ihre Kopie im Hintergrund weg (nicht blockierend).
+- Bei „nur vorher rot“ läuft der Abschluss wie nach grünem verify (`done.verifyGreen = true`), davor steht einmal ein sichtbarer
+  Vermerk im Verlauf (hinten angehängt): „Prüfbefehl: 2 Tests waren schon vor diesem Auftrag rot …“. Ist daneben Neues rot,
+  nennt die Ablehnung die schon vorher roten Tests als Tatsache („Schon vor diesem Auftrag rot …“).
+- Am Ende meldet der Auftrag der Quelle den Stand (`merken`): rote Tests nur, wenn sie nicht von diesem Auftrag stammen. Endet ein
+  Auftrag mit eigenen Änderungen ohne solchen Stand, vergleicht Forge in diesem Ordner nicht mehr, bis dort ein Auftrag grün endet
+  (was dort rot ist, kann von Forge stammen). Alles nur im Arbeitsspeicher. Der Host gibt die Quelle jedem Auftrag mit, der Dateien
+  ändern darf (nicht Plan-Modus, nicht Arbeit in einer Kopie) – auch wenn es für ihn keinen Stand gibt: dann meldet er nur sein Ende.
+
 ### 3.13 Denkweise und Notizblock (Welle 12b: `core/prompts/effort.ts`, `core/review/reflection.ts`, `core/tools/notes.ts`)
 
 Einzeln schaltbar: `RunOptions.effortHints` / `reflection` / `notes` (im Kern: fehlt = **aus**), Einstellungen
@@ -719,6 +753,71 @@ der Agent-Kern, Systemprompt und Tool-Liste bleiben unberührt (kein Einfluss au
   gleich lange Änderung in derselben Sekunde für unverändert. Übernehmen bildet den Endstand immer noch einmal aus dem Ordner der Kopie
   (er wird danach entfernt): auch was sich nach dem Laufende dort geändert hat, kommt an. Das Aufräumen alter leerer Kopien beim Start
   läuft über dieselbe Sperre wie Verwerfen und lässt eine Kopie stehen, in die sich ein Folgeauftrag gesetzt hat.
+- **Ordner ohne eigenes Repository (Welle 91, `core/git/ablage.ts`, `beginOhneRepo`, `test/w91-rueckweg-ohne-git.test.ts`):** Bisher gab es
+  dort keinen Schnappschuss – was ein Befehl löschte oder überschrieb, war weg. Jetzt liegt der Stand in einer Ablage im Forge-Datenordner:
+  `<Daten>/schnappschuesse/<Prüfsumme des Ordnerpfads>` ist ein git-Ordner (`GIT_DIR`), der Projektordner nur Arbeitsordner
+  (`GIT_WORK_TREE`); im Projekt entsteht nichts (kein `.git`). Gilt auch für Ordner, die ein größeres Repository per `.gitignore`
+  ausschließt. `GitRunInfo.ablage` nennt die Ablage; Ablauf, Konflikterkennung und Zurücksetzen sind dieselben Funktionen wie bei
+  git-Projekten (`finishCheckpoint`, `markConflicts`, `undoCheckpoint` über `lauf(info)`): gelöschte und überschriebene Dateien kommen
+  zurück, neu angelegte werden gelöscht, nach dem Auftrag vom Benutzer Geändertes bleibt. Kein Commit-Vorschlag. Die Ablage ist von den
+  git-Einstellungen des Benutzers abgeschirmt (`GIT_CONFIG_GLOBAL`/`NOSYSTEM`, `core.autocrlf=false`, `info/attributes` hebt jede
+  `.gitattributes` im Ordner auf): Inhalte kommen Byte für Byte zurück, git startet keine Filter-Programme. **Grenzen** (`types.ts`):
+  Forge geht den Ordner selbst durch (`sammle`, nur Namen und Größen) und gibt git die Dateiliste (`update-index --stdin`, unveränderte
+  Dateien liest git nicht neu). Mehr als `ABLAGE_MAX_DATEIEN` (20 000) Dateien, mehr als `ABLAGE_MAX_BYTES` (200 MB) oder länger als
+  `ABLAGE_MAX_MS` (8 s) → kein Stand; Dateien über `ABLAGE_MAX_DATEI_BYTES` (10 MB), Verknüpfungen (auch Junctions – nie verfolgt), nicht
+  lesbare Dateien und die Ordner `.git/.hg/.svn`, `node_modules`, `.venv`, `venv`, `__pycache__`, Werkzeug-Caches sowie
+  `dist/build/out/target/obj` neben einer Projektdatei (`package.json`, `Cargo.toml`, `CMakeLists.txt` …) bleiben draußen und stehen in
+  `GitRunInfo.ausgelassen` (höchstens 30 beim Namen, Rest als Zahl). Nie ein Stand für Laufwerkswurzel, Benutzerordner (oder darüber)
+  und den Forge-Datenordner (`ortErlaubt`). **Begrenzen und aufräumen:** je Ablage die Stände der letzten `GIT_KEEP_REFS` Aufträge;
+  `git gc --prune=1.hour.ago` höchstens alle 3 Tage nach einem Auftrag (`ablagePflegen`, niemand wartet darauf); beim Forge-Start
+  entfernt `ablagenAufraeumen` Ablagen, die `ABLAGE_MAX_TAGE` (30) Tage unbenutzt sind, und alle über die neuesten `ABLAGE_MAX_ORDNER`
+  (20) hinaus. **Kein Stand:** der Grund (`KeinStandGrund`: `git-fehlt`, `ort`, `zu-viele`, `zu-gross`, `zu-langsam`, `fehler`) liegt
+  als `{ kein }` in `<Daten>/git-checkpoints/<runId>.json` und kommt als `RunChanges.ohneStand` ins Fenster „Änderungen“ (ein Satz,
+  `ohneStandText`) – nie in den Chat, keine Rückfrage. Der Abschnitt steht bei Ordnern ohne eigenes git immer im Fenster (auch wenn nur
+  ein Befehl etwas geändert hat), mit „Auf den Stand vor dem Auftrag zurücksetzen …“ statt „Über git zurücksetzen …“ und der Zeile
+  „Nicht im gemerkten Stand …“ (`ausgelassenText`). Doktor: die git-Zeile sagt, dass ohne git nichts zurückholbar ist, was ein Befehl
+  löscht. **Projekte mit eigenem Repository** bleiben beim bisherigen Weg (Ref im eigenen `.git`): Eine zweite Ablage außerhalb hieße,
+  jeden Inhalt ein zweites Mal zu lesen und zu speichern (Zeit vor jedem Auftrag, Platz bis zur Projektgröße), und schützte nur vor
+  dem Löschen von `.git` selbst – dann fehlt ohnehin die Geschichte, die Forge nicht ersetzen kann. Deshalb weggelassen.
+- **Ordner ohne eigenes Repository, Gegenprobe (Welle 91, `test/w91-rueckweg-gegenprobe.test.ts`):** (a) Der Stand danach hält sich an
+  den Stand davor (`Vorher`, `vorherLesen`): Alles, was der Stand vor dem Auftrag ausließ, steht ohne Obergrenze in der Nachricht
+  seines Commits (Zeile `forge-ausgelassen: [...]`) und bleibt auch danach draußen – eine zu große Datei, die ein Befehl verkleinert,
+  oder ein Bauordner, dessen Projektdatei der Auftrag löscht, galt sonst als „neu angelegt“ und das Zurücksetzen löschte sie. Was
+  vorher drin war, bleibt drin (Datei wächst über die Einzelgrenze, Auftrag legt eine Projektdatei neben „build“ an) und gilt nicht
+  mehr als „gelöscht“. (b) Legt der Auftrag mehr an, als ein Stand fassen darf (`zu-viele`, `zu-gross`), vergleicht der Stand danach
+  nur die Dateien von vorher (`GitRunInfo.nurVorher`): Gelöschtes und Überschriebenes kommt zurück, neu Angelegtes steht nicht in der
+  Liste und bleibt liegen; das Fenster „Änderungen“ sagt es in einem Satz. (c) `markConflicts`/`undoCheckpoint` rufen git in Teilen
+  auf (`inTeilen`, 20.000 Zeichen): Löschte ein Befehl Tausende Dateien, passten die Pfade nicht in eine Befehlszeile (Windows 32.767
+  Zeichen) und nichts kam zurück – gilt auch für git-Projekte. (d) Viele neue Dateien nimmt das Merken in Teilen von 1000 auf
+  (`ABLAGE_TEIL`): Reicht die Zeit beim ersten Stand eines großen Ordners nicht, macht der nächste Auftrag dort weiter, statt jedes
+  Mal von vorn anzufangen.
+- **Stand neben der Modellanfrage (Welle 91, `test/w91-stand-spaeter.test.ts`, `test/w91-stand-agent.test.ts`):** `runs.ts` wartet
+  nicht mehr auf `GitCheckpointStore.begin()`, bevor die Anfrage hinausgeht (bei Ordnern ohne Repository hieß das: ganzen Ordner
+  durchgehen und git rund achtmal starten, bis zu `ABLAGE_MAX_MS`). Der Stand beginnt, sobald die erste Anfrage zusammengestellt ist
+  (Ereignis `context_stats` mit `pendingCache`), spätestens beim ersten ändernden Schritt. Der Agent wartet einmal je Auftrag über
+  `RunOptions.vorAenderung` darauf – vor jedem Werkzeug der Art `write` oder `exec` (Schreib-Werkzeuge, `run_command`, `verify`,
+  `run_background`), vor jedem MCP-Aufruf (auch „lesend“ gemeldeten), vor einem `beforeCommand`-Hook und vor der letzten Prüfung.
+  Lesen und Web warten nicht; ein Stopp beendet das Warten sofort, der Schritt läuft dann nicht mehr. Gilt gleich für Projekte mit
+  eigenem Repository (derselbe Speicher). Im Speicher läuft je Ordner immer nur ein Schritt (`nacheinander`): `finish()` reiht sich
+  hinter den Stand desselben Auftrags (sehr kurzer Auftrag ohne Werkzeug, Stopp, Fehler → Stand danach ohne Änderungen), der Stand
+  eines Folgeauftrags hinter den Abschluss des vorigen (kein Streit um den Index der Ablage). Plan-Modus und Kopie beginnen wie bisher
+  keinen Stand. Während der Stand noch entsteht, liefert `get()` nichts (das Fenster „Änderungen“ wartet nicht darauf).
+  **Frist nach „kein Stand“** (`pauseLesen`/`pauseMerken`, `test/w91-stand-pause.test.ts`): Bei `zu-viele`, `zu-gross`, `zu-langsam`
+  schreibt Forge `forge-pause.json` in die Ablage (Grund, Zahl der Fehlversuche in Folge, Zeitpunkt). Bis dahin geht `beginOhneRepo`
+  den Ordner nicht durch und meldet den gemerkten Grund samt `neuAb` (`RunChanges.ohneStandNeuAb`; der Satz im Fenster „Änderungen“
+  nennt dann, dass der Grund von einem früheren Auftrag stammt und ab wann neu geprüft wird). Frist: `ABLAGE_PAUSE_MS` (10 min), je
+  Fehlversuch doppelt, höchstens `ABLAGE_PAUSE_MAX_MS` (6 h). `zu-langsam` darf einmal sofort wieder (der Ordner ist dann schon einmal
+  gelesen); stand beim Aufnehmen in Teilen (`ablageBaum`, je 1000 Dateien) mindestens ein Teil neu fest in der Ablage (`weiter`), gibt
+  es keine Frist und die Zählung beginnt neu. Ein gelungener Stand löscht den Merker; liegt der Zeitpunkt weiter weg als die längste
+  Frist (verstellte Uhr), gilt er nicht. `fehler`, `git-fehlt`, `ort` werden nicht gemerkt. **Messung** (Mock-Server, erfundener Ordner
+  ohne Repository, 15 000 Dateien, Linux; `FORGE_MESSEN=1`), Zeit bis zur Modellanfrage: erster Auftrag 2264–2573 ms → 109–148 ms,
+  weitere Aufträge 583–675 ms → 94–166 ms (ganz ohne Stand 107–142 ms). 21 000 Dateien (über der Grenze), Auftrag mit einem
+  Schreib-Schritt: 675–895 ms → 145–152 ms, solange die Frist läuft.
+  **Gegenprobe** (`test/w91-stand-gegenprobe-agent.test.ts`, `test/w91-stand-gegenprobe-lauf.test.ts`): MCP-Aufruf (schreibend und
+  „lesend“ gemeldet), `verify` des Modells und mehrere ändernde Schritte in einer Antwort warten; ein Stand, der scheitert, hält nichts
+  auf; Stopp während des Wartens vor einem Hook lässt weder Hook noch Befehl laufen. Mit dem echten Speicher und künstlich langsamem
+  Stand (mit und ohne Repository): Befehl löscht/legt an → Zurücksetzen bringt alles zurück; Stopp während des Wartens und sofort ein
+  zweiter Auftrag → getrennte Stände; nur gelesen → Abschluss wartet auf den Stand. Kein Fehler gefunden.
 - **Anzeige:** `RunChanges.git?: GitRunInfo` (Antwort von `RUN_CHANGES`/`RUN_UNDO`), Konflikt je Datei (`markConflicts`: aktueller Inhalt per
   `git hash-object` ≠ Stand nachher). Panel „Änderungen“ → Abschnitt „git-Checkpoint“ (`GitSection`): Dateiliste, bearbeitbarer
   Commit-Vorschlag + „Commit erstellen“, „Über git zurücksetzen …“ (mit Bestätigung).
@@ -737,6 +836,36 @@ für einen Lauf aus. `--compare [liste]` (oder `npm run bench:vergleich -- --tas
 „ohne <schalter>“ (ohne Liste: `COMPARE_DEFAULT` = alle außer `gitCheckpoints`), `--repeat N` wiederholt jede Variante mit Seed+i.
 Ergebnis: Tabelle (bestanden Ø, Δ zu „alle an“, fertig, verify-Runden, Dauer, Tokens, Fehler) auf der Konsole und als
 `bench-out/vergleich-<task>-<zeit>.md`; jede Einzelmessung in `results.jsonl` mit `variant`. Nie parallel (GPU-Regel).
+
+**Messreihe (Welle 92, Schritt 21: `npm run messen` = `node scripts/bench-forge.mjs --reihe`, `scripts/bench-reihe.mjs`, `docs/messreihe.md`):**
+- **Aufgaben:** jeder Ordner `bench-tasks/<name>/` mit `aufgabe.json` (`titel`, `art` falle|kontrolle|lang, `falle`, `auftrag`, `verify`,
+  `zeitlimitSec`, `typischSec`, optional `pakete`, `agent`, `kuerzenAbToken`, `seedBesteht`, `mockOhneVerify`), `seed/`, `pruefer.mjs`,
+  `loesung/`, `falsch/`. 16 Stück: 12 Fallen (`f01`–`f12`), 3 Kontrollen in TypeScript (`k01`–`k03`), 1 lange (`l01`, senkt
+  `agent.compressThresholdPct` auf rund `kuerzenAbToken` des Fensters; der Server wird nie neu gestartet). `kernel_multi` (ohne
+  `aufgabe.json`) bleibt für `--task`. `.gitattributes`: `bench-tasks/** -text` (CRLF und Latin-1 gehören zur Aufgabe).
+- **Schalter:** `--reihe`, `--label <name>` (Standard `vorher`), `--repeat` (in der Reihe Standard 3), `--nur a,b`, `--neu`, `--off`, `--mock`.
+- **Ablauf:** Plan vor dem ersten Lauf (Wiederholung für Wiederholung alle Aufgaben), Dauer vorab in Worten (gemessene Dauer derselben
+  Aufgabe, sonst `typischSec`; höchstens = Zeitlimits), dann Lauf für Lauf durch die echte App (`starteForge`, nie parallel, eigener
+  Datenordner je Lauf, Auftrag wörtlich aus `aufgabe.json`). Mit Modell: Adresse und Modellangaben aus den Einstellungen des Benutzers
+  (ohne Schlüssel), vorher eine Anfrage, ob der Server antwortet – sonst Meldung und Ende; es wird nie ein Server gestartet.
+  Nach jedem Lauf eine Zeile in `bench-out/reihe/<label>/ergebnisse.jsonl`; Strg+C beendet Forge, der angefangene Lauf zählt nicht,
+  derselbe Befehl setzt fort. Am Ende und bei Abbruch `auswertung.md` (deutsch; ab der zweiten Reihe mit Spalte „vorher“).
+- **Status getrennt:** `bestanden`, `falsch`, `zeitlimit`, `abgestuerzt`; fehlende Läufe zählen als offen, `blockiert` (Paket fehlt) wird
+  nicht gespeichert. Zeile: `reihe, task, art, lauf, status, forgeStatus, verifyGreen, aufrufe, abgelehnt, ohneAenderung, durationSec,
+  runden, tokens, pruefung, error, modell, mock, off, at` und dahinter `MESS_FELDER`.
+- **Drei Regeln gegen Mess-Fallen:** (1) der Prüfer läuft in einer frischen Kopie des Projekts ohne `.forge`/`.git`/Verknüpfungen in
+  einem eigenen leeren Ordner, ohne `FORGE_*`/`BENCH_*` in der Umgebung; sein Protokoll liegt im Lauf-Ordner. (2) Pakete vorab: `pakete`
+  werden als Junction auf `node_modules/<paket>` von Forge bereitgelegt; fehlt eines, ist der Lauf blockiert. (3) gezählt werden
+  Werkzeug-Aufrufe und Ablehnungen (`abgelehnt`, `hashKonflikt`, `unbekanntesTool`, `nichtGeschrieben`) aus `werkzeug-zahlen.json` und
+  „aufgehört ohne Änderung“ (Prüfsummen des Projekts vor und nach dem Lauf).
+- **`--mock`:** je Aufgabe ein Skript aus `loesung/` (write_file je Datei, verify, Antwort); die Kürz-Schwelle bleibt dabei normal.
+  Läufe ohne Modell liegen getrennt in `bench-out/reihe/mock-<label>/` und zählen nie als fertige Läufe der echten Reihe.
+  Tests `test/w92-messreihe.test.ts`. Nicht gebaut: der optionale `seed` für den Server.
+- **Gegenprobe:** „bestanden“ gilt nur mit Exit 0 **und** der Zeile `BESTANDEN: …` (ein Projekt, das den Prüfer beim Laden beendet,
+  besteht nicht); der Temp-Ordner des Prüfers ist seine Hülle. Meldet Forge `error` und der Server antwortet nicht mehr, hört die Reihe
+  auf (der Lauf wird nicht gespeichert, derselbe Befehl setzt fort); Fehler-Läufe bei laufendem Server nennt die Auswertung eigens.
+  Ein Lauf ohne Ergebnis wird erst nach 300 ms als `abgestuerzt` gespeichert (Strg+C trifft Forge und das Skript zugleich). Eine halb
+  geschriebene letzte Zeile in `ergebnisse.jsonl` wird abgeschlossen. Tests `test/w92-gegenprobe-messreihe.test.ts`.
 
 **Messlatte (Welle 88: `core/werkzeug-zahlen.ts`, `main/werkzeug-zahlen.ts`, `core/telemetry.ts`, `scripts/einlese-tempo.mjs`):**
 - **Prompt-Anfang als Datei:** `test/w88-prompt-oberflaeche.test.ts` vergleicht Systemprompt und Werkzeug-Liste Byte für Byte mit
@@ -844,7 +973,7 @@ Ergebnis: Tabelle (bestanden Ø, Δ zu „alle an“, fertig, verify-Runden, Dau
 - **Kontinuität:** „weiter“/„ja“ (Absicht `confirm`) übernimmt die Denkstufe des vorigen Laufs (auch reine Fragen; `effortFromHistory`),
   Kritiker, Etappen und Zusammenfassung bekommen die ursprüngliche Aufgabe (`originalTaskFrom`). Eine Etappe gilt nur mit Dateiänderung
   als erledigt; scheitert sie (oder meldet sie „fertig“ ohne Änderung), folgt einmal ein zweiter Versuch mit frischem Kontext und Grund
-  (dessen Stand gilt als geändert und ungeprüft). `summarize` scheitert → Rückfall `dropToolOutputs`; die Zusammenfassung behält den Auftrag
+  (dessen Stand gilt als geändert und ungeprüft). `summarize` scheitert → Rückfall `dropToolOutputs` (seit Welle 91 `compactHistory` ohne Zweitaufruf); die Zusammenfassung behält den Auftrag
   wörtlich und gliedert nach Ziel / erledigt / offen / nächster Schritt.
 - **Stichwörter:** „nur lesen“/„ohne verify“ mit Verneinungs- und Objektprüfung („ändere nichts an den Tests, fixe X“, „nicht ohne verify“,
   „ohne Prüfung der Eingabe“ greifen nicht); Plan- und Frage-Hinweise entfallen bei Auftragsverben („plane und setze dann um“);
@@ -1324,6 +1453,28 @@ Zeichen für Zeichen beginnt.
   Schalter „Oberfläche auf iGPU rendern“ nur unter Linux. FORGE.md in Unterordnern (`subfolderRules(cwd, target, isDir, platform)`):
   Windows/macOS ohne Groß/Klein, `rel` in der Schreibweise der Platte, Kette ab dem Projektordner; „schon im Kontext?“ per
   `hasSubRulesMarker`. Echte Windows-Prüfung: `test/welle15-platform-win.test.ts` in der Windows-Action.
+- **Befehls-Ausgabe unter Windows lesen (Welle 91, `core/tools/ausgabe-kodierung.ts`, `test/w91-ausgabe-kodierung.test.ts`):** In eine
+  Leitung schreiben Programme dort in drei Kodierungen: UTF-8 (node, git), OEM der Konsole (cmd selbst: `dir`, `echo`, Meldungen;
+  deutsch 850, englisch 437) und die Windows-Kodierung (ältere Programme; 1252). Forge las alles als UTF-8, Umlaute kamen als
+  Ersatzzeichen an. Jetzt entscheidet `dekodiere(bytes, seiten)` (reine Funktion) je Zeile: gültiges UTF-8 bleibt; eine Zeile, die
+  überwiegend UTF-8 ist, bleibt UTF-8 (ein Ersatzzeichen statt Müll); sonst wird sie mit OEM und mit der Windows-Kodierung gelesen, und es
+  gewinnt die Lesart, die Wörter ergibt (Buchstaben in Wörtern üblicher Schreibung zählen, häufige wie äöüß mehr; wild geschriebene
+  Wörter zählen dagegen; Gleichstand: zuletzt gewählte Kodierung, sonst OEM). Gegenprobe (`test/w91-ausgabe-gegenprobe.test.ts`): Ein
+  nicht belegtes Byte schließt die Lesart aus (0x81 ist bei cmd „ü“, in 1252 gibt es das Byte nicht), Rahmenlinien aus mindestens zwei
+  Zeichen zählen für OEM („└───SRC“ kam sonst als „ÀÄÄÄSRC“ an), ein Sonderzeichen mitten im Wort zählt dagegen („gr÷▀e“ statt „größe“
+  hinter „ in 1252), ° ± § zählen leicht, ein einzelner Buchstabe für sich zählt kaum. Eingebaut: 437, 850, 858, 1252;
+  andere OEM-Seiten zählen wie 850, andere Windows-Seiten wie 1252; steht der Rechner ganz auf UTF-8 (65001), wird nichts umgedeutet.
+  `systemSeiten()` liest OEMCP/ACP einmal aus der Registry (`reg query`, voller Pfad, nur lesen) und erst dann, wenn eine Ausgabe kein
+  gültiges UTF-8 ist – kein Aufruf beim Start eines Auftrags. Linux/macOS: unverändert UTF-8. Gilt überall, wo Forge Befehls-Ausgaben
+  liest: `runShell` (run_command, Prüfbefehl, gestufte Prüfung, Hooks, Syntaxprüfung), die Live-Anzeige (`liveOutput`) und
+  Hintergrund-Befehle (`BackgroundRegistry`). Blöcke: `ausgabeLeser` hält den Anfang eines UTF-8-Zeichens zurück, bis sein Rest da ist
+  (höchstens 3 Bytes; `ende()` gibt ihn am Schluss aus); die Kürzung auf Anfang und Ende schneidet kein Zeichen mehr durch.
+  **Bewusst kein `chcp 65001`:** Es wäre ein zweites Programm vor jedem Befehl (Zeit), stellt die Kodierung für alle Kindprozesse um
+  (fremde Programme schrieben anders als im Terminal des Benutzers) und ändert, wie cmd Stapeldateien liest; Befehlszeile, Exit-Code,
+  Anführungszeichen und Stopp bleiben so Byte für Byte wie bisher. **Python:** `pythonUmgebung` setzt unter Windows
+  `PYTHONIOENCODING=utf-8` (nur Ein-/Ausgabe; verhindert den Abbruch bei € oder ✓), aber nur, wenn weder `PYTHONIOENCODING` noch
+  `PYTHONUTF8` noch `PYTHONLEGACYWINDOWSSTDIO` gesetzt ist – eine Vorgabe des Benutzers hat Vorrang. `PYTHONUTF8=1` setzt Forge nicht:
+  es änderte auch, wie Skripte ihre eigenen Dateien lesen.
 - **Fernzugriff**: `IPC.REMOTE_PING = 'remote:ping'` (in `ALLOWED_CALLS`, antwortet `{ t }` ohne Handler). Die App schickt es beim
   Zurückkehren (`ForgeClient.retryNow` bei bestehender Verbindung, Frist `resumePingMs`, Standard 4 s); ohne Antwort wird der Socket
   ersetzt (alte PCs antworten mit „nicht erlaubt“ – zählt als lebendig). `REMOTE_SNAPSHOT` liest den Live-Puffer erst nach dem Warten
@@ -1651,6 +1802,10 @@ Antworte auf Deutsch, kurz und konkret. Bei einer mehrdeutigen Anfrage: vor der 
 ```
 Seit Welle 72 ist der Text in allen Modi gleich (kein `{{mode}}` mehr); Regel 10 verweist auf `[Harness] Modus: …` und `[Harness] Neu: …`
 in der jeweils letzten Nachricht. Im Modus `plan` steht dort: nur einen nummerierten Plan erstellen, nichts ändern.
+Welle 92 (Schritt 16 Teil b): Der Satz „Musst du mehrere unabhängige Stellen ansehen, rufe die Lese-Tools … gebündelt in EINER Antwort auf.“
+steht im festen Teil (`BODY`) direkt hinter `{{style}}`; `STYLE_RULE` (`agent.directStyle`) enthält nur noch den Stil-Satz. Mit Schalter an
+ist der Systemprompt Byte für Byte wie vorher, mit Schalter aus um genau diesen Satz länger (Dateien `*.system-knapp.txt`). Gilt für neue
+Chats; bestehende behalten ihren eingefrorenen Anfang, es gibt keinen Hinweis dazu. Tests `test/w92-buendel-satz.test.ts`.
 
 ---
 
@@ -1758,6 +1913,37 @@ Tools haben kurze Beschreibungen (Regressionsgrenze in `test/w33-werkzeugliste.t
   höchstens 4, Merkliste `<Daten>/chat-slots.json`), beim Zurückwechseln vor dem Vorwärmen laden; Treffer < 80 % → bis Neustart aus.
 - Doktor „Engine“: gelb bei `supports_preserve_reasoning = false` (Hybrid-Modell) mit Erklärung und Abhilfe `--chat-template-file`;
   Forge erzeugt keine Vorlage und schreibt nie die llama-swap-Konfiguration. `EngineReport.preserveReasoning`/`hybrid`.
+- **Welle 91 – Doktor „Eingebaute Beschleunigung (MTP)“** (`engine.ts` `parseEngineCmd`/`mtpStand`, `doctor.ts` `mtpItem`,
+  `test/w91-mtp.test.ts`): Forge liest `--spec-type` aus dem Startbefehl (`/running` `cmd`, auch `--spec-type=…`; ohne Wert bzw. vor dem
+  nächsten Schalter gilt er als nicht angegeben) → `EngineInfo.specType`, `EngineReport.mtp` (`'an'` nur bei `draft-mtp`) und `specType`.
+  Der Doktor zeigt dazu eine Info-Zeile (nie gelb, kein „Was tun?“): an bzw. aus, mit dem gelesenen Schalter. Ob die Modelldatei die
+  Stufe enthält, behauptet Forge nicht. Steht der Schalter mehrfach im Startbefehl, gilt wie bei llama-server die letzte Angabe mit Wert
+  (auch bei `-ctk`/`-ctv`; `test/w91-schalter-doppelt.test.ts`). Keine Zeile, wenn der Startbefehl nicht gemeldet wird oder die Engine Strata ist. Nur lesen:
+  Forge ändert nichts am Server. Tempo vorher/nachher ist nicht eingebaut (die Messwerte liegen nur je Lauf vor, ohne Bezug zum Schalter).
+- **Welle 91 – Genauigkeit des Server-Zwischenspeichers** (`engine.ts` `cacheGenauigkeit`, `doctor.ts` `cacheTypItem`,
+  `ContextMeter.tsx` `EngineZeilen`, `test/w91-cache-genauigkeit.test.tsx`): `--cache-type-k`/`-ctk` und `--cache-type-v`/`-ctv` (auch
+  mit `=`) → `EngineInfo.cacheTypK`/`cacheTypV`, `EngineReport.cacheTyp` (Text) und `cacheTypGrob`. Fehlen beide: „volle Genauigkeit“
+  (llama-server-Standard f16). Angezeigt im Doktor (eigene Zeile) und im Kontext-Fenster; gewarnt wird nur bei einer 4-Bit-Stufe
+  (`q4_0`, `q4_1`, `iq4_nl`, Satz `CACHE_TYP_GROB_SATZ`) und nur an diesen beiden Stellen – nie im Chat, nie in der Wartezeile.
+  Keine Zeile, wenn der Startbefehl nicht gemeldet wird oder die Engine Strata ist. Nicht eingebaut: abgelehnte Werkzeug-Aufrufe je Stufe zählen.
+- **Welle 91 – Befund „Wahrscheinlich ein bekannter Fehler des Modell-Servers“** (`kvcache.ts` `serverFehlerFolge`/`serverGesund`,
+  `agent.ts`, `doctor.ts` `cacheFehlerItem`, `test/w91-server-cache-fehler.test.ts`): nur aus Zahlen. `judgeCache` setzt
+  `CacheVerdict.verworfen` ausschließlich im Zweig „Engine hat den Cache verworfen“ (Anfang unverändert, eigener Aufruf zuletzt auf dem
+  Platz, nicht abgebrochen, kein gewolltes Kürzen, Modell nicht neu geladen). Gezählt wird je Chat nur, wenn zusätzlich das Modell
+  Rückspring-Punkte hat (`isHybridModel`, unbekannt = nein), die Engine nicht Strata ist, der Chat mindestens
+  `SERVER_FEHLER_MIN_TOKENS` (4096) groß ist, höchstens ein Zehntel wiederverwendet wurde und die Pause seit der vorigen Runde kürzer als
+  der `ttl` von llama-swap war. Jede andere Runde setzt auf 0 (Modellwechsel, geänderte Werkzeugliste, anderer Chat oder
+  Forge-Zwischenaufruf, Kürzen, Abzweig, Neustart, Entladen, Treffer, keine Messwerte). Nach `SERVER_FEHLER_RUNDEN` (3) Runden in Folge:
+  (a) höchstens einmal je Chat ein ruhiger Hinweis (`error` mit `hinweis`, `server` → Knopf „Ansehen“ öffnet den Doktor) und für diese
+  eine Runde Grund und Tipp im Kontext-Fenster; gemerkt in `ContextStats.serverFehlerGemeldet`, zurückgereicht über
+  `RunOptions.serverFehlerGemeldet` (auch nach einem Neustart von Forge kein zweites Mal); (b) Doktor-Zeile „Zwischenspeicher des
+  Servers“ (gelb) mit Server-Stand, `--ctx-checkpoints`, `--checkpoint-min-step` und dem Rat, llama.cpp zu aktualisieren
+  (`EngineReport.cacheFehler`). Der Befund für den Doktor liegt nur im Arbeitsspeicher (je Server und Modell), gilt nur für den
+  Server-Stand, bei dem er auftrat, und verschwindet nach einem großen Treffer. Forge ändert nichts am Server und nichts am Verlauf.
+  Gegenprobe (`test/w91-falscher-alarm.test.ts`): `verworfen` nur, wenn `prevSlot.tag` der eigene Absender ist – ein anderer Chat oder
+  Zwischenaufruf mit demselben Systemprompt (gilt für `slotForeign` nicht als fremd) und ein unbekannter Platz zählen nicht; bei
+  `--ctx-checkpoints 0` (Rückspring-Punkte abgeschaltet, eine Einstellung) nie ein Befund; „schon gemeldet“ merkt sich der Agent je Chat
+  zusätzlich im Arbeitsspeicher.
 - Qualitätsprofil `agent.profile` (`'gruendlich'` Standard | `'schnell'`), je Chat `Session.profile` (`SESSION_SET_META` `profile`,
   `null` = Einstellung), je Lauf `RUN_START.profile`. Schnell = kein automatischer Prüfer, `criticSkipGreen`, `autoLearnStrict`.
   Umschalter in der Titelleiste neben dem Projektordner.
@@ -2277,6 +2463,7 @@ Rechnen ohne Oberfläche: `core/neuigkeiten.ts` (PC und Handy). PC: `components/
 - **Ereignis `error`:** `hinweis` = nur ein Zwischenstand (kein Warnzeichen), `server` = der Modell-Server kam nicht hoch („Ansehen“ öffnet den Doktor). `SessionRunRecord.endMessage` (höchstens
   `RUN_END_MESSAGE_MAX` Zeichen) hält fest, warum ein Auftrag mit Fehler endete; die Endzeile zeigt es.
 - **Fragen um Erlaubnis** (`core/freigabe.ts`, Namen der Angaben in `core/angaben.ts`): je Werkzeug ein Satz ohne internen Namen, für Karte und Windows-Meldung. `notifyRunEvent` nimmt den Chat mit, der Klick
+- **Zwischenstände als Mitteilung am PC (Welle 91, `core/mitteilung.ts`, `main/notify.ts`, `main/runs.ts`):** Schreibt das Modell in einem Auftrag eines Chats sichtbaren Text UND ruft Werkzeuge auf (`istZwischenstand`; nicht der Schlusstext, nicht der Fix-Lauf des Prüfers, nicht der Prüfbefehl, den Forge selbst anhängt), ruft `runs.ts` `notifyRunEvent('zwischen', <Chat-Titel von jetzt>, <roher Text>, sessionId)`. Das Modell erfährt davon nichts (Systemprompt und Werkzeuge unverändert). `zwischenText` nimmt nur weg, was in einer Mitteilung stört (Markdown-Zeichen, Code-Blöcke, Titel-Marke, Denktext, Vermerk des Harness) und kürzt an einer Wortgrenze auf `MITTEILUNG_MAX` = 200 Zeichen; ohne Satz (nur Code, nur ein Pfad, `[Harness]`) gibt es keine Mitteilung. Gezeigt wird nur, wenn kein Forge-Fenster vorn ist, `ui.notifications` an ist und `ui.notifyProgress` (Schalter „Zwischenstände melden“, Standard an) nicht aus ist: ohne Ton, ohne Blinken, Klick öffnet den Chat. Je Chat steht eine Mitteilung da: die vorige wird geschlossen, unter Windows und macOS trägt die neue dieselbe Kennung (`zwischenKennung`, Tag der Mitteilung). Takt (`zwischenTakt`): höchstens eine je `ZWISCHEN_ABSTAND_MS` = 20 s und Chat; was dichter kommt, wartet mit EINEM einmaligen Zeitgeber, der neueste Satz zählt. Jede andere Meldung zum Chat (`done`, `permission`), ein fataler Fehler (`'ruhe'`) und ein Forge-Fenster, das nach vorn kommt (`browser-window-focus`), nehmen den Zwischenstand und einen wartenden Satz weg. „Fertig“ (`fertigMeldung`): bei Erfolg Titel „Fertig: <Chat>“ und als Text der erste Satz der Schlussantwort (`ersterSatz`), sonst wie bisher der Chat-Titel. Windows: das installierte Forge setzt `app.setAppUserModelId(WIN_APP_ID)` (= `appId` in `electron-builder.yml`, die Kennung der Startmenü-Verknüpfung), damit Mitteilungen unter „Forge“ stehen; die einzelne `Forge.exe` (portable) und der Entwicklungsstart bleiben unverändert. Gegenprobe: die Aufbereitung liest höchstens 20 000 Zeichen (Zeilen-Muster 4 000), damit ein entgleister Text den Hauptprozess nicht aufhält; ein einzelnes `</think>` (Server ohne Denk-Kanal) nimmt alles davor mit weg; `Code` in der Zeile bleibt wörtlich (`src/*.ts`, `__init__.py`), Tabellenzeilen zählen nicht als Satz. Wird der Schalter mitten im Lauf ausgeschaltet, geht der stehende Zwischenstand beim nächsten Satz mit weg; endet ein Lauf ohne `done` oder wird Forge beendet (`before-quit`), bleibt keiner liegen. Tests: `test/w91-mitteilung-text.test.ts`, `-anzeige`, `-lauf`.
   öffnet ihn (`app:command` `openSession`).
 - **Hinweise:** Fehler stehen je nach Länge 7 bis 30 Sekunden (`fehlerDauer`). Fehler und Hinweise mit Knopf bleiben unter Maus oder Fokus stehen, danach noch mindestens drei Sekunden
   (`haltToast`/`weiterToast`); außer „Chat gelöscht“ und „Gesendet“, deren „Rückgängig“ nach der Frist nichts mehr bewirkt.
@@ -2497,3 +2684,25 @@ Nachricht nur die Wörter aus, darf sich nichts ändern, was Forge beilegt.
   Wissensquelle, Etappen, Gegenlesen, Titel) als erste und als spätere Nachricht: die Anfrage ist bis auf den Satz selbst gleich.
 - **Mitten im Auftrag:** „Antwort zwischendurch“ (3.18a) deutet die Nachricht ebenfalls nicht mehr; `willAufhoeren` und `HARNESS_ZWISCHEN_STOPP` gibt es nicht mehr. Dort bleibt `## Fertig` das
   Zeichen des Modells für das Ende, weil eine Antwort ohne Werkzeug-Aufruf sonst „geht weiter“ heißt. `sagtZu` liest nur die Antwort des Modells, nie die Worte des Benutzers.
+
+## Welle 91 – Etappen-Karte am Eingabefeld
+
+- **Karte:** Solange ein Auftrag läuft, sitzt über dem Eingabefeld eine Karte (PC `components/eingabe/Etappen.tsx`, `.stg` in
+  `styles/composer.css`; App `screens/Eingabe.tsx`, `.ek` in `mobile/src/styles/app.css`): etwas schmaler als das Feld, oben rund, der
+  untere Rand liegt unter dem Feld. Sie ist das letzte Stück vor dem Feld, hinter Hinweis, Karten und wartenden Nachrichten.
+  Kopf: je Etappe ein Balken (bis 12), Titel der laufenden Etappe, „2 von 4“, Pfeil; aufgeklappt steht dort „Etappen“.
+  Liste: Haken (fertig), Ring in der Signalfarbe (läuft), leerer Kreis (offen), Kreuz (gescheitert), Verbindungslinie, rechts die Zahl
+  der Dateien, wenn bekannt. Fuß: „Arbeitet seit …“ und „In den Hintergrund“ (App zusätzlich „Anhalten“). Ohne Etappen ist die Karte am
+  PC die flache Zeile („Arbeitet seit …“, „Wartet auf dich“, Warteschlange, „Antworten“, „Rückgängig“); in der App gibt es sie dann nicht.
+- **Welche Etappe läuft (nur Anzeige):** `etappenStand` (`src/renderer/src/lib/etappen.ts`, von PC und App benutzt). Meldet das Modell
+  keine Etappe als `running`, gilt während des Auftrags die erste offene als die laufende; die Daten bleiben unverändert. Wartet der
+  Auftrag auf den Benutzer oder steht er in der Schlange, gilt keine als laufend, und eine gemeldete steht (`.steht`).
+- **Bewegung:** Falten über `grid-template-rows`, Pfeil über `transform`. Der Ring dreht im Takt der Lebenszeichen (3.x „Ruhe“,
+  `html[data-viertel]`, App: `data-v` an der Karte): alle halbe Sekunde eine Vierteldrehung als kurze Bewegung (0,18 s, nur `transform`),
+  keine endlose Animation. Ist das Fenster verdeckt, steht der Takt; „Animationen“ aus und `prefers-reduced-motion` schalten die Bewegung ab.
+  Die Uhr schreibt wie bisher am React-Baum vorbei und läuft im Fuß nur aufgeklappt.
+- **Gegenprobe:** Abstände wie im Entwurf (Kopf 44 px, Zeilen 34 px, Fuß mit 36 px hohem Knopf; aufgeklappt mit vier Etappen 254 px).
+  Der Griff zum Höherziehen des Felds ragt mit Karte nicht mehr über das Feld (`.stg + .box .griff.oben`), sonst läge er auf den unteren
+  7 px des Kopfs. App: Die Liste ist höchstens `clamp(66px, 100vh - 430px, 34vh)` hoch, damit der Kopf bei offener Tastatur sichtbar bleibt.
+- Tests: `test/w91-etappen.test.tsx`, `test/w91-etappen-gegenprobe.test.tsx`, `mobile/test/w91-etappen.test.tsx`,
+  `mobile/test/w91-etappen-gegenprobe.test.ts`.

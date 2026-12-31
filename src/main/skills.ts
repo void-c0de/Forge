@@ -10,11 +10,19 @@ import { estimateTokens } from '../core/context/tokens'
 import { pathStartsWith } from '../core/platform'
 import { listProjects } from './sessions'
 import { ensureExampleSkill, listSkills, projectSkillsDir, readSkill } from '../core/skills/store'
+import { leseSkillZahlen, skillVersionen, skillZurueck, zaehleSkill } from '../core/skills/lernen'
 
 /** Globaler Skills-Ordner: %APPDATA%\Forge\skills (wird bei Bedarf angelegt). */
 export function skillsGlobalDir(): string {
   return join(dataDir(), 'skills')
 }
+
+/** Welle 92: Zaehler je Skill (nur Zahlen; Schluessel = Pfad der SKILL.md) im Datenordner. */
+export function skillZahlenDatei(): string {
+  return join(dataDir(), 'skill-zahlen.json')
+}
+/** Welle 92: so viele fruehere Fassungen nennt die Liste hoechstens je Skill (die uebrigen bleiben im Ordner liegen). */
+const VERSIONEN_ANZEIGE = 20
 
 export const skillsApi: SkillsApi = {
   list(cwd) {
@@ -30,6 +38,14 @@ export const skillsApi: SkillsApi = {
     } catch {
       return null
     }
+  },
+  zaehle(name, cwd, was) {
+    try {
+      const s = listSkills(skillsGlobalDir(), cwd ?? '').find((x) => x.name === name)
+      if (s) zaehleSkill(skillZahlenDatei(), s.path, was)
+    } catch {
+      // nur Zahlen
+    }
   }
 }
 
@@ -40,7 +56,21 @@ export function registerSkillsIpc(): void {
   ipcMain.handle(IPC.SKILLS_LIST, (_e, o: unknown) => {
     const { cwd } = CwdSchema.parse(o ?? {})
     // Welle 74: Laenge der Anleitung nur fuer die Anzeige; die Liste im Prompt (skillsApi) bleibt unveraendert
-    return skillsApi.list(cwd ?? '').map((s) => { try { return { ...s, tokens: estimateTokens(readFileSync(s.path, 'utf8')) } } catch { return s } })
+    // Welle 92: dazu Zaehler und fruehere Fassungen (nur fuer die Anzeige, einmal beim Oeffnen der Seite gelesen)
+    const zahlen = leseSkillZahlen(skillZahlenDatei())
+    return skillsApi.list(cwd ?? '').map((s) => {
+      const versionen = skillVersionen(s.path).slice(0, VERSIONEN_ANZEIGE)
+      const mehr = { ...(zahlen[s.path] ? { zahlen: zahlen[s.path] } : {}), ...(versionen.length ? { versionen } : {}) }
+      try { return { ...s, ...mehr, tokens: estimateTokens(readFileSync(s.path, 'utf8')) } } catch { return { ...s, ...mehr } }
+    })
+  })
+
+  // Welle 92: Ruecknahme nur auf Klick des Benutzers - der jetzige Stand bleibt vorher als Fassung liegen (umkehrbar)
+  ipcMain.handle(IPC.SKILLS_ZURUECK, (_e, o: unknown) => {
+    const { name, scope, cwd, version } = z.object({ name: z.string().min(1), scope: z.enum(['global', 'project']), cwd: z.string().optional(), version: z.string().min(1).max(80) }).parse(o)
+    const s = skillsApi.list(cwd ?? '').find((x) => x.name === name && x.scope === scope)
+    if (!s) throw new Error(`Den Skill „${name}“ gibt es nicht mehr.`)
+    return skillZurueck(s.path, version)
   })
 
   ipcMain.handle(IPC.SKILLS_READ, (_e, o: unknown) => {

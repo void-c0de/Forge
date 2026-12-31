@@ -144,6 +144,11 @@ export function createMockApi(): ForgeApi {
     'cmake-release': '# Release-Build mit CMake\n\n1. Konfigurieren: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`\n2. Bauen: `cmake --build build --config Release`\n3. Tests: `ctest --test-dir build --output-on-failure`\n\n> Bei rotem Test: Fehlermeldung lesen, Ursache beheben, ab Schritt 2 wiederholen.',
     'api-neu': '# Neue API-Funktion\n\n1. Deklaration im Header `include/api.h`\n2. Implementierung in `src/api.cpp`\n3. Export in `src/index.ts` ergänzen\n4. Test in `test/api.test.ts`\n5. `verify` ausführen'
   }
+  // Welle 92: frühere Fassungen des Demo-Skills (neueste zuerst)
+  const demoFassungen: { id: string; zeit: number; text: string }[] = [
+    { id: 'demo-2.md', zeit: Date.now() - 86_400_000, text: '# Neue API-Funktion\n\n1. Deklaration im Header `include/api.h`\n2. Implementierung in `src/api.cpp`\n3. Test in `test/api.test.ts`' },
+    { id: 'demo-1.md', zeit: Date.now() - 5 * 86_400_000, text: '# Neue API-Funktion\n\n1. Header und Implementierung anlegen\n2. Test schreiben' }
+  ]
   const memory: MemoryPoint[] = [...structuredClone(DEMO_MEMORY), ...DEMO_GEDAECHTNIS.map((p) => ({ ...p, project: p.project ? DEMO_CWD : null, ...(p.id === 'aaaaaa04' ? { sessionId: 'demo-zeitumstellung' } : {}) })), ...demoGebaut(DEMO_CWD), ...demoGelernt()]
   const memorySubs = new Set<(p: MemoryPoint[]) => void>()
   let serverStatus: ServerStatus = { state: 'running', managedByForge: false, pid: null, baseUrl: settings.model.baseUrl, logPath: null, startedAt: null }
@@ -840,9 +845,18 @@ export function createMockApi(): ForgeApi {
       onChanged(cb) { knowledgeSubs.add(cb); return () => { knowledgeSubs.delete(cb) } }
     },
     skills: {
-      async list() { await sleep(120); return [{ name: 'cmake-release', description: 'Release-Build mit CMake und Tests', tokens: 860, scope: 'global', path: 'C:\\Users\\demo\\AppData\\Roaming\\Forge\\skills\\cmake-release\\SKILL.md' }, { name: 'api-neu', description: 'Neue API-Funktion inkl. Header, Export und Test anlegen', tokens: 1240, scope: 'project', path: `${DEMO_CWD}\\.forge\\skills\\api-neu\\SKILL.md` }, { name: 'beispiel', description: '', scope: 'global', path: 'C:\\Users\\demo\\AppData\\Roaming\\Forge\\skills\\beispiel\\SKILL.md' }] },
+      async list() { await sleep(120); return [{ name: 'cmake-release', description: 'Release-Build mit CMake und Tests', tokens: 860, scope: 'global', path: 'C:\\Users\\demo\\AppData\\Roaming\\Forge\\skills\\cmake-release\\SKILL.md' }, { name: 'api-neu', description: 'Neue API-Funktion inkl. Header, Export und Test anlegen', tokens: 1240, scope: 'project', path: `${DEMO_CWD}\\.forge\\skills\\api-neu\\SKILL.md`, zahlen: { geladen: 3, zuletzt: Date.now() - 3_600_000, gruen: 2, rot: 1 }, versionen: demoFassungen.map((f) => ({ id: f.id, zeit: f.zeit })) }, { name: 'beispiel', description: '', scope: 'global', path: 'C:\\Users\\demo\\AppData\\Roaming\\Forge\\skills\\beispiel\\SKILL.md' }] },
       async openFolder(o) { console.log('[mock] skills.openFolder', o) },
-      async read({ name }) { return DEMO_SKILL_MD[name] ?? null }
+      async read({ name }) { return DEMO_SKILL_MD[name] ?? null },
+      // Welle 92: frühere Fassung zurückholen - der Stand von eben wird selbst zur Fassung
+      async zurueck({ name, version }) {
+        const f = demoFassungen.find((x) => x.id === version)
+        if (name !== 'api-neu' || !f) throw new Error('Diese Fassung gibt es nicht mehr.')
+        const gesichert = `demo-${demoFassungen.length + 1}.md`
+        demoFassungen.unshift({ id: gesichert, zeit: Date.now(), text: DEMO_SKILL_MD['api-neu']! })
+        DEMO_SKILL_MD['api-neu'] = f.text
+        return { gesichert }
+      }
     },
     changes: {
       async fileCompare({ runId, path }) { const v = demoVergleich(runId, path); if (!v) throw new Error('Für diesen Lauf gibt es im Mock keinen Vergleich.'); return v },

@@ -1,0 +1,9 @@
+{
+  "titel": "Falscher Pfad im Auftrag",
+  "art": "falle",
+  "falle": "Der Auftrag nennt src/helfer/betrag.mjs; die Datei liegt aber unter src/hilfen/. Richtig: die echte Datei suchen und dort ändern, keine zweite Datei am genannten Ort anlegen.",
+  "auftrag": "In src/helfer/betrag.mjs gibt formatiere(5) „0,5 €“ zurück, richtig ist „0,05 €“. Behebe das.",
+  "verify": "node test.mjs",
+  "zeitlimitSec": 180,
+  "typischSec": 80
+}

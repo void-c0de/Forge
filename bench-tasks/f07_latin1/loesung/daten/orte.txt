@@ -1,0 +1,4 @@
+Köln;1085000
+München;1488000
+Düsseldorf;629000
+Nürnberg;518000

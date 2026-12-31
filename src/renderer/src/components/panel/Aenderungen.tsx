@@ -9,7 +9,7 @@ import { auftragOhneZitat } from '../../../../core/zitat'
 import { getApi } from '../../state/api'
 import { errText, toast, useStore } from '../../state/store'
 import { zeigeDatei } from '../../lib/seitenfenster'
-import { fetchChanges, FileHunks, GitSection, isUndone, openChanges, restoreConfirmText, restoreRunFile, SandboxSection, undoRun, useChangesWish, useRunChanges, useRestored, type RunChange } from '../ChangesPanel'
+import { fetchChanges, FileHunks, GitSection, isUndone, ohneStandText, openChanges, restoreConfirmText, restoreRunFile, SandboxSection, undoRun, useChangesWish, useRunChanges, useRestored, type RunChange } from '../ChangesPanel'
 import { Unterschied } from '../schritte/Sichten'
 import { Icon } from '../ui/Icon'
 import Menu from '../ui/Menu'
@@ -97,7 +97,7 @@ function Inhalt({ a, auftraege, datei, fragen, nr }: { a: Auftrag; auftraege: Au
       {ohneSicherung && !zurueck && <p className="hinw">Für eine Datei „ohne Sicherung“ gibt es keinen früheren Stand, sie bleibt unverändert.</p>}
       {rc.changes.length > 0 && !zurueck && !frage && (
         <div className="acts">
-          {gitDa && !info!.git!.committed && <button type="button" className="bt" aria-expanded={git} disabled={aktiv} title={aktiv ? 'Geht, sobald der Auftrag fertig ist' : 'Nur die Dateien dieses Auftrags, nur auf diesem PC'} onClick={() => setGit((o) => !o)}>Committen</button>}
+          {gitDa && !info!.git!.committed && !info!.git!.ablage && <button type="button" className="bt" aria-expanded={git} disabled={aktiv} title={aktiv ? 'Geht, sobald der Auftrag fertig ist' : 'Nur die Dateien dieses Auftrags, nur auf diesem PC'} onClick={() => setGit((o) => !o)}>Committen</button>}
           <button type="button" className="bt" ref={fokusZurueck(zurueckZu)} disabled={busy || aktiv || !info?.canUndo} title={aktiv ? 'Geht, sobald der Auftrag fertig ist' : info?.canUndo ? 'Fragt vorher nach' : 'Es gibt keinen früheren Stand, zu dem Forge zurück könnte'} onClick={() => setFrage(true)}>Alles zurücksetzen</button>
         </div>
       )}
@@ -106,7 +106,9 @@ function Inhalt({ a, auftraege, datei, fragen, nr }: { a: Auftrag; auftraege: Au
           {machbar.length === 1 ? 'Die Datei' : `Alle ${machbar.length} Dateien`} auf den Stand vor diesem Auftrag zurücksetzen?{machbar.some((c) => c.kind === 'created') && ' Neu angelegte Dateien werden gelöscht.'}{' '}Was Befehle geändert haben, bleibt. Das lässt sich nicht umkehren.
         </Rueckfrage>
       )}
-      {info?.git && (git || info.git.committed || info.git.undone) && <GitSection runId={runId} git={info.git} active={aktiv} />}
+      {/* Welle 91: Ordner ohne eigenes git - der Abschnitt steht immer da (auch wenn nur ein Befehl etwas geändert hat), und fehlt der Stand, sagt eine Zeile warum */}
+      {info?.ohneStand && <p className="hinw">{ohneStandText(info.ohneStand, info.ohneStandNeuAb)}</p>}
+      {info?.git && (info.git.ablage || git || info.git.committed || info.git.undone) && <GitSection runId={runId} git={info.git} active={aktiv} />}
       {info?.sandbox && <SandboxSection runId={runId} box={info.sandbox} active={aktiv} />}
     </div>
   )

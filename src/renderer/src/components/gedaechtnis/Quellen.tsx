@@ -17,6 +17,19 @@ export function wann(t: number | null): string {
   const tage = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86_400_000)
   return tage === 0 ? `heute, ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : tage === 1 ? 'gestern' : d.toLocaleDateString('de-DE')
 }
+/** Welle 92: die Zähler eines Skills als ein Satz (nur Zahlen, die Forge ohne Modell mitzählt). */
+export function skillBenutzt(z: SkillInfo['zahlen']): string {
+  if (!z || !z.geladen) return 'Noch nie geladen.'
+  const ausgang = [z.gruen ? `${z.gruen.toLocaleString('de-DE')} mit grüner Prüfung beendet` : '', z.rot ? `${z.rot.toLocaleString('de-DE')} nicht fertig geworden` : ''].filter(Boolean).join(', ')
+  return `${z.geladen.toLocaleString('de-DE')}-mal geladen${z.zuletzt ? `, zuletzt ${wann(z.zuletzt)}` : ''}.${ausgang ? ` Aufträge damit: ${ausgang}.` : ''}`
+}
+/** Zeitpunkt einer früheren Fassung, z. B. „heute, 14:05 Uhr“ oder „12.03.2026, 09:30 Uhr“. */
+function fassungVon(t: number): string {
+  const d = new Date(t)
+  const uhr = `${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`
+  const tage = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86_400_000)
+  return tage === 0 ? `heute, ${uhr}` : tage === 1 ? `gestern, ${uhr}` : `${d.toLocaleDateString('de-DE')}, ${uhr}`
+}
 async function entfernen(q: KnowledgeSourceStatus): Promise<void> {
   await removeKnowledgeSource(q.id)
   toast(`„${q.name}“ wird nicht mehr durchsucht. Der Ordner bleibt, wie er ist.`, 'info', { ms: 10_000, action: { label: 'Rückgängig', run: () => { void addKnowledgeSource(q.path) } } })
@@ -39,10 +52,22 @@ export default function Quellen(): React.JSX.Element {
     try { await getApi().skills.openFolder({ scope, ...(cwd ? { cwd } : {}) }); setTimeout(skillsLaden, 800) } catch (e) { toast(`Öffnen ging nicht: ${errText(e)}`, 'error') }
   }
   const um = (k: string): void => setOffen((o) => (o === k ? null : k))
+  const textLaden = (s: SkillInfo, k: string): void => { void getApi().skills.read({ name: s.name, ...(cwd ? { cwd } : {}) }).then((t) => { if (t) setTexte((x) => ({ ...x, [k]: t })) }).catch(() => undefined) }
   const skillAuf = (s: SkillInfo): void => {
     const k = `s:${s.scope}:${s.name}`
     um(k)
-    if (!texte[k]) void getApi().skills.read({ name: s.name, ...(cwd ? { cwd } : {}) }).then((t) => { if (t) setTexte((x) => ({ ...x, [k]: t })) }).catch(() => undefined)
+    if (!texte[k]) textLaden(s, k)
+  }
+  // Welle 92: frühere Fassung zurückholen - ohne Nachfrage, denn der Stand von eben bleibt als Fassung liegen („Rückgängig“ holt ihn wieder)
+  const zurueck = async (s: SkillInfo, id: string, zeit: number | null): Promise<void> => {
+    try {
+      const r = await getApi().skills.zurueck!({ name: s.name, scope: s.scope, ...(cwd ? { cwd } : {}), version: id })
+      skillsLaden()
+      textLaden(s, `s:${s.scope}:${s.name}`)
+      const g = r.gesichert
+      if (zeit === null) toast(`„${s.name}“ ist wieder wie vor dem Zurückholen.`, 'info')
+      else toast(`„${s.name}“ ist wieder auf dem Stand von ${fassungVon(zeit)}. Der Stand von eben liegt bei den früheren Fassungen.`, 'info', g ? { ms: 10_000, action: { label: 'Rückgängig', run: () => { void zurueck(s, g, null) } } } : {})
+    } catch (e) { toast(`Zurückholen ging nicht: ${errText(e)}`, 'error') }
   }
   return (
     <>
@@ -87,6 +112,16 @@ export default function Quellen(): React.JSX.Element {
                 <p>{s.description || 'Keine Beschreibung. In der SKILL.md fehlt die Zeile „description:“, darum weiß das Modell nicht, wann es passt.'}</p>
                 {texte[k] && <pre className="gskill">{texte[k]}</pre>}
                 <div className="dim">{s.path}</div>
+                <div className="dim">{skillBenutzt(s.zahlen)}</div>
+                {!!s.versionen?.length && getApi().skills.zurueck && (
+                  <>
+                    <p title="Vor jeder Änderung hebt Forge die alte Anleitung auf. Zurückholen ersetzt die jetzige Anleitung durch die gewählte; die jetzige bleibt dabei als weitere Fassung erhalten.">Frühere Fassungen</p>
+                    {s.versionen.slice(0, 5).map((v) => (
+                      <div className="acts" key={v.id}><span className="dim">Stand bis {fassungVon(v.zeit)}</span><button type="button" className="sbtn" onClick={() => void zurueck(s, v.id, v.zeit)}>Zurückholen</button></div>
+                    ))}
+                    {s.versionen.length > 5 && <div className="dim">{zahl(s.versionen.length - 5, 'ältere Fassung liegt', 'ältere Fassungen liegen')} im Ordner „.versionen“ des Skills.</div>}
+                  </>
+                )}
                 <div className="acts"><button type="button" className="sbtn" onClick={() => void ordner(s.scope)}>Ordner öffnen</button></div>
               </div>
             )}

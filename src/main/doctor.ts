@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import type {
   ContextWindowSource, DataLockState, EngineReport, DoctorGroup, DoctorItem, DoctorLevel, DoctorReport, ModelsInfo, ServerStatus, Settings, UpdateStatus
 } from '../core/types'
+import { CACHE_TYP_GROB_SATZ } from '../core/types'
 import { orphanText } from './server'
 import { ZUGANG_SATZ } from '../core/update-pause'
 
@@ -163,8 +164,8 @@ export async function toolItems(d: Pick<DoctorDeps, 'platform' | 'probe'>): Prom
       ? 'Für C/C++-Projekte und die Syntaxprüfung nach jeder Änderung: MSYS2 (msys2.org) installieren, dort „pacman -S mingw-w64-ucrt-x86_64-gcc“ ausführen und den Ordner „…\\msys64\\ucrt64\\bin“ zum PATH hinzufügen. Alternativ LLVM (clang).'
       : 'Für C/C++-Projekte und die Syntaxprüfung nach jeder Änderung: „sudo apt install build-essential“ (Ubuntu/Debian) bzw. „sudo dnf install gcc-c++“ (Fedora).') + restart),
     toolItem('git', 'git', git, (win
-      ? 'git-scm.com → Download für Windows. Ohne git merkt sich Forge vor einem Auftrag keinen Stand („Über git zurücksetzen“) und schlägt keinen Commit vor.'
-      : '„sudo apt install git“ bzw. „sudo dnf install git“. Ohne git merkt sich Forge vor einem Auftrag keinen Stand und schlägt keinen Commit vor.') + restart)
+      ? 'git-scm.com → Download für Windows. Ohne git merkt sich Forge vor einem Auftrag keinen Stand und schlägt keinen Commit vor: Was ein Befehl löscht oder überschreibt, lässt sich dann nicht zurückholen.'
+      : '„sudo apt install git“ bzw. „sudo dnf install git“. Ohne git merkt sich Forge vor einem Auftrag keinen Stand und schlägt keinen Commit vor: Was ein Befehl löscht oder überschreibt, lässt sich dann nicht zurückholen.') + restart)
   ]
   if (make.found || cmake.found) {
     const parts = [make.found ? make.version : 'make fehlt', cmake.found ? cmake.version : 'cmake fehlt']
@@ -439,6 +440,42 @@ export function engineItem(r: EngineReport | null): DoctorItem {
     fixes.length ? fixes.join(' ') : undefined)
 }
 
+/** Welle 91: eingebaute Vorhersage-Stufe des Modells (MTP) - nur aus dem Startbefehl gelesen, immer eine ruhige Auskunft (nie gelb,
+ *  kein „Was tun?“). null = nicht feststellbar (Startbefehl nicht gemeldet, andere Engine, Server aus): dann keine Zeile. */
+export function mtpItem(r: EngineReport | null): DoctorItem | null {
+  if (!r?.mtp) return null
+  const datei = 'Ob deine Modelldatei diese Stufe enthält, kann Forge nicht sehen.'
+  const detail = r.mtp === 'an'
+    ? `An – im Startbefehl des Servers steht --spec-type ${r.specType ?? 'draft-mtp'}. ${datei} Laut Hersteller der Modelldateien braucht das rund 2 GB mehr Speicher; mit Bildern wurden Abstürze berichtet.`
+    : `Aus – im Startbefehl des Servers steht ${r.specType ? `--spec-type ${r.specType}` : 'kein --spec-type'}. Manche Modelle (z. B. Qwen 3.6 und 3.8) bringen eine Vorhersage-Stufe mit, ` +
+      `die das Schreiben schneller machen kann; der Server nutzt sie nur mit dem Startschalter --spec-type draft-mtp. ${datei} Das ist keine Störung, und Forge ändert nichts am Server.`
+  return item('server', 'mtp', 'Eingebaute Beschleunigung (MTP)', 'info', detail)
+}
+
+/** Welle 91: Genauigkeit des Server-Zwischenspeichers (--cache-type-k/-v) - angezeigt; gelb nur bei der gröbsten Stufe q4.
+ *  null = nicht feststellbar: dann keine Zeile. */
+export function cacheTypItem(r: EngineReport | null): DoctorItem | null {
+  if (!r?.cacheTyp) return null
+  const label = 'Genauigkeit des Server-Zwischenspeichers'
+  if (!r.cacheTypGrob) return item('server', 'cachetyp', label, 'info', r.cacheTyp)
+  return item('server', 'cachetyp', label, 'warn', `${r.cacheTyp}. ${CACHE_TYP_GROB_SATZ}`,
+    'Genauer rechnet der Server mit q8_0 oder ohne die Schalter --cache-type-k und --cache-type-v (-ctk, -ctv) im Startbefehl; das braucht mehr Grafikspeicher. Deine Entscheidung – Forge ändert nichts am Server.')
+}
+
+/** Welle 91: Befund aus Messwerten - der Server liest bei einem Modell mit Rückspring-Punkten mehrmals hintereinander fast alles neu,
+ *  obwohl der Anfang unverändert war. Wortlaut „wahrscheinlich“; Forge ändert nichts. null = kein Befund: keine Zeile. */
+export function cacheFehlerItem(r: EngineReport | null): DoctorItem | null {
+  const f = r?.cacheFehler
+  if (!f) return null
+  const schalter = (name: string, v: number | undefined): string => `${name} ${v ?? 'nicht angegeben'}`
+  return item('server', 'cachefehler', 'Zwischenspeicher des Servers', 'warn',
+    `Wahrscheinlich ein bekannter Fehler des Modell-Servers: Er hat ${f.runden}-mal hintereinander fast den ganzen Chat neu gelesen, obwohl sich am Anfang nichts geändert hat ` +
+    '(kein Modellwechsel, kein anderer Chat dazwischen, nichts gekürzt, Modell nicht neu geladen). Modelle wie Qwen 3.5, 3.6 und 3.8 können im Zwischenspeicher nur zu ' +
+    'gespeicherten Punkten zurückspringen; mehrere Stände von llama.cpp aus 2026 werfen diese Punkte fälschlich weg. Dann wartest du bei jeder Nachricht, als wäre der Chat neu. ' +
+    `Server-Stand: ${f.serverStand ?? 'nicht gemeldet'}. Im Startbefehl: ${schalter('--ctx-checkpoints', f.ctxCheckpoints)}, ${schalter('--checkpoint-min-step', f.checkpointMinStep)}.`,
+    'llama.cpp auf einen neueren Stand bringen – das ist deine Entscheidung, Forge ändert nichts am Server. Bis dahin sind kürzere Chats schneller. Die Zeile verschwindet, sobald der Server wieder verwendet, was er schon gelesen hat, oder nach einem Neustart von Forge.')
+}
+
 /** Welle 39 Punkt 5: Befund, wenn /props supports_preserve_reasoning = false meldet. */
 export const PRESERVE_REASONING_DETAIL = 'Achtung: Die Chat-Vorlage des geladenen Modells verwirft den Denktext früherer Antworten (Server meldet supports_preserve_reasoning = false).'
 /** Welle 39 Punkt 5: Erklaerung und Abhilfe (Forge schreibt nie die llama-swap-Konfiguration). */
@@ -489,7 +526,7 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorReport> {
     ...llamaItems(d, st),
     serverItem(st, d.settings.server.autoStart, !d.llama.exeExists || !d.llama.configExists),
     ...models,
-    ...(engine !== undefined ? [engineItem(engine)] : []),
+    ...(engine !== undefined ? [engineItem(engine), ...[cacheFehlerItem(engine), mtpItem(engine), cacheTypItem(engine)].filter((i): i is DoctorItem => !!i)] : []),
     ...orphanItems(st),
     searxngItem(searx),
     upd,

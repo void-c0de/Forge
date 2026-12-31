@@ -329,6 +329,8 @@ export interface RunOptions {
   verifyChoice?: () => VerifyChoice | null
   // Welle 74: der Pruefbefehl, den Forge sich fuer dieses Projekt still gemerkt hat, und was dort schon durchlief (core/verify/gemerkt.ts)
   pruefbefehl?: import('./verify/gemerkt').PruefbefehlApi
+  // Welle 92: wie die Tests VOR diesem Auftrag standen (core/verify/vorher-rot.ts). Fehlt = wie bisher: rot bleibt rot.
+  vorherRot?: VorherRotQuelle
   // Welle 14 Teil 2: Antwort true/false (ganz erlauben/ablehnen) oder PermissionDecision (nur ausgewaehlte Aenderungsbloecke)
   /** immer: auch fragen, wenn der Benutzer dieses Werkzeug fuer den ganzen Lauf erlaubt hat (ein Nur-lesen-Ordner ist betroffen). */
   askPermission?: (call: ToolCall, o?: { immer?: boolean }) => Promise<boolean | PermissionDecision>
@@ -360,6 +362,9 @@ export interface RunOptions {
   autoVerify?: boolean // Standard true: Abschluss ohne gruenes verify -> Harness fuehrt verify selbst aus
   backup?: FileBackupApi // Sicherung vor der ersten Aenderung einer Datei (main/backups.ts)
   befehle?: BefehlsHaken // Welle 74: Zeitleiste der Vorschau sieht vor und nach einem Befehl nach den Dateien (main/preview-befehle.ts)
+  /** Welle 91: Der Stand vor dem Auftrag (git-checkpoints.ts) entsteht neben der Modellanfrage. Vor dem ersten Schritt, der etwas aendern
+   *  kann (Schreib-Werkzeug, Befehl, Hook, MCP), wartet der Agent einmal hierauf; Lesen wartet nicht. Wirft nie. */
+  vorAenderung?: () => Promise<unknown>
   // Welle 8
   loopGuard?: boolean // Standard true: identisches Lesen abfangen + Lese-Budget
   repeatGuard?: boolean // Welle 78, Standard true: endlose Wiederholung innerhalb einer Antwort beenden (review/text-wiederholung.ts)
@@ -419,6 +424,8 @@ export interface RunOptions {
   knownFixes?: boolean // Fehler-Fingerabdruck: verify rot mit bekanntem Fehler -> Hinweis "so wurde er schon geloest" aus dem Lernspeicher
   // KV-Cache-Diagnose: bisherige Cache-Liste der Sitzung (session.stats.cacheHistory), wird fortgeschrieben. Fehlt = leer.
   cacheHistory?: CacheRound[]
+  // Welle 91: session.stats.serverFehlerGemeldet - der Befund „Server-Fehler“ wurde in diesem Chat schon genannt (dann nie wieder).
+  serverFehlerGemeldet?: boolean
   // Welle 27 Punkt 1: Fix-Lauf des Pruefers - frischer kleiner Kontext (System + Tools + Auftrag mit Befunden und Umriss der
   // geaenderten Dateien) statt des ganzen Verlaufs. Die Nachrichten werden mit fixRun markiert.
   freshContext?: boolean
@@ -753,6 +760,8 @@ export interface ContextStats {
   lastCacheMissReason?: string // nur bei Fehltreffer der letzten Runde: Grund (deutsch)
   cacheTip?: string // nur bei Fehltreffer: was hilft (deutsch)
   cacheHistory?: CacheRound[] // letzte CACHE_HISTORY_MAX Runden der Sitzung (aelteste zuerst)
+  /** Welle 91: der Befund „wahrscheinlich ein bekannter Fehler des Modell-Servers“ wurde in diesem Chat schon einmal genannt (höchstens einmal je Chat). */
+  serverFehlerGemeldet?: boolean
   // Vor dem Request (Wartezeile "Verarbeitet Kontext"): Schaetzung aus dem Vergleich mit dem zuletzt gesendeten Prompt
   pendingCache?: CachePrediction
   /** Welle 74: Aufteilung des belegten Kontexts (fehlt = aelterer Stand) */
@@ -815,7 +824,21 @@ export interface EngineReport {
   preserveReasoning?: boolean
   /** Welle 39: Hybrid-Modell (kann nur zu Checkpoints zurueckspringen). undefined = unbekannt. */
   hybrid?: boolean
+  /** Welle 91: eingebaute Vorhersage-Stufe des Modells (MTP) laut Startbefehl (--spec-type draft-mtp). fehlt = nicht feststellbar. */
+  mtp?: 'an' | 'aus'
+  /** Welle 91: gelesener Wert von --spec-type (fehlt = nicht angegeben). */
+  specType?: string
+  /** Welle 91: Genauigkeit des Server-Zwischenspeichers laut Startbefehl (lesbar, z. B. "q8_0"). fehlt = nicht feststellbar. */
+  cacheTyp?: string
+  /** Welle 91: gröbste Stufe (q4) - nur dann warnen Doktor und Kontext-Fenster. */
+  cacheTypGrob?: boolean
+  /** Welle 91: Befund „wahrscheinlich ein bekannter Fehler des Modell-Servers“ (aus Messwerten, seit dem Start von Forge, für dieses
+   *  Modell und diesen Server-Stand). fehlt = kein Befund. Die Schalter stehen so da, wie der Startbefehl sie nennt (fehlt = nicht angegeben). */
+  cacheFehler?: { runden: number; serverStand?: string; ctxCheckpoints?: number; checkpointMinStep?: number }
 }
+
+/** Welle 91: Warnsatz zur gröbsten Stufe des Server-Zwischenspeichers (nur Doktor und Kontext-Fenster). */
+export const CACHE_TYP_GROB_SATZ = 'Die Stufe q4 spart Speicher, kostet bei langen Chats und bei Werkzeug-Aufrufen aber Genauigkeit.'
 
 /** Groesse der Cache-Liste je Sitzung (Kontext-Dialog). */
 export const CACHE_HISTORY_MAX = 20
@@ -1548,6 +1571,8 @@ export const SettingsSchema = z.object({
       smoothStreaming: z.boolean().default(true),
       // Welle 7: Windows-Benachrichtigung + Taskleisten-Blinken, wenn ein Lauf endet oder fragt und das Fenster nicht aktiv ist
       notifications: z.boolean().default(true),
+      // Welle 91: der Satz, den das Modell zwischen seinen Schritten schreibt, als leise Mitteilung (wirkt nur mit notifications)
+      notifyProgress: z.boolean().default(true),
       // Welle 7: Fenstergroesse/-position merken
       rememberWindow: z.boolean().default(true),
       // Welle 74: angeheftete Projekte (absolute Pfade) stehen oben in der Leiste, in gezogener Reihenfolge; alle anderen ordnen sich nach
@@ -1720,6 +1745,8 @@ export interface Settings {
     /** Welle 50: Fluessiges Text-Streaming (Block-Einfrieren + sanfter Zeichen-Pacer + Cursor, Standard an). */
     smoothStreaming?: boolean
     notifications: boolean
+    /** Welle 91: Zwischenstaende eines laufenden Auftrags melden (Standard an, wirkt nur mit notifications). */
+    notifyProgress?: boolean
     rememberWindow: boolean
     /** Angeheftete Projekte: stehen oben in der Leiste, in dieser Reihenfolge. Alle anderen nach ihrem neuesten Chat. */
     pinnedProjects: string[]
@@ -2266,12 +2293,18 @@ export interface SkillInfo {
   path: string // absoluter Pfad der SKILL.md
   /** Welle 74: geschaetzte Laenge der Anleitung in Tokens */
   tokens?: number
+  /** Welle 92: Zaehler (nur Anzeige): geladen, zuletzt (ms), Auftraege mit gruenem Ende / nicht fertig geworden. Fehlt = nie benutzt. */
+  zahlen?: { geladen: number; zuletzt: number; gruen: number; rot: number }
+  /** Welle 92: fruehere Fassungen der SKILL.md (neueste zuerst; id = Dateiname in .versionen, zeit in ms). Nur Anzeige. */
+  versionen?: { id: string; zeit: number }[]
 }
 
 export interface SkillsApi {
   list(cwd: string): SkillInfo[]
   /** Inhalt der SKILL.md (ohne Kopf), gekuerzt auf maxChars. null = unbekannt. */
   read(name: string, cwd: string, maxChars?: number): string | null
+  /** Welle 92: zaehlt fuer die Anzeige (nur Zahlen, kein Modellaufruf): Skill geladen bzw. Auftrag mit dem Skill gruen/nicht fertig beendet. */
+  zaehle?(name: string, cwd: string, was: 'geladen' | 'gruen' | 'rot'): void
 }
 
 /** Angehaengte Referenzdatei (Welle 6). Text wird im Main gelesen und gekuerzt; Binaer wird abgelehnt. */
@@ -2352,6 +2385,35 @@ export interface RunChanges {
   git?: GitRunInfo
   /** Welle 46c: Sandkasten-Lauf (isolierter git-Worktree) - Gesamt-Diff mit Uebernehmen/Verwerfen. */
   sandbox?: SandboxInfo
+  /** Welle 91: Fuer diesen Auftrag gibt es keinen Stand vor dem Auftrag (Ordner ohne eigenes Repository) - Grund fuer das Fenster „Aenderungen“. */
+  ohneStand?: KeinStandGrund
+  /** Welle 91: Der Grund stammt von einem frueheren Auftrag in diesem Ordner; ab diesem Zeitpunkt (ms) prueft Forge neu. */
+  ohneStandNeuAb?: number
+}
+
+// ---- Welle 91: Rueckweg auch ohne git-Repository (core/git/ablage.ts) ----
+/** Ordner ohne eigenes Repository: Schnappschuesse liegen in <Daten>/schnappschuesse/<Kennung des Ordners> (git mit getrennter Ablage; nie ein .git im Projekt). */
+export const ABLAGE_ORDNER = 'schnappschuesse'
+/** Harte Grenzen je Schnappschuss. Darueber merkt sich Forge keinen Stand (zu viele Dateien, zu gross, zu langsam) bzw. laesst die Datei aus (einzeln zu gross). */
+export const ABLAGE_MAX_DATEIEN = 20_000
+export const ABLAGE_MAX_BYTES = 200 * 1024 * 1024
+export const ABLAGE_MAX_DATEI_BYTES = 10 * 1024 * 1024
+export const ABLAGE_MAX_MS = 8_000
+/** Welle 91: Hat ein Ordner die Grenzen gerissen oder die Zeit ueberschritten, versucht Forge es so lange nicht neu (waechst je
+ *  Fehlversuch aufs Doppelte, hoechstens ABLAGE_PAUSE_MAX_MS) - sonst ginge jeder Auftrag den ganzen Ordner vergeblich durch. */
+export const ABLAGE_PAUSE_MS = 10 * 60_000
+export const ABLAGE_PAUSE_MAX_MS = 6 * 3_600_000
+/** Aufraeumen beim Start: Ablagen, die so viele Tage nicht benutzt wurden, und alle ueber die neuesten ABLAGE_MAX_ORDNER hinaus. */
+export const ABLAGE_MAX_TAGE = 30
+export const ABLAGE_MAX_ORDNER = 20
+/** So viele ausgelassene Eintraege nennt ein Stand hoechstens beim Namen (der Rest als Zahl). */
+export const ABLAGE_MAX_NENNEN = 30
+/** Warum es keinen Stand gibt: git fehlt; Ordner ist Laufwerk/Benutzerordner/Forge-Datenordner; Grenzen; sonstiger git-Fehler. */
+export type KeinStandGrund = 'git-fehlt' | 'ort' | 'zu-viele' | 'zu-gross' | 'zu-langsam' | 'fehler'
+/** Was ein Stand nicht enthaelt: uebliche Abhaengigkeits-/Bauordner, einzelne zu grosse Dateien, Verknuepfungen, nicht lesbare Dateien. Pfad relativ, mit /. */
+export interface Ausgelassen {
+  art: 'ordner' | 'gross' | 'link' | 'gesperrt'
+  pfad: string
 }
 
 // ---- Welle 46c: Sandkasten-Lauf (isolierter git-Worktree unter <Daten>/worktrees/<runId>) ----
@@ -2406,6 +2468,13 @@ export interface GitRunInfo {
   suggestion?: string
   committed?: string // Commit-ID, wenn der Vorschlag angenommen wurde (nur lokal, nie gepusht)
   undone?: boolean // ueber git auf den Stand vor dem Lauf zurueckgesetzt
+  /** Welle 91: Ordner ohne eigenes Repository - die Schnappschuesse liegen in dieser Ablage im Forge-Datenordner (root = Projektordner). Kein Commit-Vorschlag. */
+  ablage?: string
+  /** Welle 91: was der Stand nicht enthaelt (hoechstens ABLAGE_MAX_NENNEN beim Namen, ausgelassenMehr = wie viele weitere). */
+  ausgelassen?: Ausgelassen[]
+  ausgelassenMehr?: number
+  /** Welle 91: Der Auftrag hat mehr angelegt, als ein Stand fassen darf - verglichen sind nur die Dateien von vorher; neu Angelegtes steht nicht in files und bleibt beim Zuruecksetzen liegen. */
+  nurVorher?: boolean
 }
 
 /** Ergebnis von session:fork - neue Sitzung mit den Nachrichten bis (ausschliesslich) messageIndex. */
@@ -2598,6 +2667,23 @@ export interface TestCount {
   failed: number
   skipped: number
 }
+/**
+ * Welle 92: Bild eines Prueflaufs fuer den Vergleich „schon vorher rot“. rot = Testname -> erste Fehlerzeile ('' = keine gefunden),
+ * zahl = Zusammenfassung des Testprogramms (null = unbekannt), zeilen = alle Zeilen, die nach einem Fehler aussehen (Ziffern als N).
+ */
+export interface RotBild {
+  gruen: boolean
+  rot: Record<string, string>
+  zahl: TestCount | null
+  zeilen: string[]
+}
+/** Welle 92: Quelle fuer den Stand der Tests vor dem Auftrag. Der Auftrag fragt hoechstens einmal - erst bei der ersten Ablehnung am Abschluss. */
+export interface VorherRotQuelle {
+  /** null = unbekannt (dann gilt: rot bleibt rot). Kann EINEN Prueflauf in einer Wegwerf-Kopie des Stands vor dem Auftrag kosten. */
+  ermitteln(befehl: string, o: { timeoutSec: number; signal?: AbortSignal }): Promise<RotBild | null>
+  /** Am Ende des Auftrags. stand = so stehen die Tests jetzt im Ordner und rote darin stammen nicht aus diesem Auftrag; null = unbekannt. */
+  merken(stand: { befehl: string; bild: RotBild } | null, geaendert: boolean): void
+}
 export interface TestGuardResult {
   ok: boolean
   reasons: string[] // deutsch, je Grund ein Satz
@@ -2772,6 +2858,9 @@ export const HARNESS_ZWISCHEN_OFFEN = '[Harness] Die Nachricht des Benutzers von
 export const HARNESS_PLAN_PREFIX = '[Harness] Plan umsetzen'
 /** Nutzer-Text beim Knopf "Umsetzen" (die Schritte stehen in der letzten Antwort, RunOptions.planText). */
 export const PLAN_IMPLEMENT_TEXT = 'Setze die Schritte oben um.' // ohne das Wort "Plan" (Stichwort Plan -> Plan-Hinweis)
+/** Welle 91: so beginnt der Fix-Auftrag des Pruefers (Text von Forge in der Rolle des Benutzers, core/verify/referee.ts) - keine Aufgabe
+ *  und kein Wort des Benutzers. */
+export const PRUEFER_FIX_PREFIX = 'Der Blind-Tester von Forge hat Fehler im Code gefunden'
 
 export { SLASH_COMMANDS } from './befehle'
 

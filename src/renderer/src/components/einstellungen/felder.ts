@@ -39,6 +39,7 @@ export const SEITEN: readonly Seite[] = [
       ] },
       { id: 'melden', titel: 'Bescheid sagen', felder: [
         sch('ui.notifications', 'Benachrichtigungen', 'Wenn ein Auftrag fertig ist oder Forge auf dich wartet und das Fenster nicht vorn ist.', undefined, { suche: 'meldung hinweis taskleiste blinken' }),
+        sch('ui.notifyProgress', 'Zwischenstände melden', 'Zeigt, was Forge gerade tut, solange ein Auftrag läuft und das Fenster nicht vorn ist.', 'Es ist der kurze Satz, den das Modell zwischen seinen Schritten ohnehin schreibt, etwa „Ich lege die Dateien an“. Ohne Ton und ohne Blinken. Je Chat steht immer nur der neueste Stand da, höchstens alle 20 Sekunden ein neuer. Er verschwindet, sobald der Auftrag fertig ist, Forge auf dich wartet oder du Forge nach vorn holst. Wirkt nur, wenn „Benachrichtigungen“ an ist.', { suche: 'zwischenstand fortschritt stand mitteilung push status' }),
         block('melden', 'Meldung ausprobieren', `Prüft, ob ${OS} Meldungen von Forge anzeigt.`, [], { mehr: WIN ? 'Erscheint nichts, ist in Windows unter „Einstellungen, System, Benachrichtigungen“ Forge oder „Nicht stören“ der Grund.' : 'Erscheint nichts, ist in den Systemeinstellungen „Nicht stören“ an oder Forge stummgeschaltet.', suche: 'test-benachrichtigung' }),
         sch('ui.doneSound', 'Leiser Ton, wenn ein Auftrag fertig ist', 'Nur, wenn das Fenster nicht vorn ist. Steigend heißt fertig, fallend heißt offen oder Fehler.', undefined, { suche: 'klang zweiklang' }),
         block('ton', 'Ton anhören', 'Spielt den Ton einmal ab, in der Lautstärke deines Systems.')
@@ -100,7 +101,7 @@ export const SEITEN: readonly Seite[] = [
         sch('agent.chatPromptFreeze', 'Anfang je Chat festhalten', 'Umschalten mitten im Chat kostet dann kein neues Einlesen.', 'Regeln, Werkzeuge und Prüfbefehl stehen am Anfang jeder Anfrage. Ändert sich dort ein Wort, müsste das Modell den ganzen Chat neu lesen. Mit dieser Einstellung kommt die Änderung als kurzer Hinweis mit deiner nächsten Nachricht.', { sonst: true, suche: 'prompt cache' }),
         sch('agent.chatSlots', 'Beim Chat-Wechsel sichern', 'Zurück im alten Chat muss dann nichts neu gelesen werden.', 'Wirkt nur, wenn der Server mit --slot-save-path läuft (der Doktor zeigt es). Gesichert werden die vier zuletzt benutzten Chats. Klappt das Zurückholen nicht, schaltet Forge es bis zum nächsten Start ab.', { sonst: true, suche: 'zwischenspeicher slot kv-cache' }),
         sch('agent.ramCacheDefault', 'Mit dem Speicher des Servers rechnen', 'Der Server hebt Chats auch im Arbeitsspeicher auf. Forge kürzt dann nicht vorsorglich.', 'Ohne Angabe sind das 8 GB. Aus: Forge nimmt an, dass es diesen Speicher nicht gibt, und kürzt bei Unsicherheit früher.', { sonst: true, suche: 'ram-cache cache-ram' }),
-        sch('agent.directStyle', 'Knapp und direkt arbeiten', 'Das Modell lässt Floskeln weg und liest mehrere Dateien auf einmal.', undefined, { sonst: true, suche: 'arbeitsstil systemprompt' })
+        sch('agent.directStyle', 'Knapp und direkt arbeiten', 'Das Modell lässt Floskeln, Belehrungen und Entschuldigungen weg.', undefined, { sonst: true, suche: 'arbeitsstil systemprompt' })
       ] }
     ]
   },

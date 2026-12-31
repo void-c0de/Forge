@@ -40,6 +40,12 @@ export interface EngineInfo {
   bau?: string
   /** Welle 78: Chat-Vorlage des Modells (/props chat_template), Grundlage des Modell-Profils. */
   vorlage?: string
+  /** Welle 91: Wert von --spec-type im Startbefehl (z. B. "draft-mtp" = eingebaute Vorhersage-Stufe des Modells). fehlt = nicht angegeben. */
+  specType?: string
+  /** Welle 91: Genauigkeit des Server-Zwischenspeichers laut Startbefehl (--cache-type-k/-ctk, --cache-type-v/-ctv; z. B. "q8_0").
+   *  fehlt = nicht angegeben (llama-server rechnet dann mit f16). */
+  cacheTypK?: string
+  cacheTypV?: string
   /** Welle 78: Vorgaben des Servers fuers Antworten (/props default_generation_settings.params) - nur Anzeige, Forge schickt nichts davon. */
   sampling?: Record<string, number>
   at: number
@@ -93,7 +99,34 @@ export function parseEngineCmd(cmd: string): Omit<EngineInfo, 'at' | 'loaded' | 
   if (sp) out.slotSavePath = sp
   const c = num(val('--ctx-size', '-c'))
   if (c !== undefined) out.ctxSize = c
+  // Welle 91: Text-Werte nur uebernehmen, wenn wirklich ein Wert folgt (nicht der naechste Schalter, nicht das Zeilenende)
+  // Steht ein Schalter mehrfach da (llama-swap: Grundbefehl als Baustein, dahinter die Angaben des Modells), gilt bei llama-server
+  // die letzte Angabe - also die letzte mit Wert lesen.
+  const wort = (...names: string[]): string | undefined => {
+    let out: string | undefined
+    for (let i = 0; i < w.length; i++) {
+      for (const n of names) {
+        const roh = w[i] === n ? w[i + 1] : w[i]!.startsWith(n + '=') ? w[i]!.slice(n.length + 1) : undefined
+        const v = roh?.trim().toLowerCase()
+        if (v && !v.startsWith('-')) out = v.slice(0, 60)
+      }
+    }
+    return out
+  }
+  const st = wort('--spec-type')
+  if (st) out.specType = st
+  const ctk = wort('--cache-type-k', '-ctk')
+  if (ctk) out.cacheTypK = ctk
+  const ctv = wort('--cache-type-v', '-ctv')
+  if (ctv) out.cacheTypV = ctv
   return out
+}
+
+/** Welle 91: Ist die eingebaute Vorhersage-Stufe des Modells (MTP) laut Startbefehl eingeschaltet? Nur gelesen. undefined = nicht
+ *  feststellbar (Startbefehl nicht gemeldet, andere Engine). 'an' sagt nichts darueber, ob die Modelldatei die Stufe enthaelt. */
+export function mtpStand(e: Pick<EngineInfo, 'cmdKnown' | 'strata' | 'specType'> | undefined): 'an' | 'aus' | undefined {
+  if (!e?.cmdKnown || e.strata) return undefined
+  return (e.specType ?? '').split(',').some((t) => t.trim() === 'draft-mtp') ? 'an' : 'aus'
 }
 
 function base(cfg: Pick<ModelConfig, 'baseUrl'>): string {
@@ -234,6 +267,18 @@ export async function fetchEngineInfo(cfg: Pick<ModelConfig, 'baseUrl' | 'apiKey
   }
   if (running === null && info.arch === undefined && info.vision === undefined && info.preserveReasoning === undefined && info.vorlage === undefined) return null
   return info
+}
+
+/** Welle 91: Standard von llama-server, wenn --cache-type-k/-v fehlen. */
+export const LLAMA_CACHE_TYP_STANDARD = 'f16'
+/** Welle 91: Genauigkeit des Server-Zwischenspeichers als Anzeigetext; grob = eine der beiden Angaben ist eine 4-Bit-Stufe (q4_0, q4_1,
+ *  iq4_nl). Nur gelesen. undefined = nicht feststellbar (Startbefehl nicht gemeldet, andere Engine). */
+export function cacheGenauigkeit(e: Pick<EngineInfo, 'cmdKnown' | 'strata' | 'cacheTypK' | 'cacheTypV'> | undefined): { text: string; grob: boolean } | undefined {
+  if (!e?.cmdKnown || e.strata) return undefined
+  const { cacheTypK: k, cacheTypV: v } = e
+  if (!k && !v) return { text: `volle Genauigkeit (im Startbefehl nichts angegeben, llama-server rechnet dann mit ${LLAMA_CACHE_TYP_STANDARD})`, grob: false }
+  const std = `${LLAMA_CACHE_TYP_STANDARD} (Standard)`
+  return { text: k === v ? k! : `Schlüssel ${k ?? std}, Werte ${v ?? std}`, grob: [k, v].some((t) => /q4/.test(t ?? '')) }
 }
 
 // ---- Register (je Server = ein Cache-Platz) ----

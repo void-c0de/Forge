@@ -90,6 +90,7 @@ export const IPC = {
   SKILLS_LIST: 'skills:list', // invoke({ cwd?: string }) -> SkillInfo[]
   SKILLS_OPEN_FOLDER: 'skills:openFolder', // invoke({ scope: 'global'|'project', cwd?: string }) -> void (legt Ordner + Beispiel an)
   SKILLS_READ: 'skills:read', // invoke({ name, cwd?: string }) -> string | null
+  SKILLS_ZURUECK: 'skills:zurueck', // Welle 92: invoke({ name, scope, cwd?, version }) -> { gesichert: string | null } (frühere Fassung der SKILL.md zurückholen; jetziger Stand bleibt als Fassung)
   FILES_PICK: 'files:pick', // invoke() -> string[] (Datei-Dialog, Mehrfachauswahl, absolute Pfade)
   // ---- Welle 31: Bilder (nur bei Modellen mit Bildverstaendnis) ----
   ATTACH_VISION: 'attachments:vision', // invoke({ model? }) -> boolean (versteht das aktuelle Modell Bilder? Einstellung + Server)

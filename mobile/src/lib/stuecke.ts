@@ -379,10 +379,3 @@ const pfadAls = (s: { name: string; path?: string }): Record<string, unknown> =>
   const k = s.name === 'run_command' || s.name === 'run_background' ? 'command' : s.name === 'grep' ? 'pattern' : s.name === 'web_search' || s.name === 'search_docs' ? 'query' : s.name === 'web_fetch' ? 'url' : s.name === 'verify' ? 'target' : s.name === 'remember' ? 'title' : 'path'
   return { [k]: s.path }
 }
-/** Etappen mit Stand als ein Satz fuer die schmale Zeile ueber dem Eingabefeld. */
-export function etappenSatz(tasks: RunTask[]): string {
-  const i = tasks.findIndex((t) => t.status === 'running')
-  const fertig = tasks.filter((t) => t.status === 'done').length
-  const jetzt = i >= 0 ? tasks[i]! : tasks.find((t) => t.status === 'open')
-  return jetzt ? `${Math.min(tasks.length, (i >= 0 ? i : fertig) + 1)} von ${tasks.length}: ${jetzt.title}` : `${fertig} von ${tasks.length} fertig`
-}

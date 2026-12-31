@@ -78,7 +78,8 @@ describe('Texte', () => {
       expect(`${f.name} ${f.hilfe} ${f.mehr ?? ''}`, f.name).not.toMatch(/[\u{1F000}-\u{1FFFF}→←↑↓✓✕]|„Speichern“|\bSicher: an/u)
     }
     expect(SEITEN.map((s) => s.titel)).toEqual(['Allgemein', 'Modell', 'Verhalten', 'Aussehen', 'Wissen & Werkzeuge', 'System'])
-    for (const s of SEITEN) expect(s.oben.flatMap((a) => a.felder).length, s.titel).toBeLessThanOrEqual(8)
+    // Welle 91: „Zwischenstände melden“ gehört direkt unter „Benachrichtigungen“ - Allgemein hat damit neun Zeilen, alle anderen höchstens acht
+    for (const s of SEITEN) expect(s.oben.flatMap((a) => a.felder).length, s.titel).toBeLessThanOrEqual(s.id === 'allgemein' ? 9 : 8)
     for (const o of ORTE) if (o.feld.art === 'block') expect(BLOECKE[o.feld.block], o.feld.block).toBeTypeOf('function')
   })
 })

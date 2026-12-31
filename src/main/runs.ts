@@ -43,19 +43,21 @@ import { backupApi, finishRunBackup } from './backups'
 import { befehlsHaken } from './preview-befehle'
 import { recordStrayFiles } from './stray-files'
 import { gitCheckpoints } from './git-checkpoints'
+import { VorherRot } from '../core/verify/vorher-rot'
 import { beginSandboxRun, sandboxes } from './sandbox'
 import { notifyRunEvent } from './notify'
+import { fertigMeldung, istZwischenstand } from '../core/mitteilung'
 import { freigabeFrage } from '../core/freigabe'
 import type { ProjectFolder, UsageEvent } from '../core/types'
 import type { OrdnerSatz } from '../core/ordner'
 import { AUTO_YIELD_BELOW, createGpuSlot, type GpuHolderInfo } from './gpu-slot'
 import { fetchModelRunInfo, phaseLabel, serverFree } from '../core/llm/wait-watch'
-import { WAIT_PHASE_END, type WaitPhase } from '../core/types'
+import { WAIT_PHASE_END, HARNESS_VERIFY_ID, type WaitPhase } from '../core/types'
 import { modelLoadState, resolveModelId, modelFallbackText } from './models'
 import { modelHealthy } from './server'
 import { hooksStateFor } from './hooks'
 import { engineMemory, rememberedRamFit, rememberRamFit, rememberedPreserveReasoning, rememberPreserveReasoning } from './engine-info'
-import { keepReasoningFor, thinkingWireOf, visionCapable, engineSummary, fetchEngineInfo, onRamFitLearned, ramFitFor, ramFitText, runTemplateTest, setEngineInfo, setRamFit, setTemplateTest, templateTestFor, templateTestText, testAusProfil, modellProfilOf, denkbildOf, stufenAusListe, nullIstAus, samplingText, engineInfoFor, type EngineInfo } from '../core/llm/engine'
+import { keepReasoningFor, thinkingWireOf, visionCapable, engineSummary, mtpStand, cacheGenauigkeit, fetchEngineInfo, onRamFitLearned, ramFitFor, ramFitText, runTemplateTest, setEngineInfo, setRamFit, setTemplateTest, templateTestFor, templateTestText, testAusProfil, modellProfilOf, denkbildOf, stufenAusListe, nullIstAus, samplingText, engineInfoFor, type EngineInfo } from '../core/llm/engine'
 import { aufwandAngebot, kenntStufe, PROFIL_FASSUNG, type AufwandAngebot } from '../core/llm/modell-profil'
 import { lerneProfil, profilBereit, profilFuer, vornFestlegen } from './modell-profile'
 import { familyOf, istQwen, requestEffort, slotKey } from '../core/llm/openai-client'
@@ -75,7 +77,7 @@ import { createIdleGate } from './idle-gate'
 import { profileFor, profileOptions } from './quality-profile'
 import { ChatSlotCache } from './chat-slots'
 import { cleanupSlotFile } from './pruefer'
-import { forgetSlot, lastOnSlot, slotOwnerTag } from '../core/llm/kvcache'
+import { forgetSlot, lastOnSlot, slotOwnerTag, serverFehlerFor } from '../core/llm/kvcache'
 import { slotAction } from '../core/llm/engine'
 import { HintergrundSpur, type SpurZustand, type Weiche } from './hintergrund-spur'
 import { sitzungsProzesse } from './prozesse'
@@ -1114,8 +1116,14 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   // Der Benutzer sieht im Chat, wo gearbeitet wird
   if (sandbox && 'hinweis' in sandbox) broadcast(IPC.RUN_EVENT, { type: 'error', runId: q.runId, message: sandbox.hinweis, fatal: false } satisfies RunEvent)
   const box = sandbox && 'cwd' in sandbox ? sandbox : null
-  // Welle 12d: git-Checkpoint vor dem Lauf (nur Projekt in einem git-Repo; Plan-Modus aendert nichts). Nie fatal, nie push.
-  const gitOn = !box && settings.agent.gitCheckpoints !== false && q.mode !== 'plan' && !!gitCheckpoints && (await timedPrep(q.runId, phases, 'Stand in git merken', () => gitCheckpoints!.begin(q.runId, session.cwd)))
+  // Welle 12d: git-Checkpoint vor dem Lauf (Plan-Modus aendert nichts). Nie fatal, nie push.
+  // Welle 91: Der Stand entsteht NEBEN der Modellanfrage - bei großen oder langsamen Ordnern wartete sonst jeder Auftragsstart
+  // sekundenlang. Der Agent wartet erst vor dem ersten Schritt darauf, der etwas ändern kann (RunOptions.vorAenderung).
+  const gitOn = !box && settings.agent.gitCheckpoints !== false && q.mode !== 'plan' && !!gitCheckpoints
+  // Begonnen wird er, sobald die erste Anfrage zusammengestellt ist (Ereignis context_stats mit der Cache-Prognose, unten) - das
+  // Durchgehen eines großen Ordners soll auch den Weg bis zur Anfrage nicht bremsen. Spätestens beginnt ihn der erste ändernde Schritt.
+  let standVorher: Promise<unknown> | null = null
+  const standBeginnen = (): Promise<unknown> => (standVorher ??= gitCheckpoints!.begin(q.runId, session.cwd).catch(() => false))
   const finishGit = (green: boolean): void => {
     if (gitOn) gitCheckpoints?.finish(q.runId, { green, task: auftragOhneZitat(q.userInput, q.zitate) })
   }
@@ -1138,6 +1146,8 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   // Welle 85: Tatsachen für den Arbeitsstand
   const stand: Pick<RunEndInfo, 'endReason' | 'standText' | 'pruefung' | 'offen' | 'start' | 'behoben'> = {}
   const delivery = deliveryTracker(q.runId) // Welle 24: Lesebestaetigung der Benutzer-Nachricht
+  /** Welle 91: Name des Chats fuer Mitteilungen - der von jetzt, falls das Modell ihn im Lauf geaendert hat. */
+  const chatTitel = (): string => { const t = titelVon(q.sessionId); return t ? titelAnzeige(t).slice(0, 60) : summary.title }
   const onEvent = (raw: RunEvent): void => {
     const step = delivery(raw)
     const e = step.event
@@ -1164,6 +1174,8 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
     if (e.type === 'message') {
       newMessages.push(e.message)
       if (e.message.role === 'assistant') { pendingUsage = e.message; profilNachholen(model) }
+      // Welle 91: der Satz zwischen den Schritten als leise Mitteilung (nur Auftraege des Chats, nicht der Fix-Lauf des Pruefers)
+      if (!q.fresh && istZwischenstand(e.message, HARNESS_VERIFY_ID)) notifyRunEvent('zwischen', chatTitel(), e.message.content, q.sessionId)
       try {
         appendMessages(q.sessionId, [e.message], lastStats)
       } catch {
@@ -1188,6 +1200,7 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
       nachfrageFertig(q.sessionId, q.runId, e)
       return
     } else if (e.type === 'context_stats') {
+      if (gitOn && e.stats.pendingCache) void standBeginnen() // Welle 91: die Anfrage geht jetzt hinaus
       lastStats = e.stats
       // Nutzung je Modellantwort: context_stats folgt direkt auf die Assistant-Nachricht (PLAN-W2 3.5).
       // Ausnahme: Prognose vor dem Request (pendingCache) gehoert zu keiner Antwort.
@@ -1209,7 +1222,8 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
       // Welle 24: Endgrund und "Weiter" in der Laufliste - ein Geraet, das das Ende verpasst hat (App im Hintergrund), zeigt die Karte
       summary.endReason = e.reason
       summary.canContinue = e.status === 'incomplete' && !!e.canContinue
-      notifyRunEvent('done', e.status === 'success' ? 'Forge: Auftrag fertig' : 'Forge: Auftrag beendet', summary.title, q.sessionId)
+      const fertig = fertigMeldung(e.status, chatTitel(), q.fresh ? '' : e.finalMessage) // Welle 91: erster Satz der Antwort statt nur des Titels
+      notifyRunEvent('done', fertig.title, fertig.body, q.sessionId)
       summary.status = e.status
       summary.verifyGreen = e.verifyGreen
       summary.endedAt = Date.now()
@@ -1231,6 +1245,7 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
       summary.canContinue = !!e.canContinue
       summary.endMessage = e.message.slice(0, 2000)
       if (e.detail) summary.endDetail = e.detail.slice(0, 2000)
+      notifyRunEvent('ruhe', '', '', q.sessionId) // Welle 91: ein Zwischenstand bliebe sonst stehen
       finishRunBackup(q.runId)
       finishGit(false)
     }
@@ -1261,13 +1276,14 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   // Welle 88: womit dieser Lauf startet (Server-Stand, Denkstufe, Forge-Build, Commit) - steht am Laufende im Lauf-Eintrag
   merkeLaufStand(q.runId, laufStand({ serverBau: engineInfoFor(slotKey(model))?.bau, denkstufe: model.thinking === 'off' ? 'off' : model.reasoningEffort ?? 'medium',
     build: typeof __FORGE_BUILD__ === 'number' ? __FORGE_BUILD__ : undefined, hotfix: typeof __FORGE_HOTFIX__ === 'number' ? __FORGE_HOTFIX__ : undefined, commit: typeof __FORGE_COMMIT__ === 'string' ? __FORGE_COMMIT__ : undefined }))
-  await agent.startRun({ ...runOptionsFor({ ...q, cwd: session.cwd, messages: session.messages, cacheHistory: session.stats?.cacheHistory, promptStart: session.promptStart }, settings, model, askPermission), onPromptStart: (p) => savePromptStart(q.sessionId, p), ...boxOpts, ...(runNote ? { runNote } : {}), llmGate: l.weiche.gate, ...(!session.messages.length && session.promptStart ? { cacheTag: `main:${q.sessionId}` } : {}), // neuer Chat mit dem Prompt-Anfang seines Ausgangs-Chats
+  await agent.startRun({ ...runOptionsFor({ ...q, cwd: session.cwd, messages: session.messages, cacheHistory: session.stats?.cacheHistory, serverFehlerGemeldet: session.stats?.serverFehlerGemeldet, promptStart: session.promptStart }, settings, model, askPermission), onPromptStart: (p) => savePromptStart(q.sessionId, p), ...boxOpts, ...(!box && q.mode !== 'plan' ? { vorherRot: vorherRot.fuer(q.runId, session.cwd) } : {}), ...(runNote ? { runNote } : {}), llmGate: l.weiche.gate, ...(!session.messages.length && session.promptStart ? { cacheTag: `main:${q.sessionId}` } : {}), // neuer Chat mit dem Prompt-Anfang seines Ausgangs-Chats
     // Welle 85: für den Überblick über das Gedächtnis (einmal je Chat)
     ohneOrdner: session.noFolder === true, ...(session.parentId ? { ursprungChat: session.parentId } : {}),
-    background: sitzungsProzesse.fuer(q.sessionId), ...profileOptions(profile, (q.profile ?? session.profile) === 'gruendlich'), steer: steerSource(q.runId), zwischenantwort: q.zwischen, ...(q.steerId ? { steerId: q.steerId } : {}), askUser, ...(planText ? { planText } : {}), ...(q.fortsetzen ? { fortsetzen: q.fortsetzen } : {}), ...(!q.fresh && ['modell', 'eigen'].includes(titelStand(session)) ? { titelSteht: true } : {}), ...(hooks ? { hooks } : {}), ...(q.fresh ? { freshContext: true } : { titleAsk: (t: { smallTalk: boolean; tools: boolean }) => titelFrageNachLauf(q.sessionId, chatPromptFlags(q.sessionId, settings).modelTitle, t) }), waitWatch: true, ...(phases.length ? { waitPhases: phases } : {}) }, onEvent)
+    ...(gitOn ? { vorAenderung: standBeginnen } : {}), background: sitzungsProzesse.fuer(q.sessionId), ...profileOptions(profile, (q.profile ?? session.profile) === 'gruendlich'), steer: steerSource(q.runId), zwischenantwort: q.zwischen, ...(q.steerId ? { steerId: q.steerId } : {}), askUser, ...(planText ? { planText } : {}), ...(q.fortsetzen ? { fortsetzen: q.fortsetzen } : {}), ...(!q.fresh && ['modell', 'eigen'].includes(titelStand(session)) ? { titelSteht: true } : {}), ...(hooks ? { hooks } : {}), ...(q.fresh ? { freshContext: true } : { titleAsk: (t: { smallTalk: boolean; tools: boolean }) => titelFrageNachLauf(q.sessionId, chatPromptFlags(q.sessionId, settings).modelTitle, t) }), waitWatch: true, ...(phases.length ? { waitPhases: phases } : {}) }, onEvent)
   if (summary.status === 'running') {
     summary.status = 'error'
     summary.endedAt = Date.now()
+    notifyRunEvent('ruhe', '', '', q.sessionId) // Welle 91: Ende ohne done-Ereignis - kein Zwischenstand bleibt stehen, kein wartender Satz kommt nach
   }
   finishRunBackup(q.runId) // idempotent (Abbruch/Fehler ohne done-Event)
   finishGit(false) // idempotent
@@ -1282,10 +1298,16 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
 
 
 const engineInfo = engineMemory(dataDir) // Welle 16
+/**
+ * Welle 92: schon vorher rote Tests zaehlen nicht gegen den Auftrag - braucht den Stand vor dem Auftrag (git-Checkpoint bzw. Ablage).
+ * Gegenprobe: Jeder Auftrag, der Dateien aendern darf, meldet sein Ende (auch wenn es fuer ihn keinen Stand gab) - sonst gaelte, was er
+ * selbst rot gemacht hat, im naechsten Auftrag als „schon vorher rot“. Ohne Stand gibt es keinen Vergleich und keinen Prueflauf.
+ */
+const vorherRot = new VorherRot(async (runId) => gitCheckpoints?.get(runId))
 
 /** RunOptions aus Einstellungen + Sitzung - EINE Quelle fuer echte Laeufe und das Vorwaermen (gleicher Prompt-Praefix). */
 function runOptionsFor(
-  q: { runId: string; sessionId: string; cwd: string; mode: Mode; userInput: string; messages: ChatMessage[]; cacheHistory?: RunOptions['cacheHistory']; attachments?: string[]; gedaechtnisEintrag?: string; zitate?: NachrichtZitate; promptStart?: PromptStart; /** nur Vorwaermen eines losen neuen Chats */ folders?: OrdnerSatz },
+  q: { runId: string; sessionId: string; cwd: string; mode: Mode; userInput: string; messages: ChatMessage[]; cacheHistory?: RunOptions['cacheHistory']; serverFehlerGemeldet?: boolean; attachments?: string[]; gedaechtnisEintrag?: string; zitate?: NachrichtZitate; promptStart?: PromptStart; /** nur Vorwaermen eines losen neuen Chats */ folders?: OrdnerSatz },
   settings: Settings,
   model: Settings['model'],
   askPermission: RunOptions['askPermission']
@@ -1305,6 +1327,7 @@ function runOptionsFor(
       model,
       messages: q.messages,
       cacheHistory: q.cacheHistory,
+      ...(q.serverFehlerGemeldet ? { serverFehlerGemeldet: true } : {}), // Welle 91
       userInput: q.userInput,
       maxToolRounds: settings.agent.maxToolRounds,
       commandTimeoutSec: settings.agent.commandTimeoutSec,
@@ -1540,11 +1563,18 @@ export async function engineReport(): Promise<EngineReport> {
     applyChatReasoning(lastActiveSessionId ?? undefined, model)
     // Welle 72: haelt die Vorlage den Denktext mit preserve_thinking, ist alles gut - auch wenn /props "nein" meldet
     const preserve = model.preserveThinking ? true : info?.preserveReasoning ?? rememberedPreserveReasoning(dataDir(), model.model)
+    const genau = cacheGenauigkeit(info) // Welle 91
+    const fehler = serverFehlerFor(`${slotKey(model)}|${model.model}`)
     return {
       summary: engineSummary(info), template: templateTestText(testAnzeige(model)), ram: ramFitText(ramFitFor(`${slotKey(model)}|${model.model}`)), model: [wireText(model), samplingText(info?.sampling)].filter(Boolean).join(' · '),
       // Welle 39 Punkt 5: Doktor-Warnung "Template wirft den Denktext weg" (nur lesend)
       ...(preserve !== undefined ? { preserveReasoning: preserve } : {}),
-      hybrid: isHybridModel(familyOf(model), info?.arch)
+      hybrid: isHybridModel(familyOf(model), info?.arch),
+      // Welle 91: nur aus dem Startbefehl gelesen (Doktor-Zeile); fehlt = nicht feststellbar
+      ...(mtpStand(info) ? { mtp: mtpStand(info)!, ...(info?.specType ? { specType: info.specType } : {}) } : {}),
+      ...(genau ? { cacheTyp: genau.text, cacheTypGrob: genau.grob } : {}),
+      // Welle 91: Befund aus Messwerten - nur solange der Server-Stand derselbe ist wie beim Auftreten
+      ...(fehler && (!fehler.bau || !info?.bau || fehler.bau === info.bau) ? { cacheFehler: { runden: fehler.runden, ...(info?.bau ?? fehler.bau ? { serverStand: info?.bau ?? fehler.bau } : {}), ...(info?.ctxCheckpoints !== undefined ? { ctxCheckpoints: info.ctxCheckpoints } : {}), ...(info?.checkpointMinStep !== undefined ? { checkpointMinStep: info.checkpointMinStep } : {}) } } : {})
     }
   } catch (e) {
     return { summary: `Engine-Werte nicht lesbar: ${(e as Error).message}`, template: templateTestText(undefined), ram: '' }
@@ -2062,7 +2092,7 @@ async function warmSessionNow(o: WarmZiel, w: { wait: boolean; onlyIfCold: boole
     return { ok: false, skipped: ctl.signal.aborted ? 'aborted' : 'busy' }
   }
   const opts = runOptionsFor(
-    { runId: `prewarm-${randomUUID()}`, sessionId: session.id, cwd: session.cwd, mode: o.mode, userInput: '', messages: session.messages, cacheHistory: session.stats?.cacheHistory, promptStart: 'promptStart' in session ? session.promptStart : undefined, ...(lose ? { folders: lose } : {}) },
+    { runId: `prewarm-${randomUUID()}`, sessionId: session.id, cwd: session.cwd, mode: o.mode, userInput: '', messages: session.messages, cacheHistory: session.stats?.cacheHistory, serverFehlerGemeldet: session.stats?.serverFehlerGemeldet, promptStart: 'promptStart' in session ? session.promptStart : undefined, ...(lose ? { folders: lose } : {}) },
     settings, model, async () => false
   )
   try {

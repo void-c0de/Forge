@@ -626,7 +626,9 @@ export function getRunChanges(runId: string): RunChanges {
 async function withGit(r: RunChanges): Promise<RunChanges> {
   const git = await gitCheckpoints?.get(r.runId).catch(() => undefined)
   const sandbox = await sandboxes?.get(r.runId).catch(() => undefined)
-  return { ...r, ...(git ? { git } : {}), ...(sandbox ? { sandbox } : {}) }
+  const ohneStand = git ? undefined : gitCheckpoints?.ohne(r.runId) // Welle 91: kein Stand vor dem Auftrag - Grund für die Anzeige
+  const neuAb = ohneStand ? gitCheckpoints?.neuAb(r.runId) : undefined
+  return { ...r, ...(git ? { git } : {}), ...(sandbox ? { sandbox } : {}), ...(ohneStand ? { ohneStand } : {}), ...(neuAb ? { ohneStandNeuAb: neuAb } : {}) }
 }
 
 /** RunChanges mit git-Checkpoint und Sandkasten (Antwort von RUN_CHANGES, auch nach Uebernehmen/Verwerfen). */

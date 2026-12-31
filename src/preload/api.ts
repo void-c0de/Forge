@@ -223,6 +223,8 @@ export interface ForgeApi {
     list(o?: { cwd?: string }): Promise<SkillInfo[]>
     openFolder(o: { scope: 'global' | 'project'; cwd?: string }): Promise<void>
     read(o: { name: string; cwd?: string }): Promise<string | null>
+    /** Welle 92: frühere Fassung der SKILL.md zurückholen (nur auf Klick). gesichert = Fassung mit dem Stand von eben (zum Rückgängigmachen). Optional (App). */
+    zurueck?(o: { name: string; scope: 'global' | 'project'; cwd?: string; version: string }): Promise<{ gesichert: string | null }>
   }
   files2: {
     pick(): Promise<string[]>

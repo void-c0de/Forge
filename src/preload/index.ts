@@ -163,7 +163,8 @@ const api = {
   skills: {
     list: (o?: unknown) => invoke(IPC.SKILLS_LIST, o ?? {}),
     openFolder: (o: unknown) => invoke(IPC.SKILLS_OPEN_FOLDER, o),
-    read: (o: unknown) => invoke(IPC.SKILLS_READ, o)
+    read: (o: unknown) => invoke(IPC.SKILLS_READ, o),
+    zurueck: (o: unknown) => invoke(IPC.SKILLS_ZURUECK, o)
   },
   files2: {
     pick: () => invoke(IPC.FILES_PICK),

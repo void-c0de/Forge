@@ -30,6 +30,7 @@
     "smoke": "electron-vite build && node scripts/smoke.mjs",
     "bench": "node scripts/bench-forge.mjs",
     "bench:vergleich": "node scripts/bench-forge.mjs --compare",
+    "messen": "node scripts/bench-forge.mjs --reihe",
     "icons": "node scripts/icons.mjs",
     "ui-shots": "node scripts/ui-shots.mjs",
     "leistung": "node scripts/leistung.mjs",

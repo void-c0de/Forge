@@ -106,9 +106,11 @@ describe('Texte', () => {
   it('große Zahlen kurz', () => { expect([820, 36_700, 131_072, 1_200_000].map(tausend)).toEqual(['820', '36,7 Tsd.', '131 Tsd.', '1,2 Mio.']) })
   it('Etappen-Zeile: laufende, sonst nächste offene, am Ende die letzte', () => {
     const t = (...st: RunTask['status'][]): RunTask[] => st.map((status, i) => ({ id: String(i), title: `E${i + 1}`, status, files: [] }))
-    expect(etappenStand(t('done', 'running', 'open'))).toEqual({ nr: 2, von: 3, titel: 'E2' })
-    expect(etappenStand(t('done', 'open'))).toEqual({ nr: 2, von: 2, titel: 'E2' })
-    expect(etappenStand(t('done', 'done'))).toEqual({ nr: 2, von: 2, titel: 'E2' })
+    // Welle 91: dazu, welche Etappe die Anzeige als laufend zeichnet; sind alle fertig, steht das im Titel
+    expect(etappenStand(t('done', 'running', 'open'))).toEqual({ nr: 2, von: 3, titel: 'E2', laufend: 1 })
+    expect(etappenStand(t('done', 'open'))).toEqual({ nr: 2, von: 2, titel: 'E2', laufend: 1 })
+    expect(etappenStand(t('done', 'failed'))).toEqual({ nr: 2, von: 2, titel: 'E2', laufend: -1 })
+    expect(etappenStand(t('done', 'done'))).toEqual({ nr: 2, von: 2, titel: 'Alle Etappen fertig', laufend: -1 })
     expect(etappenStand([])).toBeNull()
   })
   it('Freigaben fragen in Alltagssprache und zeigen, worum es geht', () => {
