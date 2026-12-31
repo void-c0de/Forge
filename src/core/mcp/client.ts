@@ -391,9 +391,10 @@ export class McpClient {
       try { p.stdin?.end() } catch { /* ignore */ }
       if (p.exitCode === null) {
         await new Promise<void>((resolve) => {
-          const t = setTimeout(() => { try { p.kill() } catch { /* schon beendet */ } resolve() }, 250)
-          t.unref?.()
-          p.once('exit', () => { clearTimeout(t); resolve() })
+          // nach dem Beenden kurz auf das Ende warten: unter Windows bleibt sonst der Arbeitsordner gesperrt
+          let ende: ReturnType<typeof setTimeout> | undefined
+          const t = setTimeout(() => { try { p.kill() } catch { /* schon beendet */ } ende = setTimeout(resolve, 1000) }, 250)
+          p.once('exit', () => { clearTimeout(t); clearTimeout(ende); resolve() })
         })
       }
     }

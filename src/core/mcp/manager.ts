@@ -142,8 +142,10 @@ export class McpManager {
     const existing = this.live.get(cfg.id)
     if (existing && this.sigs.get(cfg.id) === cfgSig(cfg)) {
       const r = await existing
-      if (!('error' in r) && r.client.alive) return r
-      this.live.delete(cfg.id)
+      // Ein Start, auf den hier nur gewartet wurde, ist gescheitert oder wurde beendet: nicht gleich noch einen Prozess starten
+      // (sonst bliebe nach stopAll einer zurueck, den niemand mehr beendet)
+      if ('error' in r || r.client.alive) return r
+      if (this.live.get(cfg.id) === existing) this.live.delete(cfg.id)
     }
     const job = (async (): Promise<ActiveServer | { error: string }> => {
       const client = new McpClient(cfg, defaultCwd)

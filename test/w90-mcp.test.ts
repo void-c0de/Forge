@@ -162,6 +162,17 @@ describe('(3) Übersicht: gleichzeitig, höchstens 3 s, Fehlschläge gemerkt', (
     expect(Date.now() - t0).toBeGreaterThanOrEqual(140)
     expect(spaeter).toContain('stumm-a')
   }, 30_000)
+  it('Beenden, während ein zweiter Auftrag auf denselben hängenden Start wartet: kein neuer Prozess bleibt zurück', async () => {
+    const starts = join(cwd, 'starts.txt')
+    const zaehlt = `require('node:fs').appendFileSync(${JSON.stringify(starts)}, 'x'); ${STUMM}`
+    mgr = new McpManager()
+    await mgr.configure({ enabled: true, servers: [server('stumm', zaehlt, { timeoutSec: 30 })] })
+    await mgr.promptSummary(cwd, Date.now(), 1500)
+    await mgr.promptSummary(cwd, Date.now() + MCP_FAIL_MEMO_MS + 1, 100) // wartet auf denselben Start
+    await mgr.stopAll()
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(readFileSync(starts, 'utf8')).toBe('x')
+  }, 30_000)
   it('ein Server, der sich sofort beendet, wird gemerkt; geänderte Einstellungen löschen den Merker', async () => {
     mgr = new McpManager()
     const kaputt = server('kaputt', 'process.exit(3)')

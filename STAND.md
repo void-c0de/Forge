@@ -6,7 +6,7 @@
 - **Schritt 15, Fehler:** Nach einer Änderung stehen die neuen Fehler zuerst, ältere werden gezählt. **Schritt 16:** Nach dem Umbenennen laufen die Prüfungen für alle betroffenen Dateien (Teil b, ein Satz im Systemprompt, ist nicht gebaut).
 - **Schritt 17, Umriss:** Java, C#, Kotlin sowie `memo`/`forwardRef`.
 - **Schritt 18, Skills:** Mehrzeilige Beschreibungen, Beilagen über `use_skill` mit `name="<skill>/<Pfad>"`, geladene Anleitungen kommen nach dem Kürzen einmal wieder (`src/core/skills/wieder.ts`).
-- **Schritt 19, MCP:** Kurze Liste, ganzes Schema auf Abruf, Server gleichzeitig und zusammen höchstens 3 s, Fehlschlag 5 Minuten gemerkt.
+- **Schritt 19, MCP:** Kurze Liste, ganzes Schema auf Abruf, Server gleichzeitig und zusammen höchstens 3 s, Fehlschlag 5 Minuten gemerkt. Fund aus dem Windows-Lauf: Beenden während eines hängenden Starts ließ einen zweiten Prozess zurück, behoben.
 - **Schritt 20, Arbeitskopien:** Folgeaufträge bleiben in der offenen Kopie. Dabei gefunden und behoben: Datei-Werkzeuge waren in der Kopie ganz gesperrt, gleich lange Änderungen in derselben Sekunde fehlten, Übernehmen nahm einen alten Stand.
 - **Damit ist Teil 2 des Fahrplans fertig** (Schritte 14 bis 20, ohne 16b). Die Tests der Schritte 18 und 19 heißen `w90-*`, eine Welle 90 gibt es dazu nicht.
 - **Geprüft:** @@GEPRUEFT@@
