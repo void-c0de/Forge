@@ -11,6 +11,7 @@ import { antworten, stuecke } from '../lib/stuecke'
 import { klartext, ordnerAendern, ordnerBekannt, ordnerVon, umbenennen } from '../state/taten'
 import { eineZurueck, fenster, fensterZu, melde, uiStand, weiter, type Seite } from '../state/ui'
 import { wieAngezeigt } from '../../../src/core/prompts/harness-display'
+import { wunschZeilen } from '../../../src/core/zwischen'
 import { ohneFertig } from '../../../src/renderer/src/components/schritte/sicht'
 import { Gruppe, Knopf, Warten, Wert, Zeig } from '../ui/Teile'
 import { kopiere } from '../ui/Text'
@@ -60,7 +61,7 @@ export const einzelheitenFenster = (): void => fenster({ name: 'Einzelheiten', i
 /** Chat als lesbarer Text: eigene Nachrichten und Antworten, ohne Werkzeug-Rohdaten. */
 export function chatText(s: Pick<Session, 'title' | 'messages'>): string {
   const t = s.messages.filter((m) => !m.hidden).map(wieAngezeigt).filter((m) => (m.role === 'user' && !isHarnessMessage(m)) || (m.role === 'assistant' && m.content.trim()))
-    .map((m) => (m.role === 'user' ? `Ich: ${splitUserContent(m.content).text.trim()}` : `Forge: ${ohneFertig(m.content)}`)).filter((x) => x.length > 7)
+    .map((m) => (m.role === 'user' ? `Ich: ${splitUserContent(m.content).text.trim()}` : `Forge: ${ohneFertig(m.content)}${wunschZeilen(m, null).map((w) => `\n${w.wort}: ${w.text}`).join('')}`)).filter((x) => x.length > 7)
   return `${s.title}\n\n${t.join('\n\n')}\n`
 }
 export async function chatTeilen(s: Session): Promise<void> { const r = await teilen(s.title, chatText(s)); if (r === 'kopiert') melde('Als Text kopiert') }

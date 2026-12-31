@@ -18,10 +18,11 @@ import { gesehen } from '../lib/gesehen'
 import { reducedMotion, ticken } from '../lib/native'
 import { chatTitel } from '../lib/sessions'
 import { runEditFrom } from '../lib/steer'
-import { endeVon, gruppenSatz, type Schritt, type Stueck } from '../lib/stuecke'
+import { eigenes, endeVon, gruppenSatz, type Schritt, type Stueck } from '../lib/stuecke'
 import type { ChatImage, ChatMessage, SessionSummary } from '../lib/types'
 import { useLiveRunde, useTempo } from '../state/laufend'
-import { editDuringRun, getState, go, resendFailed, retitleChat, toggleArchive, togglePin, useStore } from '../state/store'
+import type { SteerNote } from '../state/reducer'
+import { beigabenVon, editDuringRun, getState, go, insFeld, resendFailed, retitleChat, steerCancel, steerNow, toggleArchive, togglePin, useStore } from '../state/store'
 import { abzweigen } from '../state/taten'
 import { fenster, fensterZu, gross, melde, menue, uiStand } from '../state/ui'
 import { geradeVon, verlaufVon } from '../state/verlauf'
@@ -33,7 +34,9 @@ import { auswahlUebernehmen, kopiere, LiveText, Text } from '../ui/Text'
 import { imFenster, ZitatBlock, springeZurStelle, useZitatMarken } from '../components/ZitatKarten'
 import { ZitatKnopf } from '../components/ZitatKnopf'
 import { alsEntwurf } from '../../../src/core/zitat'
-import { holeZitate, legeZitat, textMarkiert, useZitate } from '../lib/zitat'
+import { holeZitate, legeZitat, textMarkiert, useZitate, zitateZu } from '../lib/zitat'
+import { alsNachricht, liestSatz, SCHRITT_DAUERT_MS, vorleseSatz, wartendeBlasen, type WunschZeile } from '../../../src/core/zwischen'
+import { offenerSchritt } from '../../../src/renderer/src/lib/offener-schritt'
 import type { Zitat } from '../../../src/core/zitat'
 import { Eingabe } from './Eingabe'
 import { loeschFenster } from './Start'
@@ -164,8 +167,14 @@ function Raum(): React.JSX.Element {
   const [gelesen, setGelesen] = useState(0)
   useEffect(() => { if (!weit) setGelesen(alle.length) }, [weit, alle.length])
   const neuDa = weit && (alle.length > gelesen || schreibt)
+  // Welle 84: eigene Nachrichten, die Forge noch nicht gelesen hat, stehen als Blase ganz unten. Ein laufender Schritt steht darueber, die Zeile
+  // „Denkt nach“ bzw. „Liest …“ darunter - genau so liegen sie auch, wenn die Nachricht im Verlauf ist: Beim Einspeisen bewegt sich nichts.
+  const blasen = useBlasen(nachrichten)
+  const stand = useStand(blasen.length > 0)
+  const wartetNur = useStore((s) => !s.liveStep && !s.liveReasoning && !geradeVon(s)?.call)
+  const darunter = blasen.length > 0 && wartetNur
   const letzte = alle[alle.length - 1]
-  const offeneGruppe = lauf && letzte?.art === 'gruppe' && !schreibt ? letzte.key : null
+  const offeneGruppe = lauf && letzte?.art === 'gruppe' && !schreibt && !darunter ? letzte.key : null
   const klein = useCallback((e: React.TouchEvent) => { wisch.current = e.touches[0]!.clientY }, [])
   const wisch = useRef(0)
   return (
@@ -178,10 +187,13 @@ function Raum(): React.JSX.Element {
           {leer && <p className="leer">Was soll Forge tun?</p>}
           {alle.slice(ab).map((s) => (s.key === offeneGruppe ? null : <Fragment key={s.key}><Teil s={s} hin={hin} />{id && s.key === geprueft && <PrueferZeile id={id} />}</Fragment>))}
           {lauf && schreibt && <LiveText key={`${lauf}-t${runde}`} runId={lauf} kanal="content" />}
-          {lauf && <Gerade k={offeneGruppe} />}
+          {lauf && !darunter && <Gerade k={offeneGruppe} />}
+          {blasen.map((n, i) => <Wartet key={n.id} n={n} runId={n.von ? null : lauf} satz={i < blasen.length - 1 ? '' : n.von ? liestSatz({}) : stand} hin={hin} />)}
+          {lauf && darunter && <Gerade k={null} />}
           {id && geprueft === null && <PrueferZeile id={id} />}
         </div>
       </div>
+      <Vorlesen messages={nachrichten} wartend={blasen.length} satz={stand} />
       <div className="fd" />
       <button type="button" className={`dn${weit ? '' : ' aus'}`} aria-label={neuDa ? 'Zum Ende springen, dort ist etwas Neues' : 'Zum Ende springen'} tabIndex={weit ? 0 : -1} onClick={() => { ticken(); folg.current = true; const el = sc.current; el?.scrollTo({ top: el.scrollHeight, behavior: reducedMotion() ? 'auto' : 'smooth' }) }}><Icon name="end" />{neuDa && <b className={lauf ? 'l' : ''} />}</button>
       <div className="cp" ref={cp} onTouchStart={klein} onTouchMove={(e) => { const t = document.querySelector<HTMLTextAreaElement>('#feld'); if (e.touches[0]!.clientY - wisch.current > 38 && !(e.target as Element).closest('.karte') && (t?.scrollTop ?? 0) <= 0) t?.blur() }}><Eingabe onHin={hin} /></div>
@@ -233,9 +245,11 @@ const Teil = memo(function Teil({ s, hin }: { s: Stueck; hin: (z: Zitat) => void
     case 'gruppe': return <Gruppenzeile k={s.key} g={s.schritte} />
     case 'bilder': return <BilderReihe bilder={s.bilder} />
     case 'ende': return <Endzeile e={s.ende} />
-    case 'schnitt': return <p className="note">{s.text}</p>
+    case 'schnitt': return <p className={`note${s.still ? ' still' : ''}`}>{s.text}</p>
+    case 'wunsch': return <div className="wuensche">{s.zeilen.map((z, i) => <div key={i} className="ln wunsch" data-wunsch={z.art}><Icon name={WUNSCH[z.art]} /><span className="t">{z.wort}: {z.text}</span></div>)}</div>
   }
 })
+const WUNSCH: Record<WunschZeile['art'], 'clock' | 'check' | 'x' | 'plus'> = { gleich: 'clock', erledigt: 'check', nicht: 'x', dazu: 'plus' }
 function Gruppenzeile({ k, g }: { k: string; g: Schritt[] }): React.JSX.Element {
   const x = gruppenSatz(g)
   const einer = g.length === 1 && g[0]!.art === 'gemerkt' && (g[0]!.refs?.[0] || g[0]!.pruefbefehl) ? g[0]! : null
@@ -262,7 +276,8 @@ function MeinBild({ b, onClick }: { b: ChatImage; onClick: () => void }): React.
   const url = useBild({ name: b.name, datei: b.file }, 'klein')
   return <button type="button" aria-label={`${b.name} groß zeigen`} onClick={onClick}>{url && <img src={url} alt="" draggable={false} />}</button>
 }
-function Ich({ s, hin }: { s: Extract<Stueck, { art: 'ich' }>; hin: (z: Zitat) => void }): React.JSX.Element {
+/** wartet (Welle 84) = Forge hat sie noch nicht gelesen: eigenes Menue und die Angabe darunter, sonst dieselbe Blase. */
+function Ich({ s, hin, wartet }: { s: Extract<Stueck, { art: 'ich' }>; hin: (z: Zitat) => void; wartet?: { satz: string; menue: Parameters<typeof menue>[1] } }): React.JSX.Element {
   const lang = s.text.length > 1400
   const [ganz, setGanz] = useState(false)
   const weg = s.msg.delivery === 'failed'
@@ -278,9 +293,10 @@ function Ich({ s, hin }: { s: Extract<Stueck, { art: 'ich' }>; hin: (z: Zitat) =
     appendDraft(st.session.id, s.text.trim())
   }
   return (
-    <div className="me" data-mi={s.index} data-zitat-art="eigene" onContextMenu={(e) => {
+    <div className={`me${wartet ? ' wartet' : ''}`} data-mi={wartet ? undefined : s.index} data-zitat-art={wartet ? undefined : 'eigene'} onContextMenu={(e) => {
       if (!(getSelection()?.isCollapsed ?? true)) return
       e.preventDefault()
+      if (wartet) return menue(e.currentTarget, wartet.menue, true)
       const id = getState().session?.id
       menue(e.currentTarget, [{ symbol: 'copy', text: 'Kopieren', klein: `gesendet ${wann(s.msg.createdAt)}`, tun: () => kopiere(s.text) }, { symbol: 'pen', text: 'Ändern und neu senden', tun: bearbeiten }, ...(id ? [{ symbol: 'branch' as const, text: 'Als neuen Chat abzweigen', tun: () => void abzweigen(id, s.index) }] : [])], true)
     }}>
@@ -291,6 +307,44 @@ function Ich({ s, hin }: { s: Extract<Stueck, { art: 'ich' }>; hin: (z: Zitat) =
       <span className="mt">{lang && !ganz ? `${s.text.slice(0, 1200)} …` : s.text}</span>
       {lang && <button type="button" className="mehr" onClick={() => setGanz(!ganz)}>{ganz ? 'Weniger' : 'Alles zeigen'}</button>}
       {weg && <div className="nz"><Icon name="warn" /><span>Nicht zugestellt</span><button type="button" className="mehr" onClick={() => void resendFailed(s.msg.createdAt)}>Noch einmal senden</button></div>}
+      {wartet?.satz && <span className="liest">{wartet.satz}</span>}
     </div>
   )
+}
+
+// ---- Nachricht, die Forge noch nicht gelesen hat (Welle 84, SPEC.md 3.18a) --------------------------------------------------------------------
+type Blase = SteerNote & { von?: string }
+const NICHTS: never[] = []
+function useBlasen(messages: ChatMessage[]): Blase[] {
+  const lauf = useStore((s) => (s.activeRunId ? s.steering[s.activeRunId] ?? NICHTS : NICHTS))
+  const folgt = useStore((s) => (s.session ? s.folgt[s.session.id] ?? NICHTS : NICHTS))
+  return useMemo(() => (lauf.length || folgt.length ? wartendeBlasen<Blase>([...folgt, ...lauf], messages) : NICHTS), [lauf, folgt, messages])
+}
+/** Worauf sie wartet. Ein kurzer Schritt aendert den Satz nicht. */
+function useStand(an: boolean): string {
+  const schlange = useStore((s) => an && s.runs.find((r) => r.runId === s.activeRunId)?.status === 'queued')
+  const seit = useStore((s) => (an && offenerSchritt(s.session?.messages) ? Object.values(s.toolMeta).reduce((n, t) => (t.status === 'running' && t.at ? Math.max(n, t.at) : n), 0) : 0))
+  useSekunden(!!seit)
+  return liestSatz({ schlange, schritt: !!seit && Date.now() - seit >= SCHRITT_DAUERT_MS })
+}
+/** runId null = der naechste Auftrag beginnt gerade damit: nichts mehr zu ändern. */
+function Wartet({ n, runId, satz, hin }: { n: Blase; runId: string | null; satz: string; hin: (z: Zitat) => void }): React.JSX.Element {
+  const s = useMemo(() => { const zitate = zitateZu(n.text); return eigenes(alsNachricht({ ...n, ...(zitate ? { zitate } : {}) }), -1, n.id) }, [n])
+  const zurueck = (danach?: () => void): void => { ticken(); void steerCancel(runId!, n.id).then((ok) => { if (ok) danach?.() }) }
+  return (
+    <Ich s={s} hin={hin} wartet={{ satz, menue: [
+      { symbol: 'copy', text: 'Kopieren', tun: () => kopiere(s.text) },
+      ...(runId ? [
+        { symbol: 'up' as const, text: 'Jetzt senden', klein: 'Wartet nicht, bis Forge fertig geschrieben hat', tun: () => { ticken(); void steerNow(runId, n.id) } },
+        { symbol: 'pen' as const, text: 'Ändern', klein: 'Kommt zurück ins Eingabefeld', tun: () => { const b = beigabenVon(n.id), id = getState().session?.id; zurueck(() => { if (id) insFeld(id, { text: n.text, ...b }) }) } },
+        { symbol: 'x' as const, text: 'Zurückziehen', klein: 'Forge liest sie dann nicht', tun: () => zurueck() }
+      ] : [])
+    ] }} />
+  )
+}
+/** Fuer den Vorleser: dass die Nachricht wartet, die Antwort darauf und jeder neue Stand des Wunsches. Zu sehen ist nichts davon. */
+function Vorlesen({ messages, wartend, satz }: { messages: ChatMessage[]; wartend: number; satz: string }): React.JSX.Element {
+  const lauf = useStore((s) => s.activeRunId)
+  const t = useMemo(() => vorleseSatz(messages, lauf, wartend, satz), [messages, lauf, wartend, satz])
+  return <div className="nur-vor" role="status">{t}</div>
 }

@@ -9,7 +9,8 @@ const VERMERKE: Record<Schnitt, string> = { stopp: HARNESS_STOPPED_NOTE, nachric
 export const zeileFuer = (s: Exclude<Schnitt, 'stopp'>): string => (s === 'wiederholt' ? 'Wiederholung gekürzt' : 'Unterbrochen')
 /** Der Vermerk, der im Verlauf ans Ende der halben Antwort kommt. */
 export const vermerkFuer = (s: Schnitt): string => VERMERKE[s]
-export function schnittVon(m: { role: string; content: string }): Schnitt | undefined {
-  if (m.role !== 'assistant') return undefined
+/** Welle 84: Hat Forge sich fuer eine Nachricht nur beim Nachdenken unterbrochen, ist nichts zerschnitten, was man sieht - dann keine Zeile. */
+export function schnittVon(m: { role: string; content: string; zwischen?: { still?: true } }): Schnitt | undefined {
+  if (m.role !== 'assistant' || (m.zwischen?.still && m.content === HARNESS_INTERRUPTED_NOTE)) return undefined
   return (Object.keys(VERMERKE) as Schnitt[]).find((s) => m.content.endsWith(VERMERKE[s]))
 }

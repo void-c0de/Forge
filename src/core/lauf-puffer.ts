@@ -1,6 +1,7 @@
 // Was in laufenden Auftraegen gerade geschrieben wird - fuer alle, die spaeter dazukommen: das Fenster nach dem Neuladen (F5) und die App
 // beim (Neu-)Verbinden. Gefuettert mit genau den Ereignissen, die hinausgegangen sind: Wer den Puffer holt, haengt alles Spaetere einfach an.
-import type { RunEvent, RunTask } from './types'
+import type { RunEvent, RunTask, SteerAnzeige } from './types'
+import type { NachrichtZitate } from './zitat'
 
 /** Letzter Stand der Etappen/Todo-Liste eines laufenden Auftrags (Event 'tasks' ist immer vollstaendig). */
 export interface StageBuf { tasks: RunTask[]; todo?: boolean }
@@ -13,7 +14,8 @@ export interface LiveBuf {
   /** laufende Schritte: seit wann */
   calls?: Record<string, number>
 }
-export interface LaufendStand { live: Record<string, LiveBuf>; stages: Record<string, StageBuf>; notes: Record<string, string> }
+/** steer (Welle 84, nur Fenster): Nachrichten, die in laufenden Auftraegen noch warten - sie stehen nach dem Neuladen wieder da. */
+export interface LaufendStand { live: Record<string, LiveBuf>; stages: Record<string, StageBuf>; notes: Record<string, string>; steer?: Record<string, ({ id: string; text: string; zitate?: NachrichtZitate } & SteerAnzeige)[]> }
 const TEXT_MAX = 60_000
 /** Code laenger als das: nicht mehr mitschreiben (abgeschnitten waeren die Angaben nicht mehr lesbar). */
 const CODE_MAX = 400_000

@@ -2,8 +2,10 @@
 import { autoTitle, isDefaultTitle } from '../../../src/core/title'
 import { zuletztGeschrieben } from '../../../src/core/chat-ordnung'
 import type { ConnState, HelloInfo, RemoteClient } from './client'
-import { CH, type BgTaskInfo, type ChatMessage, type MemoryPoint, type RunEvent, type RunSummary, type Session, type SessionSummary, type ServerStatus, type UsageOverview } from './types'
+import { CH, type BgTaskInfo, type ChatImage, type ChatMessage, type MemoryPoint, type RunEvent, type RunSummary, type Session, type SessionSummary, type ServerStatus, type UsageOverview } from './types'
 import { samePath } from './format'
+import { mitWunsch } from '../../../src/core/zwischen'
+import { ZWISCHEN_AUFTRAG, ZwischenMock } from '../../../src/renderer/src/state/mockZwischen'
 import { BG_AUSGABE, BeispielSeite, beispielBild, beispielChat, beispielGedaechtnis, beispielHintergrund } from './mock-daten'
 
 const now = Date.now()
@@ -56,13 +58,22 @@ export class MockClient implements RemoteClient {
   private pruef = [{ cwd: PROJECTS[0]!, command: 'npm test' }]
   private regeln: Record<string, string> = { '': '# Meine Regeln\n\n- Antworte kurz und auf Deutsch.\n- Schreib zuerst einen Test.', [PROJECTS[0]!]: '# Wetter-App\n\n- Geprüft wird mit `npm test`.\n- Zeiten immer mit Zeitzone rechnen.\n- Farben stehen in `src/stil.css`.' }
   private regel(ort: string): { path: string; content: string } { return { path: ort ? `${ort}\\FORGE.md` : 'C:\\Daten\\FORGE.md', content: this.regeln[ort] ?? '' } }
-  private einst: Record<string, unknown> = { agent: { profile: 'gruendlich', autoVerify: true, sandbox: false, defaultMode: 'auto' }, model: { reasoningEffort: 'high', thinking: 'adaptive' }, server: { loadOnStart: true } }
+  private einst: Record<string, unknown> = { agent: { profile: 'gruendlich', autoVerify: true, zwischenantwort: true, sandbox: false, defaultMode: 'auto' }, model: { reasoningEffort: 'high', thinking: 'adaptive' }, server: { loadOnStart: true } }
   private memory = [...beispielGedaechtnis(now, PROJECTS[0]!), ...mkMemory(Number(new URLSearchParams(globalThis.location?.search ?? '').get('punkte') ?? 0))]
   private server: ServerStatus = { state: 'running', managedByForge: true, pid: 4242, baseUrl: 'http://127.0.0.1:8080', logPath: null, startedAt: now - 3 * H }
   private keep = true
   private runN = 0
   private timers: ReturnType<typeof setTimeout>[] = []
   private pendingPerm: ((allow: boolean) => void) | null = null
+  private angehalten = new Set<string>()
+  /** Welle 84: „Zwischendurch antworten“ zum Durchspielen (Auftrag „Baue die Exportseite um“), derselbe wie am PC. */
+  private zwischen = new ZwischenMock({
+    emit: (e) => { if (e.type === 'wunsch') { const s = this.chatVon(e.runId); if (s) s.messages = mitWunsch(s.messages, e) } this.ev(e as RunEvent) },
+    sag: (runId, m) => { this.chatVon(runId)?.messages.push(m); this.ev({ type: 'message', runId, message: m }) },
+    weg: (runId) => this.angehalten.has(runId), an: () => (this.einst['agent'] as Record<string, unknown>)['zwischenantwort'] !== false, etappen: true,
+    tempo: Number(globalThis.localStorage?.getItem('mock.tempo')) || 1
+  })
+  private chatVon(runId: string): Session | undefined { const id = this.runs.find((r) => r.runId === runId)?.sessionId; return sessions.find((s) => s.id === id) }
   private pendingAsk: { runId: string; askId: string; resolve: () => void } | null = null // Welle 21
 
   connect(): void {
@@ -165,7 +176,15 @@ export class MockClient implements RemoteClient {
         case CH.BG_TASK_START: { const t: BgTaskInfo = { id: `b${Date.now()}`, kind: 'auftrag', sessionId: 's2', cwd: String(a?.cwd ?? ''), prompt: String(a?.prompt), title: String(a?.prompt).slice(0, 50), status: 'queued', startedAt: Date.now(), step: '', sandboxed: false }; this.hintergrund = [t, ...this.hintergrund]; this.bg((x) => x); return t }
         case CH.PROJECTS_LIST: return [...PROJECTS]
         case CH.PROJECT_DELETE: return this.deleteProject(String(a?.cwd), a?.chats === 'delete' ? 'delete' : 'move')
-        case CH.REMOTE_SNAPSHOT: return { runs: this.runs, permissions: [], live: { 'r-bg': { content: '', reasoning: 'Prüfe den Integrator …', step: { name: 'read_file', path: 'src/physics/step.cpp' } } } }
+        case CH.REMOTE_SNAPSHOT: return { runs: this.runs, permissions: [], steer: this.zwischen.stand(), live: { 'r-bg': { content: '', reasoning: 'Prüfe den Integrator …', step: { name: 'read_file', path: 'src/physics/step.cpp' } } } }
+        case CH.RUN_STEER: {
+          const l = (a?.attachments as string[] | undefined) ?? [], bild = (p: string): boolean => /\.(png|jpe?g|webp)$/i.test(p), name = (p: string): string => p.split(/[\\/]/).pop()!
+          const images: ChatImage[] = l.filter(bild).map((p) => ({ name: name(p), file: 'mock-2.png', mime: 'image/png', w: 412, h: 892, tokens: 300 })), attachments = l.filter((p) => !bild(p)).map(name)
+          return this.zwischen.hat(String(a?.runId)) ? this.zwischen.steer(String(a?.runId), { text: String(a?.text), ...(images.length ? { images } : {}), ...(attachments.length ? { attachments } : {}) }) : null
+        }
+        case CH.RUN_STEER_NOW: return this.zwischen.jetzt(String(a?.runId), String(a?.id))
+        case CH.RUN_STEER_CANCEL: return this.zwischen.zurueck(String(a?.runId), String(a?.id))
+        case CH.RUN_STEER_EDIT: return this.zwischen.aendern(String(a?.runId), String(a?.id), String(a?.text))
         case CH.RUN_LIST: return this.runs
         case CH.RUN_START: return this.startRun(String(a?.sessionId), String(a?.userInput))
         case CH.RUN_ABORT: this.abort(String(args[0])); return null
@@ -200,6 +219,7 @@ export class MockClient implements RemoteClient {
   }
 
   private abort(runId: string): void {
+    if (this.zwischen.hat(runId)) { this.angehalten.add(runId); return } // meldet sein Ende selbst
     this.timers.forEach(clearTimeout); this.timers = []
     if (this.pendingAsk?.runId === runId) { this.emit(CH.ASK_RESOLVED, { runId, askId: this.pendingAsk.askId }); this.pendingAsk = null }
     this.finish(runId, 'aborted')
@@ -211,9 +231,33 @@ export class MockClient implements RemoteClient {
     this.ev({ type: 'done', runId, status, finalMessage: '', verifyGreen: status === 'success' })
   }
 
-  private startRun(sessionId: string, input: string): { runId: string; title?: string } {
+  /** ausWartenden: Folgeauftrag aus Nachrichten, die der vorige nicht mehr lesen konnte (wie main/runs.ts deferSteer). */
+  private zwischenLauf(s: Session, input: string, ausWartenden?: { id: string }[]): { runId: string; title: string } {
     const runId = `r${++this.runN}`
+    this.runs = [{ runId, sessionId: s.id, title: s.title, status: 'running', startedAt: Date.now(), verifyGreen: false }, ...this.runs]
+    this.emit(CH.RUN_LIST_CHANGED, this.runs)
+    const los = async (): Promise<void> => {
+      await new Promise((r) => setTimeout(r, ausWartenden ? 900 : 200))
+      const m: ChatMessage = { role: 'user', content: input, createdAt: Date.now(), runId, delivery: 'read', ...(ausWartenden ? { steerId: ausWartenden.map((n) => n.id).join(' ') } : {}) }
+      s.messages.push(m)
+      this.ev({ type: 'message', runId, message: m })
+      const e = await this.zwischen.lauf(runId)
+      s.runRecords = { ...s.runRecords, [runId]: { status: e.status, endedAt: Date.now(), ...this.zwischen.summe(runId) } }
+      this.finish(runId, e.status)
+      this.zwischen.nachEnde(runId, e)
+      if (e.status === 'success' && e.rest.length) this.zwischenLauf(s, e.rest.map((n) => n.text).join('\n\n'), e.rest)
+    }
+    void los()
+    return { runId, title: s.title }
+  }
+
+  private startRun(sessionId: string, input: string): { runId: string; title?: string } {
     const s = sessions.find((x) => x.id === sessionId)
+    if (s && ZWISCHEN_AUFTRAG.test(input)) {
+      if (s.title === 'Neue Unterhaltung') { s.title = 'Exportseite umbauen'; this.emit(CH.SESSIONS_CHANGED, null) }
+      return this.zwischenLauf(s, input)
+    }
+    const runId = `r${++this.runN}`
     // Welle 26b: Titel sofort (wie der PC) und Liste melden
     if (s) { s.messages.push({ role: 'user', content: input, createdAt: Date.now(), runId }); if (s.title === 'Neue Unterhaltung') { s.title = input.replace(/\s+/g, ' ').trim().slice(0, 48); this.emit(CH.SESSIONS_CHANGED, null) } }
     this.runs = [{ runId, sessionId, title: s?.title ?? input, status: 'running', startedAt: Date.now(), verifyGreen: false }, ...this.runs]

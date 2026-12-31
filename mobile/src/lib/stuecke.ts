@@ -10,6 +10,7 @@ import { stageCards, stageCardText } from '../../../src/core/stage-cards'
 import { notizAusName } from '../../../src/core/notizen'
 import { SCREENSHOT_TAG, wieAngezeigt } from '../../../src/core/prompts/harness-display'
 import { schnittVon, zeileFuer } from '../../../src/core/prompts/schnitt'
+import { wunschZeilen, type WunschZeile } from '../../../src/core/zwischen'
 import type { IconName } from '../components/Icon'
 import { exactCallKey, repeatLabel } from './loop'
 import { basename } from './format'
@@ -46,7 +47,9 @@ export type Stueck =
   | { art: 'text'; key: string; text: string; roh: string; index: number }
   | { art: 'gruppe'; key: string; schritte: Schritt[] }
   /** Ruhige Zeile: Die Antwort darueber hoert mitten im Satz auf. */
-  | { art: 'schnitt'; key: string; text: string }
+  | { art: 'schnitt'; key: string; text: string; /** Welle 84: Forge hat sich fuer eine Nachricht selbst unterbrochen */ still?: true }
+  /** Welle 84: was aus einem Wunsch von zwischendurch wurde, unter der Antwort darauf. */
+  | { art: 'wunsch'; key: string; zeilen: WunschZeile[] }
   | { art: 'bilder'; key: string; bilder: StepImage[] }
   | { art: 'ende'; key: string; ende: Ende }
 /** Nachricht zu einer Stelle der Webseite (am PC in der Vorschau geschrieben). sel = wo sie ist, soweit bekannt. */
@@ -199,6 +202,20 @@ function notizVon(dateien: readonly string[], anhaenge: readonly { name: string;
   return undefined
 }
 
+/** Eigene Nachricht als Stueck: im Verlauf und, solange Forge sie noch nicht gelesen hat, am Ende des Chats (Welle 84). */
+export function eigenes(m: ChatMessage, i: number, key = `u${i}`): Extract<Stueck, { art: 'ich' }> {
+  const p = splitUserContent(m.content)
+  const zitate = zitateGueltig(p.text, m.zitate) ? m.zitate : undefined // stehen als Block darueber
+  const eigen = eigenerText(p.text, zitate)
+  const dateien = m.attachments?.length ? m.attachments : p.attachments.map((a) => a.name)
+  const notiz = notizVon(dateien, p.attachments)
+  return {
+    // Der Ausschnitt an einer Notiz ist nur fuer das Modell; ein eigenes Bild gehoert zur Nachricht
+    art: 'ich', ...(zitate ? { zitate } : {}), ...(notiz ? { notiz } : {}), key, msg: m, index: i, bilder: (m.images ?? []).filter((b) => !notiz || !/^Ausschnitt \d+\./.test(b.name)), dateien: dateien.filter((d) => !notizAusName(basename(d))),
+    text: emojifyOutsideCode(m.images?.length ? eigen.replace(/\n*\[Bild: [^\]\n]* – beim Komprimieren entfernt\]/g, '') : eigen)
+  }
+}
+
 export function stuecke(q: Quelle): Stueck[] {
   const raus: Stueck[] = []
   const ergebnisse = new Map<string, ChatMessage>()
@@ -267,16 +284,7 @@ export function stuecke(q: Quelle): Stueck[] {
         runId = m.runId
       }
       if (m.content.startsWith(SUMMARY_TAG)) { dazu(`z${i}`, { key: `z${i}`, art: 'zusammen', symbol: 'pack', satz: 'Verlauf zusammengefasst', text: m.content.slice(SUMMARY_TAG.length).trim() }); return }
-      const p = splitUserContent(m.content)
-      const zitate = zitateGueltig(p.text, m.zitate) ? m.zitate : undefined // stehen als Block darueber
-      const eigen = eigenerText(p.text, zitate)
-      const dateien = m.attachments?.length ? m.attachments : p.attachments.map((a) => a.name)
-      const notiz = notizVon(dateien, p.attachments)
-      raus.push({
-        // Der Ausschnitt an einer Notiz ist nur fuer das Modell; ein eigenes Bild gehoert zur Nachricht
-        art: 'ich', ...(zitate ? { zitate } : {}), ...(notiz ? { notiz } : {}), ...(mitten ? { mitten } : {}), key: `u${i}`, msg: m, index: i, bilder: (m.images ?? []).filter((b) => !notiz || !/^Ausschnitt \d+\./.test(b.name)), dateien: dateien.filter((d) => !notizAusName(basename(d))),
-        text: emojifyOutsideCode(m.images?.length ? eigen.replace(/\n*\[Bild: [^\]\n]* – beim Komprimieren entfernt\]/g, '') : eigen)
-      })
+      raus.push({ ...eigenes(m, i), ...(mitten ? { mitten } : {}) })
       if (mitten) return // „Erinnert“ steht schon am Anfang des Auftrags
       const r = runId ? q.records?.[runId] : undefined
       const e = runId && runId === q.laufId ? q.erinnert : null
@@ -292,9 +300,12 @@ export function stuecke(q: Quelle): Stueck[] {
       const text = ohneFertig(plainFinish(m.content, gearbeitet) ?? m.content).replace(/^(?:[✅✔🎉]\uFE0F?\s*)+\n/u, '').trim()
       if (text) { gruppeZu(); raus.push({ art: 'text', key: `t${i}`, text, roh: m.content, index: i }) }
     }
+    // Welle 84: der Wunsch steht direkt unter der Antwort; schreibt das Modell nur die Zeile dafuer, steht sie allein da
+    const wuensche = wunschZeilen(m, q.laufId)
+    if (wuensche.length) { gruppeZu(); raus.push({ art: 'wunsch', key: `w${i}`, zeilen: wuensche }) }
     const schnitt = schnittVon(roh)
     if (schnitt === 'stopp') gestoppt = true
-    else if (schnitt) { gruppeZu(); raus.push({ art: 'schnitt', key: `x${i}`, text: zeileFuer(schnitt) }) }
+    else if (schnitt) { gruppeZu(); raus.push({ art: 'schnitt', key: `x${i}`, text: zeileFuer(schnitt), ...(m.zwischen?.still ? { still: true } : {}) }) }
     for (const c of m.toolCalls ?? []) {
       const erg = ergebnisse.get(c.id)
       const s = schrittVon(c, erg, q.meta?.[c.id], !!q.laufId)

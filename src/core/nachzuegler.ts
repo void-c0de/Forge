@@ -67,14 +67,15 @@ export function holeNichtZugestellte(chat: string, at: number): OffeneNachricht 
   speichere(chat)
   return n
 }
-const zeile = (n: OffeneNachricht): ChatMessage => ({ role: 'user', content: n.text, createdAt: n.at, delivery: 'failed', ...(n.dateien?.length ? { attachments: n.dateien.map(dateiname) } : {}), ...(n.bilder?.length ? { images: n.bilder } : {}), ...(n.zitate ? { zitate: n.zitate } : {}) })
+/** So steht sie im Chat: „Nicht zugestellt“. */
+export const nichtZugestellteZeile = (n: OffeneNachricht): ChatMessage => ({ role: 'user', content: n.text, createdAt: n.at, delivery: 'failed', ...(n.dateien?.length ? { attachments: n.dateien.map(dateiname) } : {}), ...(n.bilder?.length ? { images: n.bilder } : {}), ...(n.zitate ? { zitate: n.zitate } : {}) })
 /** Verlauf vom Hauptprozess, dahinter was in diesem Chat nicht zugestellt ist. Steht der Text dort doch schon (kam also an), faellt er hier weg. */
 export function mitNichtZugestellten<S extends { id: string; messages: { role: string; content: string; createdAt?: number }[] }>(s: S): S {
   const l = fehl[s.id]
   if (!l?.length) return s
   const offen = l.filter((n) => !s.messages.some((m) => m.role === 'user' && (m.createdAt ?? 0) >= n.at - uhrMs && visibleUserText(m.content).trim() === n.text.trim()))
   if (offen.length < l.length) { fehl[s.id] = offen; speichere(s.id) }
-  return offen.length ? { ...s, messages: [...s.messages, ...offen.map(zeile)] as S['messages'] } : s
+  return offen.length ? { ...s, messages: [...s.messages, ...offen.map(nichtZugestellteZeile)] as S['messages'] } : s
 }
 /** Beim Start: was beim letzten Mal nicht mehr hinausging. laeuft: Auftraege, die der Hauptprozess noch hat (Fenster nur neu geladen). */
 export function setzeOffene(e: Record<string, { offen?: Liste }>, laeuft: ReadonlySet<string>): void {

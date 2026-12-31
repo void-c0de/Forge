@@ -880,6 +880,9 @@ Leitsatz: im Zweifel laufen lassen, ein Fehlalarm ist schlimmer als eine spät e
 
 ### 3.18 Von Claude Code übernommen: Steuern, Plan → Umsetzen, Hintergrund-Befehle, dauerhafte Freigaben (Welle 14)
 
+Die ersten beiden Punkte beschreiben das Steuern ohne Antwort (Einstellung „Zwischendurch antworten“ aus). Mit ihr, dem Standard, gilt
+3.18a; Annehmen, Ändern, Zurückziehen, „Jetzt senden“ und der Folgeauftrag laufen in beiden Fällen über dieselben Wege.
+
 - **Steuern während des Laufs** (`RunOptions.steer`, `SteerMessage`, IPC `run:steer`, Event `steer`): Eine Nachricht im laufenden Auftrag
   bricht nicht ab. `main/runs.ts` nimmt sie an (`steerRun`, Event `steer` `pending`), der Agent entnimmt sie vor der nächsten Modellrunde und
   hängt sie als Nutzer-Nachricht mit unsichtbarem Block `HARNESS_STEER_NOTE` an (nur angehängt → KV-Cache bleibt; Event `injected`).
@@ -929,6 +932,97 @@ Leitsatz: im Zweifel laufen lassen, ein Fehlalarm ist schlimmer als eine spät e
   Bearbeitungen automatisch (keine `permission_request`). Anlegen über „Immer erlauben: <Befehl>“ (PC) bzw. „Immer erlauben in diesem
   Projekt“ (App) – der Hauptprozess speichert nur ein Muster, das zum angefragten Befehl passt. Verwalten: Einstellungen → Agent →
   Dauerhafte Freigaben (speichert sofort). Pfad-Zuordnung Windows ↔ Linux gilt auch für den Projektordner der Regeln.
+
+### 3.18a Zwischendurch antworten (Welle 84: `core/zwischen.ts`, `core/agent.ts`, `main/runs.ts`)
+
+Der Benutzer schreibt, während Forge arbeitet; Forge antwortet in 1 bis 3 Sätzen und arbeitet **im selben Auftrag** weiter. Steckt ein Wunsch
+darin, gehört er ab jetzt zur Aufgabe. Einstellung `agent.zwischenantwort` („Zwischendurch antworten“, unter Verhalten, Standard an) →
+`RunOptions.zwischenantwort`; im Kern gilt: fehlt = aus. Aus = genau das Steuern aus 3.18. Umgestellt gilt ab dem nächsten Auftrag. Nie ein
+zweiter Modellaufruf nebenher: eine Grafikkarte, ein Cache-Platz.
+
+**Wann** (`AgentCore.zwischenruf(runId)`, ruft `steerRun`; entschieden wird im Agenten beim nächsten Stück Text, das vom Modell kommt –
+nur dann steht fest, was es gerade tut; `rundenphase`):
+
+| Das Modell … | Was geschieht |
+| --- | --- |
+| liest noch (kein Zeichen) | bis zum ersten Zeichen warten, dann wie „denkt nach“ (das Gelesene bleibt so sicher im Cache) |
+| denkt nach, schreibt Zwischentext | Anfrage beenden (derselbe Weg wie „Jetzt senden“), Angefangenes bleibt angehängt stehen, Nachricht einspeisen |
+| schreibt einen Werkzeug-Aufruf (auch als Text oder JSON) | Aufruf fertig schreiben und ausführen, dann einspeisen |
+| schreibt die Schlussantwort (`## Fertig`, auch schon ab der Raute; im Modus Plan und bei einer Frage zum Projekt jeder Text) | nichts zerschneiden, danach einspeisen. Kommt keine Arbeit dazu, ist der Auftrag mit der kurzen Antwort fertig; Ergebnis (`finalMessage`, Prüfung, Tore) bleibt die Schlussantwort davor |
+| führt ein Gespräch, in dem noch kein Werkzeug lief | nichts zerschneiden, danach im selben Auftrag beantworten |
+| hat einen Auftrag ohne Werkzeuge (Gruß, Wissensfrage) | nicht einspeisen: gleich nach dem Ende startet der Folgeauftrag damit (sonst wären die Werkzeuge gesperrt) |
+| führt einen Befehl aus | nach dem Befehl (siehe unten) |
+| hat in diesem Auftrag noch nichts geschrieben | die Nachricht gehört einfach zum Auftrag (Hinweise aus 3.18, keine eigene Antwort) |
+
+Mehrere Nachrichten: `ZWISCHEN_SAMMELN_MS` nach der letzten wird unterbrochen (spätestens `ZWISCHEN_SAMMELN_MAX_MS` nach der ersten), alle gehen
+zusammen hinein, nur die letzte trägt den vollen Hinweis → eine gemeinsame Antwort. Ohne Antwort dazwischen höchstens
+`ZWISCHEN_UNTERBRECHEN_MAX` Unterbrechungen; eine begonnene Antwort wird nie unterbrochen. Zieht der Benutzer die Nachricht im letzten
+Moment zurück, geht es unsichtbar weiter (`HARNESS_ZWISCHEN_WEITER`).
+
+**Langer Befehl: Die Antwort kommt nach ihm.** Geprüft und verworfen: ihn dafür automatisch in den Hintergrund zu schieben
+(`stepToBackground`). Dieser Weg ist für eine bewusste Entscheidung gebaut und verliert, was Forge sonst garantiert: Das Zeitlimit und
+„Stopp“ gelten für den verschobenen Befehl nicht mehr; der Merker „nach dem Befehl“ der Zeitleiste und die Suche nach neuen Testprogrammen
+laufen schon beim Verschieben, „Zurücksetzen“ kennt spätere Änderungen also nicht; die Schleifen-Bremse und das Lernen sehen das Ergebnis
+nicht; in der Schritt-Zeile und in der Endzeile fehlt es („31 Tests grün“), weil es nur als unsichtbarer Hinweis nachkommt. Dazu müsste jedes
+Schreiben gesperrt werden, solange der Befehl die Dateien prüft. Der Benutzer kann den Schritt weiterhin selbst verschieben – dann wird seine
+Nachricht sofort beantwortet.
+
+**Antwort.** An der Nachricht hängt unsichtbar `HARNESS_ZWISCHEN_NOTE` (Beginn wie `HARNESS_STEER_PREFIX`, dieselbe Erkennung überall). Das Modell
+soll antworten und im selben Schritt mit dem nächsten Aufruf weitermachen. Schreibt es nur Text, endet der Auftrag nicht: unsichtbar
+`HARNESS_ZWISCHEN_WEITER` (im Modus Plan `HARNESS_ZWISCHEN_PLAN`), kein `loop_guard`, kein Toast, zählt nicht als „Kein Tool-Call“; auch eine
+Rückfrage am Ende hält ihn nicht an. Arbeitet es stumm weiter, erinnert `HARNESS_ZWISCHEN_OFFEN` einmal an der Tool-Ausgabe (keine Runde
+extra). **Aufhören.** Forge deutet die Nachricht nicht (kein Wort wie „Stopp“ wird erkannt, jede Nachricht trägt denselben Hinweis). Ob der
+Auftrag damit enden soll, entscheidet das Modell: Schließt es als Antwort auf eine Nachricht gleich mit `## Fertig` ab (kein Aufruf seit der
+Nachricht), endet der Auftrag mit `success` – ohne Prüfung, ohne Tore und ohne Nachhaken, übrige Etappen bleiben offen, `verifyGreen` nur,
+wenn die letzte Prüfung grün war und seither nichts geändert wurde. Hat es nach der Nachricht erst weitergearbeitet, ist `## Fertig` ein
+gewöhnlicher Abschluss mit Prüfung. Wartet schon die nächste Nachricht, wird erst sie gelesen. Hart anhalten tut nur der Stopp-Knopf.
+
+**Wunsch.** Das Modell meldet ihn in einer eigenen Zeile „Kommt dazu: …“, später „Erledigt: …“ bzw. „Nicht geschafft: …“ mit denselben Wörtern
+(`leseZeilen`: auch fett, als Aufzählung, hinter einem Satz; nie im Codeblock; „nichts“ und der abgeschriebene Platzhalter zählen nicht).
+`ZeilenFilter` nimmt die Zeilen schon aus dem Strom, `ChatMessage.titleTag` setzt sie beim Senden wieder ein. Hält sich ein Modell nicht an die
+Form, fehlt nur die Zeile. Der Wunsch steht im Hinweis jeder weiteren Etappe, in der Aufgabe für Gegenlesen und Zusammenfassung und gilt nach
+„Weitermachen“ weiter. Stand (`WunschStand`): `offen`, `erledigt`/`nicht` **nur**, wenn das Modell es ausdrücklich sagt – in einer Abschlussmeldung zählt
+„Erledigt“ erst, wenn der Abschluss angenommen ist (rote Tests: nicht); am Laufende wird aus `offen` neutral `dazu`. Dafür gibt es keine Prüfrunde
+und kein Nachhaken.
+
+**Vertrag für die Oberflächen** (PC und App zeigen nur an):
+- Ereignis `steer` und Schnappschüsse (`run:live` → `steer`, App-Stand `steer`): `SteerAnzeige` `{ zwischen: true, at, attachments?, images? }`.
+  `zwischen` = als Blase ans Ende des Chats (Ändern/Zurückziehen über `run:steer-edit`/`run:steer-cancel`, bis `injected` kommt), sonst wie
+  bisher als Zeile über dem Eingabefeld. Im Store liegen die Angaben je Auftrag in `steering[runId]` (`SteerNote`, PC und App).
+- `ChatMessage.steerId` (role user) = `id` des Ereignisses: Die Blase wird durch genau diese Nachricht ersetzt. Reihenfolge: erst `message`,
+  dann `steer` `injected`. Folgeauftrag aus wartenden Nachrichten: alle Kennungen mit Leerzeichen getrennt; davor kommt `deferred` mit
+  `zwischen` – ohne Hinweis, die Blase darf bis zur `message` stehen bleiben.
+- `ChatMessage.zwischen` (role assistant, `ZwischenAntwort`): `auf` = beantwortete Kennungen (normale Schrift, nicht Teil der Schritte; ihre
+  `toolCalls` folgen darunter), `wuensche` = Zeilen darunter (`wunschZeilen(m, activeRunId)`: „Kommt gleich dazu“ mit Uhr, „Erledigt“ mit
+  Haken, „Nicht geschafft“ und „Kam dazu“ ruhig). `still` = angefangenes Stück davor; ohne Text zeigt `schnittVon` dafür keine Zeile „Unterbrochen“.
+- Ereignis `wunsch` `{ id, text, stand }`: neuer Stand, `mitWunsch` übernimmt ihn (Main speichert ihn mit `setWunsch`). Ein neuer Wunsch kommt nie
+  einzeln, sondern mit seiner Nachricht.
+- Ältere App oder älterer PC: unbekannte Felder und Ereignisse werden übergangen, der Text ist schon sauber; ohne `zwischen` gilt die alte
+  Anzeige. Alte Chats haben die Felder nicht. Export und geteilter Text nennen den Wunsch in einer Zeile, Suche und Kopie sehen nur den Text.
+
+**Anzeige am PC und in der App** (PC: `components/WartendeBlasen.tsx`, `schritte/Wunsch.tsx`; App: `screens/Chat.tsx`, `lib/stuecke.ts`; gemeinsame Regeln: `core/zwischen.ts` Teil 4):
+- Die wartende Nachricht zeichnet dasselbe Bauteil wie jede eigene Nachricht (`alsNachricht`). Darunter steht im Abstand, ohne eigenen Platz: „Forge liest das gleich“,
+  bei einem Schritt über 3 Sekunden „… nach diesem Schritt“, bei einem Auftrag in der Warteschlange „…, sobald der Auftrag dran ist“ (`liestSatz`; bei mehreren nur unter der letzten).
+- **Sie springt nicht:** Laufender Schritt und Gedanke stehen darüber, die Wartezeile darunter, also dort, wo alles nach dem Einspeisen auch liegt. Fehlt die Wartezeile,
+  bleibt ihr Platz frei. Ein offener Gedanke wird schon mit der Nachricht zur Zeile, „Unterbrochen“ steht im Abstand. `npm run ui-shots -- --nur=zwischen-antwort` misst es.
+- Zwischen `message` und `steer` `injected` steht sie nie doppelt da (`wartendeBlasen` vergleicht `steerId`). Ans Ende rollt der Chat nur beim Absenden, nicht beim Einspeisen.
+- **Ändern, Zurückziehen, Jetzt senden:** PC in der Leiste über der Blase (Maus oder Tab), geändert wird an Ort und Stelle; App nach langem Druck, „Ändern“ holt sie ins
+  Eingabefeld. Liest Forge sie, während am PC noch getippt wird, kommt der angefangene Text ins Eingabefeld.
+- **Der Auftrag endet vorher:** Sie wandert von `steering[runId]` nach `folgt[sessionId]` und bleibt ohne Knöpfe stehen, bis die `message` mit ihrer `steerId` kommt. Endet der
+  nächste Auftrag ohne sie, steht sie als „Nicht zugestellt“ da, nach „Stopp“ im Eingabefeld.
+- Eingereihtes („für danach“) bleibt über dem Eingabefeld. Vorleser hören den Stand, die Antwort und jeden neuen Stand des Wunsches (`vorleseSatz`).
+- Ausprobieren ohne Modell: Mock-API bzw. App mit `?mock=1`, Auftrag „Baue die Exportseite um“ (`state/mockZwischen.ts`, für beide derselbe).
+
+**Kein Neu-Einlesen:** Alles wird nur angehängt, Stufe, Werkzeugliste und `tool_choice` bleiben gleich. `test/w84-zwischen-cache.test.ts` misst es
+mit den echten Vorlagen von Qwen 3.8, Qwen 4, NemoChonk und Muse über den ganzen Weg samt Neustart: höchstens das Stück, das beim
+Unterbrechen noch unterwegs war (rund 10 Token). Ein Hybrid-Modell geht dafür wie bei „Jetzt senden“ bis zu seinem letzten Checkpoint
+zurück, also höchstens bis zum Anfang der unterbrochenen Antwort.
+
+**Der ganze Weg:** `test/w84-zwischen-ganzer-weg-e2e.test.ts` spielt es in der gebauten App durch (Mock-Modellserver, Handy-Client wie in der
+Android-App, Blick ins Fenster; braucht eine Anzeige, unter Linux `xvfb-run -a`): Frage mit Wunsch vom Handy, am PC mit der Tastatur ändern,
+zurückziehen, Fenster neu laden, eine eingereihte Nachricht mit „Jetzt senden“ dazu, Nachricht während der Schlussantwort. Geprüft wird die
+Reihenfolge an PC und Handy, dass jede Blase genau einmal dasteht und beim Lesen nicht springt, und dass die nächste Anfrage mit der vorigen
+Zeichen für Zeichen beginnt.
 
 ### 3.19 /init, Regel-Hierarchie, Zurückspulen, Hunks (Welle 14 Teil 2)
 

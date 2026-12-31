@@ -5,6 +5,9 @@ import { mitMesswerten, mockHintergrund } from './mockHintergrund'
 import { RunTelemetryTracker } from '../../../core/telemetry'
 import { DEMO_GEDAECHTNIS, demoAenderungen, demoBilder, demoChats, demoLauf, demoVergleich } from './mockSchritte'
 import { DEMO_GELERNT, demoGelernt, mockProjectRules } from './mockGedaechtnis'
+import { ZWISCHEN_AUFTRAG, ZwischenMock } from './mockZwischen'
+import { LaufPuffer } from '../../../core/lauf-puffer'
+import { mitWunsch } from '../../../core/zwischen'
 import type {
   ChatMessage, ContextStats, ForgeApi, Mode, RunEvent, RunSummary, ServerStatus, Session, SessionSummary, Settings, ToolCall, MemoryPoint, KnowledgeSourceStatus, UpdateStatus
 } from '../../../preload/api'
@@ -135,7 +138,8 @@ export function createMockApi(): ForgeApi {
   let serverStatus: ServerStatus = { state: 'running', managedByForge: false, pid: null, baseUrl: settings.model.baseUrl, logPath: null, startedAt: null }
   const serverSubs = new Set<(s: ServerStatus) => void>()
 
-  const emit = (e: RunEvent): void => eventSubs.forEach((cb) => cb(e))
+  const puffer = new LaufPuffer() // Welle 84: fuer ein Fenster, das mitten im Auftrag neu dazukommt (runs.live)
+  const emit = (e: RunEvent): void => { puffer.nimm(e); eventSubs.forEach((cb) => cb(e)) }
   const emitList = (): void => listSubs.forEach((cb) => cb([...runs]))
 
   // Beispielsitzung
@@ -199,6 +203,17 @@ export function createMockApi(): ForgeApi {
     return true
   }
 
+  // Welle 84: „Zwischendurch antworten“ zum Durchspielen (Auftrag „Baue die Exportseite um“)
+  const zwischen = new ZwischenMock({
+    emit: (e) => { // der Stand eines Wunsches wird gespeichert (wie main/sessions.ts setWunsch)
+      const s = e.type === 'wunsch' ? sessions.get(runs.find((r) => r.runId === e.runId)?.sessionId ?? '') : undefined
+      if (s && e.type === 'wunsch') s.messages = mitWunsch(s.messages, e)
+      emit(e)
+    },
+    weg: (runId) => aborted.has(runId), an: () => settings.agent.zwischenantwort !== false, tempo: Number(globalThis.localStorage?.getItem('mock.tempo')) || 1,
+    sag: (runId, m) => { sessions.get(runs.find((r) => r.runId === runId)?.sessionId ?? '')?.messages.push(m); emit({ type: 'message', runId, message: m }) }
+  })
+
   async function fakeRun(runId: string, s: Session, userInput: string): Promise<void> {
     const rs = runs.find((r) => r.runId === runId)!
     rs.status = 'running'; emitList()
@@ -232,6 +247,15 @@ export function createMockApi(): ForgeApi {
       s.messages.push(msg); emit({ type: 'message', runId, message: msg })
       pushStats(stats(14000, 13500, 300))
       finish('success', plan, false); return
+    }
+
+    if (ZWISCHEN_AUFTRAG.test(userInput)) {
+      const a = await zwischen.lauf(runId)
+      s.runRecords = { ...s.runRecords, [runId]: { status: a.status, endedAt: Date.now(), ...zwischen.summe(runId) } }
+      finish(a.status, a.text, !!a.text)
+      zwischen.nachEnde(runId, a)
+      if (a.status === 'success' && a.rest.length) await folgeauftrag(s, a.rest)
+      return
     }
 
     // Welle 74: "Lauf abspielen" - laufende Schritte mit Live-Ausgabe
@@ -346,6 +370,17 @@ export function createMockApi(): ForgeApi {
     const mf: ChatMessage = { role: 'assistant', content: final, createdAt: Date.now() }
     s.messages.push(mf); emit({ type: 'message', runId, message: mf })
     finish(okEdit ? 'success' : 'incomplete', final, okEdit)
+  }
+
+  /** Welle 84: wie der Hauptprozess (runs.ts deferSteer) - was am Ende noch wartete, beginnt den naechsten Auftrag. */
+  async function folgeauftrag(s: Session, rest: { id: string; text: string; attachments?: string[] }[]): Promise<void> {
+    const runId = uuid()
+    runs.unshift({ runId, sessionId: s.id, title: s.title, status: 'queued', startedAt: Date.now(), verifyGreen: false, mode: s.mode })
+    emitList()
+    await sleep(900)
+    const msg: ChatMessage = { role: 'user', content: rest.map((n) => n.text).join('\n\n'), createdAt: Date.now(), runId, steerId: rest.map((n) => n.id).join(' '), ...(rest.some((n) => n.attachments) ? { attachments: rest.flatMap((n) => n.attachments ?? []) } : {}) }
+    s.messages.push(msg); emit({ type: 'message', runId, message: msg })
+    await fakeRun(runId, s, 'Lauf abspielen')
   }
 
   const api: ForgeApi = {
@@ -552,7 +587,13 @@ export function createMockApi(): ForgeApi {
         return { runId, title: s.title }
       },
       // Welle 14: Steuern waehrend des Laufs (Mock: kurz warten, dann als Nutzer-Nachricht einspeisen)
-      async steer({ runId, text, zitate }) {
+      async steer({ runId, text, zitate, attachments, now }) {
+        if (zwischen.hat(runId)) {
+          const name = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p, istBild = (p: string): boolean => /\.(png|jpe?g|webp|gif)$/i.test(p)
+          const files = (attachments ?? []).filter((p) => !istBild(p)).map(name)
+          const images = (attachments ?? []).filter(istBild).map((p, i) => ({ name: name(p), file: Object.keys(demoBilder)[i % 5] ?? name(p), mime: 'image/png', w: 1280, h: 800, tokens: 300 }))
+          return zwischen.steer(runId, { text: text.trim(), ...(zitate ? { zitate } : {}), ...(files.length ? { attachments: files } : {}), ...(images.length ? { images } : {}), ...(now ? { now } : {}) })
+        }
         const rs = runs.find((r) => r.runId === runId)
         if (!rs || (rs.status !== 'running' && rs.status !== 'queued')) return { ok: false, error: 'Der Auftrag läuft nicht mehr.' }
         const id = uuid()
@@ -567,6 +608,10 @@ export function createMockApi(): ForgeApi {
         }, 600)
         return { ok: true, id }
       },
+      async steerNow({ runId, id }) { return zwischen.jetzt(runId, id) },
+      async steerCancel({ runId, id }) { return zwischen.zurueck(runId, id) },
+      async steerEdit({ runId, id, text }) { return zwischen.aendern(runId, id, text) },
+      async live() { return { ...puffer.stand(), steer: zwischen.stand() } },
       // Welle 30 Punkt 2: Vorziehen / Pruefung pausieren (Mock: nichts zu verdraengen)
       async gpuYield() { return true },
       async abort(runId) {
@@ -789,7 +834,7 @@ export function createMockApi(): ForgeApi {
     },
     changes: {
       async fileCompare({ runId, path }) { const v = demoVergleich(runId, path); if (!v) throw new Error('Für diesen Lauf gibt es im Mock keinen Vergleich.'); return v },
-      async get(runId) { return demoAenderungen(runId, DEMO_CWD) ?? { runId, sessionId: '', cwd: DEMO_CWD, changes: [{ path: 'src/math.ts', kind: 'modified', backedUp: true }, { path: 'test/math.test.ts', kind: 'created', backedUp: true }], canUndo: true, undone: false } },
+      async get(runId) { return demoAenderungen(runId, DEMO_CWD) ?? zwischen.aenderungen(runId, DEMO_CWD) ?? { runId, sessionId: '', cwd: DEMO_CWD, changes: [{ path: 'src/math.ts', kind: 'modified', backedUp: true }, { path: 'test/math.test.ts', kind: 'created', backedUp: true }], canUndo: true, undone: false } },
       async undo(runId) { return { runId, sessionId: '', cwd: DEMO_CWD, changes: [{ path: 'src/math.ts', kind: 'modified', backedUp: true }, { path: 'test/math.test.ts', kind: 'created', backedUp: true }], canUndo: false, undone: true } },
       // Welle 12d: git-Checkpoints (Demo ohne echtes git)
       async gitCommit({ runId, message }) { await sleep(300); console.log('[mock] git commit', message); return { runId, sessionId: '', cwd: DEMO_CWD, changes: [{ path: 'src/math.ts', kind: 'modified', backedUp: true }], canUndo: true, undone: false, git: { root: DEMO_CWD, branch: 'main', head: 'a1b2c3d4e5f6', before: 'f'.repeat(40), after: 'e'.repeat(40), files: [{ path: 'src/math.ts', kind: 'modified' }], suggestion: message, committed: 'c0ffee1234567890' } } },

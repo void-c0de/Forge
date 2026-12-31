@@ -496,7 +496,8 @@ export class RunLearnLog {
         this.learnedPoints++
         break
       case 'steer':
-        if (e.state === 'injected') this.userCorrections++
+        // Welle 84: „Wie weit bist du?“ ist keine Korrektur - sonst lernte Forge nach jeder Zwischenfrage
+        if (e.state === 'injected' && !(e.zwischen && e.text.includes('?'))) this.userCorrections++
         break
       case 'message':
         if (e.message.role === 'user' && e.message.content.startsWith('[Harness]') && !e.message.content.startsWith('[Harness] Etappe') && !e.message.content.startsWith('[Harness] Kontext')) {

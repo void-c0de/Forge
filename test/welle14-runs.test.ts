@@ -20,7 +20,7 @@ vi.mock('../src/main/bus', () => ({
 }))
 vi.mock('../src/main/settings', async () => {
   const { DEFAULT_SETTINGS } = await import('../src/core/types')
-  h.settings = { ...DEFAULT_SETTINGS, server: { ...DEFAULT_SETTINGS.server, autoStart: false }, agent: { ...DEFAULT_SETTINGS.agent, gitCheckpoints: false, commandRules: [] } }
+  h.settings = { ...DEFAULT_SETTINGS, server: { ...DEFAULT_SETTINGS.server, autoStart: false }, agent: { ...DEFAULT_SETTINGS.agent, gitCheckpoints: false, commandRules: [], zwischenantwort: false /* Welle 84: hier geht es um den Weg ohne Antwort zwischendurch */ } }
   return {
     loadSettings: () => h.settings,
     saveSettings: (s: Settings) => { h.settings = s; h.saved.push(s); return s },

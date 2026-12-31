@@ -116,6 +116,9 @@ export const SEITEN: readonly Seite[] = [
       { id: 'sicher', titel: 'Sicherheitsnetz', felder: [
         sch('agent.sandbox', 'In einer Kopie arbeiten', 'Du übernimmst die Änderungen am Ende.', 'Nur in Projekten mit git. Forge arbeitet in einer eigenen Kopie mit deinem jetzigen Stand, dein Ordner bleibt so lange unberührt. „Übernehmen“ spielt alles ein, „Verwerfen“ löscht die Kopie. Befehle mit ganzen Pfaden in deinen Ordner umgehen die Kopie.', { suche: 'sandkasten worktree isoliert' }),
         sch('agent.backups', 'Dateien vor der Änderung sichern', 'Damit „Rückgängig“ alles wiederherstellt. Die letzten 20 Aufträge.', undefined, { suche: 'sicherungen backup' })
+      ] },
+      { id: 'waehrend', titel: 'Während Forge arbeitet', felder: [
+        sch('agent.zwischenantwort', 'Zwischendurch antworten', 'Du schreibst, Forge antwortet kurz und arbeitet weiter.', 'Steckt ein Wunsch darin, kommt er in denselben Auftrag. Eine Datei, die gerade entsteht, ein laufender Befehl und die Schlussantwort werden immer erst fertig. Aus heißt: Deine Nachricht kommt vor dem nächsten Schritt als Hinweis dazu.', { sonst: true, suche: 'steuern zwischenfrage dazwischen nachricht während auftrag unterbrechen' })
       ] }
     ],
     erweitert: [

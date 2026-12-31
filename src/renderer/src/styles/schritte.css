@@ -2,6 +2,13 @@
    Masse und Farben aus der Vorlage (docs/design/quelle/stil.css: .s .det .dif .vh .kvs .op .wr .end .eg .fl .th .shot .lb .file .mk). */
 .antwort { margin: 12px 0; font-size: var(--chat-fs, var(--fs-15)); line-height: 1.62; }
 .schritte { display: contents; }
+/* Wunsch von zwischendurch: ruhige Zeile unter der Antwort, Symbol in der Spalte der Schritte */
+.wuensche { margin: -4px 0 12px; }
+.wunsch { display: flex; gap: 10px; min-height: 26px; padding: 3px 0; color: var(--ink2); font-size: var(--fs-13); line-height: 20px; }
+.wunsch > .i { flex: none; margin: 2px 0; color: var(--ink3); }
+.wunsch > span { min-width: 0; overflow-wrap: anywhere; }
+/* „Unterbrochen“ im Abstand zwischen Text und Nachricht, ohne eigene Hoehe: die Nachricht darunter rueckt nicht */
+.schnitt-still { position: relative; top: -8px; height: 0; margin: 0; }
 
 .schritt { display: grid; grid-template-columns: 16px auto minmax(0, 1fr) auto 14px; align-items: center; gap: 10px; width: calc(100% + 16px); min-height: 30px; margin-left: -8px; padding: 0 8px; border-radius: 7px; color: var(--ink2); font-size: var(--fs-14); text-align: left; }
 .schritt:hover { background: var(--side); }

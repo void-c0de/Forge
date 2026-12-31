@@ -108,6 +108,7 @@ export function Einstellungen({ aktiv }: { aktiv: boolean }): React.JSX.Element 
         <Gruppe>
           <Zeig text="Neue Chats starten in" klein="Wie viel Forge ohne Rückfrage darf" wert={start ? modusName(start) : ''} aus={!da || !st} onClick={() => fenster({ name: 'Neue Chats starten in', inhalt: <Startmodus /> })} />
           {s('agent.autoVerify', 'Nach Änderungen prüfen', 'Führt den Prüfbefehl des Projekts aus', true)}
+          {einstellung<boolean>(st, 'agent.zwischenantwort') !== undefined && s('agent.zwischenantwort', 'Zwischendurch antworten', 'Du schreibst, Forge antwortet kurz und arbeitet weiter', true)}
           {s('agent.sandbox', 'In einer Kopie arbeiten', 'Du übernimmst die Änderungen am Ende', false)}
         </Gruppe>
         <div className="se">Mitteilungen</div>

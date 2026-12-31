@@ -4,10 +4,10 @@ import { emitToSinks } from './bus'
 import { LaufPuffer, type LaufendStand } from '../core/lauf-puffer'
 import { StromBuendel } from '../core/strom-buendel'
 import { randomUUID } from 'node:crypto'
-import { ForgeAgent } from '../core/agent'
+import { ForgeAgent, imagesOf } from '../core/agent'
 import { IPC } from '../core/ipc-channels'
 import { ausgabeText } from '../core/ausgabe'
-import type { EffortCaps, EffortChoice, QualityProfile, EngineReport, Mode, RunEvent, RetitleResult, RunSummary, ToolCall, ChatMessage, ContextStats, RunOptions, PrewarmResult, PromptStart, Settings, SteerMessage, PermissionDecision, AskAnswer, AskQuestion, QueueLearn } from '../core/types'
+import type { EffortCaps, EffortChoice, QualityProfile, EngineReport, Mode, RunEvent, RetitleResult, RunSummary, ToolCall, ChatMessage, ContextStats, RunOptions, PrewarmResult, PromptStart, Settings, SteerAnzeige, SteerMessage, PermissionDecision, AskAnswer, AskQuestion, QueueLearn } from '../core/types'
 import { effortMenu, resolveEffort, vornGilt } from '../core/effort'
 import { askNotifyText, sanitizeAskAnswers } from '../core/ask'
 import { freigabeArt } from '../core/freigabe-art'
@@ -17,7 +17,7 @@ import { pruefbefehle } from './pruefbefehl'
 import { readGlobalRules } from './rules'
 import { createKeywordRulesApi } from './keyword-rules'
 import { ordnerErlauben, ordnerNein, satzFuer } from './ordner'
-import { getSession, appendMessages, saveSession, setMessageDelivery, applyAutoTitle, applyModelTitle, flushSession, merkeEigeneNachricht, wantTitle, workspaceDir } from './sessions'
+import { getSession, appendMessages, saveSession, setMessageDelivery, setWunsch, applyAutoTitle, applyModelTitle, flushSession, merkeEigeneNachricht, wantTitle, workspaceDir } from './sessions'
 import { titelAnzeige } from '../core/title'
 import { nachfrageBeenden, type TitelAntwort } from '../core/title-tag'
 import { meldeTitel, titelAusNachfrage, titelFrageNachLauf, titelVon } from './titel'
@@ -189,6 +189,8 @@ interface QueuedRun {
   sandbox?: boolean // Welle 46c: Sandkasten-Lauf nur fuer diesen Auftrag an/aus (fehlt = Einstellung agent.sandbox)
   ended?: boolean // Welle 72: Laufende gemeldet, es laeuft nur noch das Lernen (weicht einem neuen Auftrag sofort)
   nachHinten?: boolean // Welle 74: „In den Hintergrund“, waehrend er noch auf den GPU-Slot wartete
+  zwischen?: boolean // Welle 84: „Zwischendurch antworten“, wie es beim Start dieses Auftrags eingestellt war (fehlt = noch nicht gestartet)
+  steerId?: string // Welle 84: Folgeauftrag aus wartenden Nachrichten - ihre Kennungen
 }
 
 /** Welle 74: ein gestarteter Auftrag, vorne (haelt den GPU-Slot) oder im Hintergrund (holt ihn je Modellaufruf, siehe hintergrund-spur.ts). */
@@ -216,7 +218,7 @@ let zuhoerer: HintergrundZuhoerer | null = null
 export function setHintergrundZuhoerer(z: HintergrundZuhoerer | null): void { zuhoerer = z }
 
 /** Welle 14: Nachricht waehrend des Laufs (Steuern), wartet auf die naechste Modellrunde. paths = Anhaenge fuer einen Folgeauftrag. */
-interface SteerItem extends SteerMessage { paths?: string[] }
+interface SteerItem extends SteerMessage { paths?: string[]; at: number; zwischen: boolean }
 
 const summaries = new Map<string, RunSummary>()
 const pending = new Map<string, Pending>() // key: runId:callId
@@ -230,7 +232,16 @@ const chatBelegt = (q: QueuedRun): boolean => [...laeufe.values()].some((l) => l
 /** Welle 14: runId -> Nachrichten waehrend des Laufs, die der Agent noch nicht eingespeist hat. */
 const steerQueues = new Map<string, SteerItem[]>()
 /** Welle 74: was gerade noch wartet - die App gleicht damit nach einer Luecke ab, was aus ihren Nachrichten wurde. */
-export const steerStand = (): Record<string, { id: string; text: string; zitate?: NachrichtZitate }[]> => Object.fromEntries([...steerQueues].filter(([, l]) => l.length).map(([r, l]) => [r, l.map((x) => ({ id: x.id, text: x.text, ...(x.zitate ? { zitate: x.zitate } : {}) }))]))
+export const steerStand = (): Record<string, ({ id: string; text: string; zitate?: NachrichtZitate } & SteerAnzeige)[]> => Object.fromEntries([...steerQueues].filter(([, l]) => l.length).map(([r, l]) => [r, l.map((x) => ({ id: x.id, text: x.text, ...(x.zitate ? { zitate: x.zitate } : {}), ...anzeigeVon(x) }))]))
+/** Welle 84: was die wartende Blase im Chat zeigt. Ohne „Zwischendurch antworten“ bleibt es bei der Zeile ueber dem Eingabefeld (nichts dazu). */
+function anzeigeVon(x: SteerItem): SteerAnzeige {
+  if (!x.zwischen) return {}
+  const names = (x.attachments ?? []).filter((a) => !a.image).map((a) => a.name)
+  const images = imagesOf(x.attachments)
+  return { zwischen: true, at: x.at, ...(names.length ? { attachments: names } : {}), ...(images.length ? { images } : {}) }
+}
+const steerEreignis = (runId: string, x: SteerItem, state: 'pending' | 'deferred' | 'dropped' | 'cancelled'): RunEvent =>
+  ({ type: 'steer', runId, id: x.id, text: x.text, state, ...(state === 'pending' && x.zitate ? { zitate: x.zitate } : {}), ...(state === 'pending' ? anzeigeVon(x) : x.zwischen ? { zwischen: true } : {}) })
 /** Pruefung Welle 14: Forge wird beendet - keine neuen Auftraege mehr starten (auch keinen Folgeauftrag aus Steuer-Nachrichten). */
 let shuttingDown = false
 /** Welle 13b: Abbruch eines Auftrags, der noch vor dem Agenten steht (wartet auf den GPU-Slot, Serverstart, Modell laedt).
@@ -245,7 +256,7 @@ function broadcast(channel: string, payload: unknown): void {
 }
 /** Was laufende Auftraege gerade schreiben - fuer das Fenster nach dem Neuladen (IPC.RUN_LIVE). */
 const puffer = new LaufPuffer()
-export const laufendStand = (): LaufendStand => puffer.stand()
+export const laufendStand = (): LaufendStand => ({ ...puffer.stand(), steer: steerStand() })
 function broadcastNow(channel: string, payload: unknown): void {
   if (channel === IPC.RUN_EVENT) puffer.nimm(payload as RunEvent)
   for (const w of forgeFenster()) {
@@ -367,7 +378,7 @@ function selbstGeschrieben(sessionId: string): void {
   try { merkeEigeneNachricht(sessionId) } catch { /* nur die Reihenfolge der Liste */ }
 }
 
-export function startRun(o: { sessionId: string; userInput: string; mode: Mode; model: string; attachments?: string[]; zitate?: NachrichtZitate; keepSessionMode?: boolean; fromPlan?: boolean; fresh?: boolean; profile?: QualityProfile; effort?: EffortChoice; sandbox?: boolean; background?: boolean; nachgereicht?: boolean }): { runId: string; title: string } {
+export function startRun(o: { sessionId: string; userInput: string; mode: Mode; model: string; attachments?: string[]; zitate?: NachrichtZitate; keepSessionMode?: boolean; fromPlan?: boolean; fresh?: boolean; profile?: QualityProfile; effort?: EffortChoice; sandbox?: boolean; background?: boolean; nachgereicht?: boolean; steerId?: string }): { runId: string; title: string } {
   const runId = randomUUID()
   // "/update" bzw. "Update bitte Forge": Steuerbefehl - kein Agentenlauf, nur Update-Pruefung (und Installation).
   if (!o.fresh && updateCommandOf(o.userInput)) {
@@ -592,7 +603,7 @@ const userAborted = new Set<string>()
 function dropSteer(runId: string): void {
   const left = steerQueues.get(runId) ?? []
   steerQueues.delete(runId)
-  for (const x of left) broadcast(IPC.RUN_EVENT, { type: 'steer', runId, id: x.id, text: x.text, state: 'dropped' } satisfies RunEvent)
+  for (const x of left) broadcast(IPC.RUN_EVENT, steerEreignis(runId, x, 'dropped'))
 }
 
 export function replyPermission(o: { runId: string; callId: string; allow: boolean; always: boolean; rule?: string; hunks?: number[] }): void {
@@ -649,13 +660,16 @@ export function steerRun(o: { runId: string; text: string; attachments?: string[
   const sm = (() => { try { return loadSettings().model } catch { return null } })()
   const img = { visionOk: !!sm && visionCapable(sm.vision, engineInfoFor(slotKey(sm))), dataDir: dataDir(), resizer: loadedResizer() }
   const gelesen = paths.length ? readAttachments(paths, img) : undefined
-  const item: SteerItem = { id: randomUUID(), text, ...(gelesen ? { attachments: gelesen, paths } : {}), ...(zitate ? { zitate: zitateMitBildern(zitate, gelesen) } : {}) }
+  // Welle 84: der laufende Auftrag antwortet, wie es bei seinem Start eingestellt war; wartet er noch, gilt die Einstellung von jetzt
+  const zwischen = (active?.runId === o.runId ? active : lauf?.q)?.zwischen ?? (() => { try { return loadSettings().agent.zwischenantwort !== false } catch { return false } })()
+  const item: SteerItem = { id: randomUUID(), text, at: Date.now(), zwischen, ...(gelesen ? { attachments: gelesen, paths } : {}), ...(zitate ? { zitate: zitateMitBildern(zitate, gelesen) } : {}) }
   steerQueues.set(o.runId, [...(steerQueues.get(o.runId) ?? []), item])
   const chat = summaries.get(o.runId)?.sessionId
   if (chat) { selbstGeschrieben(chat); broadcast(IPC.SESSIONS_CHANGED, null) }
-  broadcast(IPC.RUN_EVENT, { type: 'steer', runId: o.runId, id: item.id, text, state: 'pending', ...(item.zitate ? { zitate: item.zitate } : {}) } satisfies RunEvent)
+  broadcast(IPC.RUN_EVENT, steerEreignis(o.runId, item, 'pending'))
   if (lauf?.weiche.hinten) runToFront(o.runId) // Welle 74: wer in seinem Chat weiterschreibt, holt den Auftrag damit zurueck
   if (o.now) interruptForSteer(o.runId) // Welle 47: Umschalt+Strg+Enter am PC = einreihen und sofort senden
+  else if (zwischen) agent.zwischenruf(o.runId) // Welle 84: der Agent unterbricht sich, sobald dabei nichts verloren geht
   return { ok: true, id: item.id }
 }
 
@@ -683,7 +697,7 @@ export function steerCancel(o: { runId: string; id: string }): { ok: boolean; er
   const left = list.filter((x) => x.id !== o.id)
   if (left.length) steerQueues.set(o.runId, left)
   else steerQueues.delete(o.runId)
-  broadcast(IPC.RUN_EVENT, { type: 'steer', runId: o.runId, id: item.id, text: item.text, state: 'cancelled' } satisfies RunEvent)
+  broadcast(IPC.RUN_EVENT, steerEreignis(o.runId, item, 'cancelled'))
   return { ok: true }
 }
 
@@ -699,7 +713,7 @@ export function steerEdit(o: { runId: string; id: string; text: string }): { ok:
   if (!text && !item.paths?.length) return { ok: false, error: 'Leere Nachricht – zum Entfernen „Zurückziehen“ nutzen.' }
   // in derselben Liste ersetzen (Reihenfolge bleibt) - der Agent nimmt per take() immer den aktuellen Stand
   steerQueues.set(o.runId, list.map((x) => (x.id === o.id ? { ...x, text } : x)))
-  broadcast(IPC.RUN_EVENT, { type: 'steer', runId: o.runId, id: item.id, text, state: 'pending', ...(item.zitate ? { zitate: item.zitate } : {}) } satisfies RunEvent)
+  broadcast(IPC.RUN_EVENT, steerEreignis(o.runId, { ...item, text }, 'pending'))
   return { ok: true }
 }
 const STEER_GONE = 'Die Nachricht ist schon beim Modell angekommen (oder wurde verworfen) – ändern geht nicht mehr.'
@@ -743,14 +757,14 @@ function deferSteer(q: QueuedRun): void {
   const left = steerQueues.get(q.runId) ?? []
   steerQueues.delete(q.runId)
   if (!left.length || shuttingDown) return
-  for (const x of left) broadcast(IPC.RUN_EVENT, { type: 'steer', runId: q.runId, id: x.id, text: x.text, state: 'deferred' } satisfies RunEvent)
+  for (const x of left) broadcast(IPC.RUN_EVENT, steerEreignis(q.runId, x, 'deferred'))
   const alle = zusammen(left)
   const text = alle.text || 'Siehe Anhang.'
   // Bilder der Zitate kommen ueber die Zitate selbst wieder mit
   const amZitat = new Set(alle.zitate?.liste.flatMap((q) => q.bilder ?? []))
   const paths = [...new Set(left.flatMap((x) => (x.paths ?? []).filter((_, i) => !amZitat.has(x.attachments?.[i]?.image?.file ?? ''))))].slice(0, 8)
   try {
-    startRun({ sessionId: q.sessionId, userInput: text, mode: q.mode, model: q.model, nachgereicht: true, ...(paths.length ? { attachments: paths } : {}), ...(alle.zitate ? { zitate: alle.zitate } : {}), ...(q.keepSessionMode ? { keepSessionMode: true } : {}), ...(q.profile ? { profile: q.profile } : {}), ...(q.effort ? { effort: q.effort } : {}) })
+    startRun({ sessionId: q.sessionId, userInput: text, mode: q.mode, model: q.model, nachgereicht: true, ...(left.some((x) => x.zwischen) ? { steerId: left.map((x) => x.id).join(' ') } : {}), ...(paths.length ? { attachments: paths } : {}), ...(alle.zitate ? { zitate: alle.zitate } : {}), ...(q.keepSessionMode ? { keepSessionMode: true } : {}), ...(q.profile ? { profile: q.profile } : {}), ...(q.effort ? { effort: q.effort } : {}) })
   } catch { /* Unterhaltung geloescht -> nichts zu tun */ }
 }
 
@@ -1008,6 +1022,7 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   if (isForeignPath(session.cwd, process.platform)) {
     throw new Error(`Der Projektordner „${session.cwd}“ gehört zum anderen Betriebssystem und ist hier nicht erreichbar. Lege unter Einstellungen → System → Datenordner eine Pfad-Zuordnung an (z. B. C:\\ ↔ /mnt/windows) oder öffne das Projekt hier neu.`)
   }
+  q.zwischen = settings.agent.zwischenantwort !== false
   if (!q.keepSessionMode) session.mode = q.mode
   session.model = q.model || session.model || settings.model.model // Welle 32 Punkt 3: ohne Angabe das Modell des Chats
   saveSession(session)
@@ -1111,6 +1126,10 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
       }
       broadcast(IPC.RUN_EVENT, { type: 'delivery', runId: q.runId, ...step.update } satisfies RunEvent)
     }
+    // Welle 84: neuer Stand eines Wunsches - er steht an der Antwort, zu der er gehoert
+    if (e.type === 'wunsch') {
+      try { setWunsch(q.sessionId, e) } catch { /* Persistenz-Fehler nicht fatal - die Anzeige kommt trotzdem */ }
+    }
     if (e.type === 'tasks') stageCount = Math.max(stageCount, e.tasks.length)
     else if (e.type === 'file_changed') changedFiles.add(e.path)
     else if (e.type === 'verify_result') verifyNeutral = !!e.neutral
@@ -1210,7 +1229,7 @@ async function execute(l: Lauf, phases: WaitPhase[] = []): Promise<void> {
   // ebenso, dass der Benutzer Dateien ueber die Zeitleiste zurueckgesetzt hat
   const runNote = [box?.note, sitzungsProzesse.hinweis(q.sessionId), q.fresh ? '' : vorschauHinweis(q.sessionId)].filter(Boolean).join('\n')
   await agent.startRun({ ...runOptionsFor({ ...q, cwd: session.cwd, messages: session.messages, cacheHistory: session.stats?.cacheHistory, promptStart: session.promptStart }, settings, model, askPermission), onPromptStart: (p) => savePromptStart(q.sessionId, p), ...boxOpts, ...(runNote ? { runNote } : {}), llmGate: l.weiche.gate, ...(!session.messages.length && session.promptStart ? { cacheTag: `main:${q.sessionId}` } : {}), // neuer Chat mit dem Prompt-Anfang seines Ausgangs-Chats
-    background: sitzungsProzesse.fuer(q.sessionId), ...profileOptions(profile, (q.profile ?? session.profile) === 'gruendlich'), steer: steerSource(q.runId), askUser, ...(planText ? { planText } : {}), ...(hooks ? { hooks } : {}), ...(q.fresh ? { freshContext: true } : { titleAsk: (t: { smallTalk: boolean; tools: boolean }) => titelFrageNachLauf(q.sessionId, chatPromptFlags(q.sessionId, settings).modelTitle, t) }), waitWatch: true, ...(phases.length ? { waitPhases: phases } : {}) }, onEvent)
+    background: sitzungsProzesse.fuer(q.sessionId), ...profileOptions(profile, (q.profile ?? session.profile) === 'gruendlich'), steer: steerSource(q.runId), zwischenantwort: q.zwischen, ...(q.steerId ? { steerId: q.steerId } : {}), askUser, ...(planText ? { planText } : {}), ...(hooks ? { hooks } : {}), ...(q.fresh ? { freshContext: true } : { titleAsk: (t: { smallTalk: boolean; tools: boolean }) => titelFrageNachLauf(q.sessionId, chatPromptFlags(q.sessionId, settings).modelTitle, t) }), waitWatch: true, ...(phases.length ? { waitPhases: phases } : {}) }, onEvent)
   if (summary.status === 'running') {
     summary.status = 'error'
     summary.endedAt = Date.now()

@@ -15,6 +15,10 @@
 /* noch einmal gelesen, was das Modell schon kannte */
 .msg.working.cache-miss .wait-text { color: var(--live); }
 .chat-older { align-self: center; overflow-anchor: none; }
+/* Wartende eigene Nachricht (WartendeBlasen.tsx): dieselbe Blase wie im Verlauf. Die Angabe steht im Abstand darunter und braucht keinen eigenen
+   Platz. Ganz unten sind 30 px mehr frei: Dort steht nach dem Lesen die Wartezeile - so bleibt die Blase beim Einspeisen, wo sie ist. */
+.liest { position: absolute; top: calc(100% + 2px); right: 1px; color: var(--ink3); font-size: var(--fs-12); line-height: 16px; white-space: nowrap; }
+.msg.user.wartet:last-child { margin-bottom: 48px; }
 /* Jede Zeile malt fuer sich: aendert sich unten der laufende Text, holt Chromium alle anderen fertig aus dem Speicher (Zeichenzeit rund
    ein Drittel). Die Zeile unter der Maus liegt vorn, damit ihre Knopfleiste in der Luecke klickbar bleibt. */
 .chat-inner > * { position: relative; z-index: 0; }
@@ -152,6 +156,7 @@ button.reasoning-head:hover { background: var(--side); }
 /* Bilder und Anhaenge in einer Nachricht */
 .bubble.with-attach .attach-chips { padding: 8px 0 0; }
 .attach-raw { margin-top: 4px; }
+.attach-raw .leer { display: flex; visibility: hidden; }
 .attach-block-name { color: var(--ink3); font-size: var(--fs-13); margin: 6px 0 2px; }
 .attach-block pre { max-height: 240px; overflow: auto; }
 .directive-chips { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--ink3); font-size: var(--fs-12); }

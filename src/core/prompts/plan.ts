@@ -68,13 +68,18 @@ export function todosFromPlanNote(content: string): RunTask[] | null {
   return tasks.length ? tasks : null
 }
 
-/** Plan-Text fuer "Umsetzen": letzte Antwort des Modells mit Inhalt (ohne Endgrund-Meldung). Leer = keiner. */
-export function planFromMessages(messages: readonly { role: string; content: string }[]): string {
+/**
+ * Plan-Text fuer "Umsetzen": letzte Antwort des Modells mit Inhalt (ohne Endgrund-Meldung). Leer = keiner. Welle 84: Eine kurze Antwort
+ * zwischendurch (samt der Nachricht davor) ist nicht der Plan - er steht darueber.
+ */
+export function planFromMessages(messages: readonly { role: string; content: string; steerId?: string; zwischen?: unknown }[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
+    if (m.role === 'user' && m.steerId) continue
     if (m.role === 'user' && !m.content.startsWith('[')) return '' // eine neuere Nutzer-Nachricht ohne Antwort: kein Plan
     if (m.role !== 'assistant' || !m.content.trim()) continue
     if (m.content.trimStart().startsWith(RUN_END_HEADING)) continue
+    if (m.zwischen && parsePlanSteps(m.content).length < 2) continue
     return m.content.trim()
   }
   return ''

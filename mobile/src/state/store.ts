@@ -5,7 +5,8 @@ import { holeAnhaenge } from '../lib/anhang'
 import { visibleUserText } from '../lib/harness'
 import { weitermachenReicht } from '../lib/delivery'
 import type { ChatImage } from '../lib/types'
-import { holeNichtZugestellte, merkeUnterwegs, merkeWartende, mitNichtZugestellten, nichtZugestellt, nichtZugestellteVon, unterwegsNach, vergissUnterwegs } from '../../../src/core/nachzuegler'
+import { holeNichtZugestellte, merkeUnterwegs, merkeWartende, mitNichtZugestellten, nichtZugestellt, nichtZugestellteVon, nichtZugestellteZeile, unterwegsNach, vergissUnterwegs } from '../../../src/core/nachzuegler'
+import { steerKennungen } from '../../../src/core/zwischen'
 import type { OffeneNachricht } from '../../../src/core/types'
 import { appendDraft } from '../lib/entwurf'
 import { vergissChats } from '../lib/offen'
@@ -13,7 +14,7 @@ import { useSyncExternalStore } from 'react'
 import type { RemoteClient } from '../lib/client'
 import { chatsMerken, verbindungNeu } from './verbindung'
 import { CH, type Mode, type ModelsInfo, type RemoteSnapshot, type RunEvent, type RunSummary, type Session, type SessionSummary, type ServerStatus, type ServerStartResult, type UsageOverview, type UsageRange, type MemoryPoint, type PermissionPrompt, type RunChanges, type PrewarmResult, type PrueferState, type PrueferChoice, type AskPrompt, type AskAnswer, type ChatMessage, type InterruptedRun } from '../lib/types'
-import { titleChangedPatch, initialState, liveRunFor, markFailed, offersFromInterrupted, offersFromRuns, reduceAskResolved, reduceEvent, reducePermissionResolved, verpasst, withSteer, type Effects, type Screen, type State, type Toast } from './reducer'
+import { titleChangedPatch, initialState, liveRunFor, markFailed, offersFromInterrupted, offersFromRuns, reduceAskResolved, reduceEvent, reducePermissionResolved, steerNote, verpasst, withSteer, type Effects, type Screen, type State, type Toast } from './reducer'
 import { PLAN_IMPLEMENT_TEXT, STEER_TOO_LATE } from '../lib/steer'
 import { mergeSnapshotStages } from '../lib/stages'
 import { LOOP_RETRY_TEXT } from '../lib/loop'
@@ -146,7 +147,8 @@ export function applySnapshot(snap: RemoteSnapshot): void {
   const live = running ? snap.live?.[running.runId] : undefined
   set({
     runs, permissions: snap.permissions ?? [], asks: snap.asks ?? [], // Welle 21: offene Rueckfragen
-    ...(snap.steer ? { steering: Object.fromEntries(Object.entries(snap.steer).map(([r, l]) => [r, l.map(({ id, text }) => ({ id, text }))])) } : {}), // was am PC noch wartet
+    ...(snap.steer ? { steering: Object.fromEntries(Object.entries(snap.steer).map(([r, l]) => [r, l.map(steerNote)])) } : {}), // was am PC noch wartet
+    folgt: Object.fromEntries(Object.entries(state.folgt).filter(([sid]) => liveRunFor(runs, sid))),
     ...mergeSnapshotStages(state, snap), // Etappen-Fix: verpasste Etappen-Ereignisse nachholen, verpasstes Laufende abschliessen
     ...(s ? {
       activeRunId: running?.runId ?? null,
@@ -601,12 +603,15 @@ export async function steer(runId: string, text: string, attachments?: string[],
     }
     // Pruefung Welle 14: schon eingespeist (Ereignis kam vor der Antwort) -> nicht wieder als wartend zeigen
     if (r.id && !settledSteer.has(r.id)) set((st) => ({ steering: withSteer(st.steering, runId, { id: r.id!, text: text.trim() }) }))
-    toast('Forge liest es beim nächsten Schritt. Für danach: Pfeil gedrückt halten.', 'info')
+    // Welle 84: steht sie als Blase im Chat, sagt die Angabe darunter schon, wann Forge sie liest
+    if (!r.id || !alsBlase(runId, r.id)) toast('Forge liest es beim nächsten Schritt. Für danach: Pfeil gedrückt halten.', 'info')
     return true
   } catch {
     return false
   }
 }
+/** Welle 84: zeigt der Chat diese Nachricht als Blase (sie wartet noch oder steht schon im Verlauf)? */
+const alsBlase = (runId: string, id: string): boolean => !!state.steering[runId]?.some((n) => n.id === id && n.zwischen) || !!state.session?.messages.some((m) => steerKennungen(m).includes(id))
 /** Welle 47 "Jetzt senden": wartende Steuer-Nachricht sofort einspeisen - unterbricht nur die laufende Antwort des Modells, nicht den
  *  Auftrag. Aeltere PCs kennen den Kanal nicht (Fehler) -> Hinweis. */
 export async function steerNow(runId: string, id: string): Promise<void> {
@@ -830,6 +835,20 @@ export async function continueWith(sessionId: string, text: string): Promise<voi
 
 export function setMode(mode: Mode): void { set({ mode }) }
 
+/** Welle 84: Ein Auftrag endet, und die Nachricht, mit der er beginnen sollte, steht immer noch aus: angehalten = zurueck ans Eingabefeld, sonst nicht
+ *  zugestellt. (Aus der Anzeige nimmt sie der Reducer.) */
+function folgeVerfehlt(e: Extract<RunEvent, { type: 'done' | 'error' }>): void {
+  const sid = state.runs.find((r) => r.runId === e.runId)?.sessionId ?? (e.runId === state.activeRunId ? state.session?.id : undefined)
+  for (const v of (sid && state.folgt[sid]) || []) {
+    const m = v.von === e.runId ? undefined : eigene.get(v.id)
+    if (!m) continue
+    vergissEigene(v.id)
+    if (e.type === 'done' && e.status === 'aborted') { zurueckNachStopp(m.sid, m.n); continue }
+    const n = nichtZugestellt(m.sid, m.n)
+    if (state.session?.id === m.sid) set({ session: { ...state.session, messages: [...state.session.messages, nichtZugestellteZeile(n)] } })
+  }
+}
+
 export function handleEvent(e: RunEvent): void {
   if (e.type === 'steer' && e.zitate) merkeZitate(e.text, e.zitate)
   if (e.type === 'tool_output') { ausgabeKam(e.callId, e.text); return }
@@ -839,9 +858,12 @@ export function handleEvent(e: RunEvent): void {
     if (settledSteer.size > 500) settledSteer.clear()
     settledSteer.add(e.id)
     const m = eigene.get(e.id)
-    vergissEigene(e.id)
+    // Welle 84: der naechste Auftrag beginnt gleich damit - bis die Nachricht in seinem Verlauf steht, gehoert sie noch uns
+    if (e.state !== 'deferred' || !e.zwischen) vergissEigene(e.id)
     if (e.state === 'dropped') { if (m) zurueckNachStopp(m.sid, m.n); else if (verworfen.size < 200) verworfen.add(e.id) }
   }
+  if (e.type === 'message' && e.message.role === 'user') steerKennungen(e.message).forEach(vergissEigene)
+  if (e.type === 'done' || (e.type === 'error' && e.fatal)) folgeVerfehlt(e)
   const weg = unterwegsNach(e) // gescheitert oder angehalten, bevor sie im Verlauf stand
   if (weg && editierte.has(weg.chat)) holeNichtZugestellte(weg.chat, weg.n.at)
   // Welle 77: selbst angehalten, waehrend der Auftrag noch wartete - der Text steht wieder im Eingabefeld (ein Plan bleibt „Nicht zugestellt“: nur

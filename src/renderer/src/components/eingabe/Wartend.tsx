@@ -108,7 +108,8 @@ function WartendFeld({ initial, leerOk, closed, onCancel, onSave }: { initial: s
 /** Nachrichten an den laufenden Auftrag, die auf die naechste Modellrunde warten. */
 export function SteerList(): React.JSX.Element | null {
   const runId = useStore((s) => s.activeRunId)
-  const steering = useStore((s) => (s.activeRunId ? s.steering[s.activeRunId] ?? NO_QUEUE : NO_QUEUE))
+  const alle = useStore((s) => (s.activeRunId ? s.steering[s.activeRunId] ?? NO_QUEUE : NO_QUEUE))
+  const steering = alle.some((n) => n.zwischen) ? alle.filter((n) => !n.zwischen) : alle // Welle 84: diese stehen als Blase im Chat (WartendeBlasen.tsx)
   const wartet = useStore((s) => s.runs.some((r) => r.runId === s.activeRunId && r.status === 'queued'))
   const tip = useJetztTip(steering.length > 0)
   if (steering.length === 0 || !runId) return null

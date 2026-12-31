@@ -3,7 +3,7 @@
 import React from 'react'
 import { useStore } from '../../state/store'
 import { fragenVon, freigabenVon } from '../../state/anfragen'
-import { parsePlanSteps } from '../../../../core/prompts/plan'
+import { parsePlanSteps, planFromMessages } from '../../../../core/prompts/plan'
 import { yieldOffer } from '../../lib/waitphases'
 import type { State } from '../../state/store'
 import Projektleiste from '../ordner/Projektleiste'
@@ -25,7 +25,8 @@ export function planLauf(s: Pick<State, 'session' | 'runs' | 'activeRunId'> & Pa
   let i = alle.length - 1
   while (alle[i]?.hidden) i-- // hinter dem Plan kann die versteckte Titel-Nachfrage stehen
   const m = alle[i]
-  return m?.role === 'assistant' && parsePlanSteps(m.content).length >= 2 ? r.runId : null
+  // Welle 84: hinter dem Plan kann noch eine kurze Antwort von zwischendurch stehen
+  return m?.role === 'assistant' && parsePlanSteps(m.zwischen ? planFromMessages(alle) : m.content).length >= 2 ? r.runId : null
 }
 export const planOffen = (s: Parameters<typeof planLauf>[0]): boolean => planLauf(s) !== null
 

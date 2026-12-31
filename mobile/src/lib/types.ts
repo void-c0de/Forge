@@ -1,7 +1,7 @@
 // Kopie der noetigen Vertragstypen aus src/core/types.ts (keine Laufzeit-Abhaengigkeit zum Desktop-Code).
 // Bei Aenderungen am Vertrag hier nachziehen.
-import type { BgTaskInfo, ChatImage, MemoryRef, SessionRunRecord, StepDiff, StepExtra, StepImage } from '../../../src/core/types'
-export type { BgTaskInfo, ChatImage, MemoryRef, SessionRunRecord, StepDiff, StepExtra, StepImage }
+import type { BgTaskInfo, ChatImage, MemoryRef, SessionRunRecord, SteerAnzeige, StepDiff, StepExtra, StepImage } from '../../../src/core/types'
+export type { BgTaskInfo, ChatImage, MemoryRef, SessionRunRecord, SteerAnzeige, StepDiff, StepExtra, StepImage }
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool'
 export type Mode = 'auto' | 'manual' | 'accept_edits' | 'plan'
@@ -27,6 +27,9 @@ export interface ChatMessage {
   images?: { name: string; file: string; mime: string; w?: number; h?: number; tokens: number }[]
   // Welle 74: zitierte Stellen als Daten (src/core/zitat.ts); als Text stehen sie vorn in content
   zitate?: import('../../../src/core/zitat').NachrichtZitate
+  // Welle 84: Nachricht waehrend des Laufs (Kennung) bzw. Antwort zwischendurch (src/core/zwischen.ts)
+  steerId?: string
+  zwischen?: import('../../../src/core/zwischen').ZwischenAntwort
   imagesDropped?: boolean
   /** Welle 74, nur Anzeige: Dauer (Werkzeug bzw. Nachdenken), Unterschied und Bilder des Schritts. */
   ms?: number
@@ -153,7 +156,8 @@ export type RunEvent =
   // Welle 74: unterbrochene Antwort beginnt noch einmal; Ergebnis eines verschobenen Befehls hinten an einen ruhenden Chat
   | { type: 'round_restart'; runId: string }
   | { type: 'note'; runId: string; sessionId: string; message: ChatMessage }
-  | { type: 'steer'; runId: string; id: string; text: string; state: 'pending' | 'injected' | 'deferred' | 'dropped' | 'cancelled'; zitate?: import('../../../src/core/zitat').NachrichtZitate }
+  | ({ type: 'steer'; runId: string; id: string; text: string; state: 'pending' | 'injected' | 'deferred' | 'dropped' | 'cancelled'; zitate?: import('../../../src/core/zitat').NachrichtZitate } & SteerAnzeige)
+  | { type: 'wunsch'; runId: string; id: string; text: string; stand: import('../../../src/core/zwischen').WunschStand }
   // Welle 15 Punkt 8: gewuenschte Modell-ID fehlt auf dem Server - der Lauf nutzt "used" (Hinweis text)
   | { type: 'model_fallback'; runId: string; wanted: string; used: string; text: string }
   // Welle 42 (App: Welle 46b): Titel vom Modell aus der ersten Antwort - ersetzt den Regel-Titel einmal (nie einen umbenannten)
@@ -318,7 +322,7 @@ export interface RemoteSnapshot {
   runs: RunSummary[]; permissions: PermissionPrompt[]; live: Record<string, LiveBuffer>; asks?: AskPrompt[]
   stages?: Record<string, { tasks: RunTask[]; todo?: boolean }>; notes?: Record<string, string>
   /** Nachrichten, die in laufenden Auftraegen noch warten (Welle 74) */
-  steer?: Record<string, { id: string; text: string; zitate?: ChatMessage['zitate'] }[]>
+  steer?: Record<string, ({ id: string; text: string; zitate?: ChatMessage['zitate'] } & SteerAnzeige)[]>
 }
 
 /** IPC-Kanaele (Auszug aus src/core/ipc-channels.ts). */

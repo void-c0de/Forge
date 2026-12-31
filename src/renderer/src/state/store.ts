@@ -12,10 +12,11 @@ import { ladeZu } from './chatliste'
 import { isDrawer, leaveViews, merkeChat, openDrawer, restoreLayout, startChat } from './layout'
 import { liveAusgabeDazu, liveAusgabeEnde } from './live-ausgabe'
 import { chatPlace } from '../../../core/project-root'
-import type { ProjectFolder, TitleChanged, StepExtra, RunTask, LoopGuardKind, LearnProgress, LearnFileResult, LearnFileOptions, PrewarmResult, CommandRule, RewindResult, EditRunMessageResult, InitDraft, HooksState, HookEvent, UpdateStatus, UpdateVersionList, InterruptedRun, PrueferState, PrueferChoice, AskAnswer, AskQuestion, BgTaskInfo, RunTelemetry, OffeneNachricht } from '../../../core/types'
+import type { ProjectFolder, TitleChanged, SteerAnzeige, StepExtra, RunTask, LoopGuardKind, LearnProgress, LearnFileResult, LearnFileOptions, PrewarmResult, CommandRule, RewindResult, EditRunMessageResult, InitDraft, HooksState, HookEvent, UpdateStatus, UpdateVersionList, InterruptedRun, PrueferState, PrueferChoice, AskAnswer, AskQuestion, BgTaskInfo, RunTelemetry, OffeneNachricht } from '../../../core/types'
 import { contextLimits, isVerifyTimeoutOutput, PLAN_IMPLEMENT_TEXT } from '../../../core/types'
 import { runEndToast } from '../../../core/run-end'
 import { applyDelivery, weitermachenReicht } from '../../../core/delivery'
+import { mitWunsch, steerKennungen } from '../../../core/zwischen'
 import { mitNachfrage, titleForSend, withSessionTitle } from '../../../core/title'
 import { LOCAL_NOTICE_TAG, sameUserMessage } from '../../../core/prompts/harness-display'
 import { LOOP_RETRY_TEXT } from '../../../core/review/loop-brake'
@@ -41,7 +42,7 @@ import { auftragOhneZitat, type NachrichtZitate } from '../../../core/zitat'
 import { holeEntwuerfe, holeEntwurf, merkeEntwurf } from './entwuerfe'
 import { setzeGemerkteAnhaenge } from './anhaenge'
 import { setzeEntwuerfe, zitatOrt, zurueckInsFeld } from './zitate'
-import { holeNichtZugestellte, merkeUnterwegs, merkeWartende, mitNichtZugestellten, nichtZugestellt, nachzueglerSpeicher, setzeOffene, unterwegsNach, vergissUnterwegs } from '../../../core/nachzuegler'
+import { holeNichtZugestellte, nichtZugestellteZeile, merkeUnterwegs, merkeWartende, mitNichtZugestellten, nichtZugestellt, nachzueglerSpeicher, setzeOffene, unterwegsNach, vergissUnterwegs } from '../../../core/nachzuegler'
 import { ZUGANG_NUR_WENN_PRIVAT } from '../../../core/update-pause'
 import { ausgabeText, vergleicheAusgabe } from '../../../core/ausgabe'
 
@@ -222,6 +223,8 @@ export interface State {
   // ---- Welle 14 ----
   /** runId -> Nachrichten waehrend des Laufs (Steuern), die noch auf die naechste Modellrunde warten. */
   steering: Record<string, SteerNote[]>
+  /** Welle 84: Chat -> Nachrichten, mit denen gerade sein naechster Auftrag beginnt (der vorige, von, endete vor ihnen). Die Blase bleibt stehen, bis sie im Verlauf sind. */
+  folgt: Record<string, (SteerNote & { von: string })[]>
   // ---- Welle 14 Teil 3 ----
   /** Karte "Hooks freigeben" (forge.json hat noch nicht freigegebene oder geaenderte Hooks); null = keine Karte. */
   hooksPrompt: (HooksState & { sessionId: string }) | null
@@ -257,7 +260,8 @@ export interface State {
 
 export interface HookNote { event: HookEvent; command: string; ok: boolean; blocked?: boolean; target?: string; output: string; at: number }
 
-export interface SteerNote { id: string; text: string; zitate?: NachrichtZitate; /** Welle 77: „Jetzt senden“ ist bestellt, es laeuft nur noch ein Schritt */ jetzt?: boolean }
+/** Welle 84 (SteerAnzeige): zwischen = Forge antwortet gleich darauf, die Nachricht gehoert als Blase in den Chat; at, attachments, images dazu. */
+export interface SteerNote extends SteerAnzeige { id: string; text: string; zitate?: NachrichtZitate; /** Welle 77: „Jetzt senden“ ist bestellt, es laeuft nur noch ein Schritt */ jetzt?: boolean; /** in diesem Fenster geschrieben (der Chat rollt dann ans Ende) */ hier?: boolean }
 
 /** Welle 13b/30: Wartezustand der Zeile (Phase, Werte, Beginn der Phase) - siehe lib/waitphases.ts. */
 export type WaitProgress = WaitState
@@ -285,7 +289,7 @@ const initial: State = {
   draftCwd: null, entwuerfe: [], entwurf: null,
   prewarmed: null,
   llmBusy: false, waitProgress: null, waitMarks: [], continueOffer: {},
-  steering: {},
+  steering: {}, folgt: {},
   hooksPrompt: null, hookNotes: {}, jumpTo: null,
   update: null, updateCardOpen: false,
   prewarmNote: null,
@@ -345,6 +349,8 @@ async function holeLaufende(): Promise<void> {
     if (offen) set(neu)
     else andere.set(runId, neu)
   }
+  // Welle 84: was an laufende Auftraege noch wartet, ging beim Neuladen verloren
+  for (const [runId, l] of Object.entries(st.steer ?? {})) for (const n of l) addSteerNote(runId, n)
   set((s) => ({
     tasks: { ...Object.fromEntries(Object.entries(st.stages).map(([id, x]) => [id, x.tasks])), ...s.tasks },
     todoRuns: { ...Object.fromEntries(Object.entries(st.stages).map(([id, x]) => [id, !!x.todo])), ...s.todoRuns },
@@ -1144,7 +1150,7 @@ export async function steerActiveRun(text: string, attachments: string[] = [], n
     if (r.id) {
       merkeGesendet(runId, text, attachments.slice(0, 8))
       if (sid) eigeneSteuern(r.id, runId, sid, { text: text.trim(), at: Date.now(), ...(zitate ? { zitate } : {}), ...(attachments.length ? { dateien: attachments.slice(0, 8) } : {}) })
-      addSteerNote(runId, { id: r.id, text: text.trim(), ...(zitate ? { zitate } : {}), ...(now ? { jetzt: true } : {}) })
+      addSteerNote(runId, { id: r.id, text: text.trim(), hier: true, ...(zitate ? { zitate } : {}), ...(now ? { jetzt: true } : {}) })
     }
     // Welle 74: die wartende Nachricht steht schon als Zeile ueber dem Eingabefeld - kein zweiter Hinweis dazu
     else toast(now ? 'Nachricht wird sofort eingespeist – die laufende Antwort des Modells wird unterbrochen, der Auftrag läuft weiter.' : 'Nachricht wird vor der nächsten Runde eingespeist – der Auftrag läuft weiter.', 'info')
@@ -1279,12 +1285,13 @@ function settleSteer(id: string): void {
   if (settledSteer.size > 500) settledSteer.clear()
   settledSteer.add(id)
 }
+const steerAnzeige = (e: SteerAnzeige): SteerAnzeige => (e.zwischen ? { zwischen: true, ...(e.at ? { at: e.at } : {}), ...(e.attachments ? { attachments: e.attachments } : {}), ...(e.images ? { images: e.images } : {}) } : {})
 function addSteerNote(runId: string, n: SteerNote): void {
   if (settledSteer.has(n.id)) return
   set((st) => {
     const cur = st.steering[runId] ?? []
     const at = cur.find((x) => x.id === n.id)
-    if (at) return at.text === n.text && (!n.jetzt || at.jetzt) ? {} : { steering: { ...st.steering, [runId]: cur.map((x) => (x.id === n.id ? { ...x, text: n.text, ...(n.jetzt ? { jetzt: true } : {}) } : x)) } } // Welle 49: bearbeitet
+    if (at) return at.text === n.text && (!n.jetzt || at.jetzt) && (!n.zwischen || at.zwischen) && (!n.hier || at.hier) ? {} : { steering: { ...st.steering, [runId]: cur.map((x) => (x.id === n.id ? { ...x, ...n } : x)) } } // Welle 49: bearbeitet
     return { steering: { ...st.steering, [runId]: [...cur, n] } }
   })
 }
@@ -1304,6 +1311,38 @@ function eigenesSteuernWeg(id: string): { sid: string; n: OffeneNachricht } | un
   eigene.delete(id)
   merkeAlleWartenden(e.sid)
   return e
+}
+/**
+ * Welle 84: Ein Auftrag dieses Chats ist zu Ende. Was er nicht mehr lesen konnte, wird gleich zum naechsten (main/runs.ts deferSteer), die Blase
+ * bleibt solange stehen. Stand sie vorher schon aus und ein anderer Auftrag endet, kam dieser naechste nicht zustande: nicht zugestellt.
+ */
+function folgeNachEnde(e: Extract<RunEvent, { type: 'done' | 'error' }>, chat: string | undefined): void {
+  if (!chat) return
+  const gestoppt = e.type === 'done' && e.status === 'aborted'
+  const neu = gestoppt ? [] : (state.steering[e.runId] ?? []).filter((n) => n.zwischen).map((n) => ({ ...n, von: e.runId }))
+  const vorher = state.folgt[chat] ?? []
+  const verfehlt = vorher.filter((n) => n.von !== e.runId)
+  if (!neu.length && !verfehlt.length) return
+  setzeFolgt(chat, [...vorher.filter((n) => n.von === e.runId), ...neu], e.runId)
+  for (const v of verfehlt) {
+    const m = eigenesSteuernWeg(v.id)
+    if (!m) continue // vom Handy: dort steht sie als nicht zugestellt
+    if (gestoppt) { zurueckNachStopp(m.sid, m.n); continue }
+    const n = nichtZugestellt(m.sid, m.n)
+    if (state.session?.id === m.sid) set((st) => ({ session: { ...st.session!, messages: [...st.session!.messages, nichtZugestellteZeile(n)] } }))
+  }
+}
+/** lauf: Auftrag, dessen wartende Nachrichten im selben Schritt aus steering verschwinden (die Blase wechselt nur den Platz im Store). */
+function setzeFolgt(chat: string, liste: State['folgt'][string], lauf?: string): void {
+  set((st) => {
+    const { [chat]: _alt, ...rest } = st.folgt
+    const { [lauf ?? '']: _weg, ...steering } = st.steering
+    return { folgt: liste.length ? { ...rest, [chat]: liste } : rest, ...(lauf && st.steering[lauf] ? { steering } : {}) }
+  })
+}
+/** Sie stehen im Verlauf (oder wurden verworfen). */
+function folgeWeg(ids: readonly string[]): void {
+  for (const [chat, l] of Object.entries(state.folgt)) if (l.some((n) => ids.includes(n.id))) setzeFolgt(chat, l.filter((n) => !ids.includes(n.id)))
 }
 /** Was in diesem Chat noch wartet (eingereiht oder im Auftrag), in den Entwurf schreiben - ein Neustart verliert es nicht. */
 function merkeAlleWartenden(sid: string): void {
@@ -1876,17 +1915,28 @@ function handleEvent(e: RunEvent): void {
   // Welle 74: der Vorschlag steht als Schritt-Zeile „Prüfbefehl vorgeschlagen“ im Verlauf und laesst sich dort uebernehmen
   // Welle 14: Steuer-Nachrichten je Lauf (wartend -> eingespeist bzw. als Folgeauftrag)
   if (e.type === 'steer') {
-    if (e.state === 'pending') addSteerNote(e.runId, { id: e.id, text: e.text, ...(e.zitate ? { zitate: e.zitate } : {}) })
+    if (e.state === 'pending') addSteerNote(e.runId, { id: e.id, text: e.text, ...(e.zitate ? { zitate: e.zitate } : {}), ...steerAnzeige(e) })
     else {
       settleSteer(e.id)
+      // Welle 84: der naechste Auftrag beginnt gleich damit - bis die Nachricht in seinem Verlauf steht, gehoert sie noch uns
+      const folge = e.state === 'deferred' && !!e.zwischen
+      if (!folge) folgeWeg([e.id])
       removeSteerNote(e.runId, e.id)
-      const m = eigenesSteuernWeg(e.id)
+      const m = folge ? undefined : eigenesSteuernWeg(e.id)
       if (e.state === 'dropped') { if (m) zurueckNachStopp(m.sid, m.n); else if (verworfen.size < 200) verworfen.add(e.id) }
     }
-    if (e.state === 'deferred' && belongsHere) toast('Der Auftrag endete vor deiner Nachricht – sie geht als neuer Auftrag raus.', 'info')
+    if (e.state === 'deferred' && belongsHere && !e.zwischen) toast( // Welle 84: die Antwort kommt gleich danach, ohne Hinweis
+      'Der Auftrag endete vor deiner Nachricht – sie geht als neuer Auftrag raus.', 'info')
     return
   }
+  if (e.type === 'message' && e.message.role === 'user' && e.message.steerId) { const ids = steerKennungen(e.message); folgeWeg(ids); ids.forEach(eigenesSteuernWeg) }
+  if (e.type === 'done' || (e.type === 'error' && e.fatal)) folgeNachEnde(e, run?.sessionId ?? (belongsHere ? state.session?.id : undefined))
   if (e.type === 'done' || (e.type === 'error' && e.fatal)) removeSteerNote(e.runId)
+  // Welle 84: neuer Stand eines Wunsches („Erledigt: …“) an der Antwort, zu der er gehoert
+  if (e.type === 'wunsch') {
+    set((st) => { const m = st.session ? mitWunsch(st.session.messages, e) : null; return m && m !== st.session!.messages ? { session: { ...st.session!, messages: m } } : {} })
+    return
+  }
   // Welle 15 Punkt 8: Modell-ID fehlt auf dem Server - der Lauf nutzt das vorhandene Modell. Hinweis einmal je Paar (nicht bei
   // jedem Auftrag), das Eingabefeld zeigt danach das genutzte Modell (die Einstellung bleibt, bis man ein Modell waehlt).
   if (e.type === 'model_fallback') {

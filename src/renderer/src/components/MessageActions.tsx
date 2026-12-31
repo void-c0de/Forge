@@ -293,10 +293,15 @@ export function AssistantActions({ content, disabled, onRegenerate }: { content:
   )
 }
 
-/** Eingabefeld zum Bearbeiten einer Nutzer-Nachricht (ersetzt die Sprechblase). Enter = senden, Umschalt+Enter = Zeile, Esc = abbrechen. */
-export function EditBox({ initial, zitate, hasAttachments, onCancel, onSubmit }: { initial: string; zitate?: NachrichtZitate; hasAttachments: boolean; onCancel: () => void; onSubmit: (text: string) => Promise<void> }): React.JSX.Element {
+/** Eingabefeld zum Bearbeiten einer Nutzer-Nachricht (ersetzt die Sprechblase). Enter = senden, Umschalt+Enter = Zeile, Esc = abbrechen.
+ *  wartet (Welle 84) = sie ist noch nicht gelesen: Es wird nur gespeichert. verloren = das Feld verschwand, waehrend noch getippt wurde. */
+export function EditBox({ initial, zitate, hasAttachments, onCancel, onSubmit, wartet }: { initial: string; zitate?: NachrichtZitate; hasAttachments: boolean; onCancel: () => void; /** false = nicht angenommen, das Feld bleibt */ onSubmit: (text: string) => Promise<void | false>; wartet?: { verloren: (text: string) => void } }): React.JSX.Element {
   const [text, setText] = useState(initial)
   const [busy, setBusy] = useState(false)
+  const stand = useRef({ text: initial, fertig: false })
+  stand.current.text = text
+  useEffect(() => () => { const s = stand.current; if (!s.fertig && s.text.trim() !== initial.trim()) wartet?.verloren(s.text) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const zurueck = (): void => { stand.current.fertig = true; onCancel() }
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     const ta = ref.current
@@ -313,7 +318,9 @@ export function EditBox({ initial, zitate, hasAttachments, onCancel, onSubmit }:
   const submit = async (): Promise<void> => {
     if ((!text.trim() && !zitate) || busy) return
     setBusy(true)
-    try { await onSubmit(text) } finally { setBusy(false) }
+    stand.current.fertig = true
+    let ok = false
+    try { ok = (await onSubmit(text)) !== false } finally { stand.current.fertig = ok; setBusy(false) }
   }
   return (
     <div className="w7-edit">
@@ -323,17 +330,17 @@ export function EditBox({ initial, zitate, hasAttachments, onCancel, onSubmit }:
         aria-label="Nachricht bearbeiten"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') { e.preventDefault(); onCancel() }
+          if (e.key === 'Escape') { e.preventDefault(); zurueck() }
           else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() }
         }}
       />
       <div className="w7-edit-foot">
         <span className="muted small">
-          Senden legt einen Abzweig ab hier an – das Original bleibt erhalten.{hasAttachments ? ' Angehängte Dateien werden wieder mitgeschickt.' : ''}
+          {wartet ? 'Enter speichert, Esc bricht ab.' : 'Senden legt einen Abzweig ab hier an – das Original bleibt erhalten.'}{!hasAttachments ? '' : wartet ? ' Angehängte Dateien bleiben dabei.' : ' Angehängte Dateien werden wieder mitgeschickt.'}
         </span>
-        <button type="button" className="btn small-btn" onClick={onCancel} disabled={busy} title="Bearbeiten beenden, nichts ändern (Esc)">Abbrechen</button>
-        <button type="button" className="btn primary small-btn" onClick={() => void submit()} disabled={busy || !text.trim()} title="Geänderte Nachricht in einem Abzweig senden (Enter)">
-          {busy ? 'Sendet …' : 'Senden'}
+        <button type="button" className="btn small-btn" onClick={zurueck} disabled={busy} title="Bearbeiten beenden, nichts ändern (Esc)">Abbrechen</button>
+        <button type="button" className="btn primary small-btn" onClick={() => void submit()} disabled={busy || !text.trim()} title={wartet ? 'Geänderten Text speichern (Enter)' : 'Geänderte Nachricht in einem Abzweig senden (Enter)'}>
+          {wartet ? 'Speichern' : busy ? 'Sendet …' : 'Senden'}
         </button>
       </div>
     </div>

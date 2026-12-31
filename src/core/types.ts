@@ -58,6 +58,10 @@ export interface ChatMessage {
   extra?: StepExtra
   // Welle 74: nur role 'user' - zitierte Stellen als Daten (core/zitat.ts). Als Text stehen sie schon vorn in content.
   zitate?: NachrichtZitate
+  // Welle 84 (core/zwischen.ts), geht nie ans Modell. steerId: nur role 'user' - Kennung der Nachricht waehrend des Laufs (dieselbe wie im
+  // Ereignis 'steer'; Folgeauftrag aus mehreren: alle, mit Leerzeichen getrennt), damit die wartende Blase genau durch diese ersetzt wird. zwischen: nur role 'assistant' - Antwort zwischendurch.
+  steerId?: string
+  zwischen?: import('./zwischen').ZwischenAntwort
 }
 
 /** Welle 74: angefangene Nachrichten je Chat ('neu' = Startbild) - ueberleben den Neustart (main/entwuerfe.ts). ort/at/ordner: ein neuer Chat, den
@@ -424,6 +428,11 @@ export interface RunOptions {
   // werden (der Lauf bricht nicht ab). pending() = liegt etwas an (dann endet der Lauf nicht, sondern speist erst ein),
   // take() = alle anliegenden Nachrichten entnehmen. Fehlt = kein Steuern.
   steer?: SteerSource
+  // Welle 84: Nachrichten waehrend des Laufs gleich beantworten und danach weiterarbeiten (core/zwischen.ts). Im Kern fehlt = AUS (Verhalten
+  // wie Welle 14/63), Einstellung agent.zwischenantwort Standard AN.
+  zwischenantwort?: boolean
+  // Welle 84: Folgeauftrag aus wartenden Nachrichten - ihre Kennungen (mit Leerzeichen getrennt), landen als steerId an der Nachricht
+  steerId?: string
   // Dauerhafte Freigaben pro Befehlsmuster und Projekt (Einstellungen agent.commandRules): true = Befehl ohne Rueckfrage
   // ausfuehren (run_command, run_background, verify mit target). Wird bei jedem Aufruf neu gefragt (live). Fehlt = keine Regeln.
   commandAllowed?: (command: string) => boolean
@@ -577,6 +586,8 @@ export interface SteerMessage {
   attachments?: Attachment[]
   zitate?: NachrichtZitate // Welle 74
 }
+/** Welle 84: was eine wartende Nachricht zum Zeichnen braucht (Ereignis 'steer' und Schnappschuss fuer die App). */
+export interface SteerAnzeige { zwischen?: true; at?: number; attachments?: string[]; images?: ChatImage[] }
 export interface SteerSource {
   pending(): boolean
   take(): SteerMessage[]
@@ -662,7 +673,11 @@ export type RunEvent =
   // Benutzer-Hinweis eingespeist (Agent, die Nachricht folgt als 'message'); deferred = der Lauf endete vorher - die Nachricht
   // geht als neuer Auftrag in dieselbe Unterhaltung (Main). Welle 49: cancelled = vom Benutzer zurueckgezogen (Main); ein zweites
   // 'pending' mit derselben id = Text bearbeitet (Anzeige ersetzt den Text).
-  | { type: 'steer'; runId: string; id: string; text: string; state: 'pending' | 'injected' | 'deferred' | 'dropped' | 'cancelled'; zitate?: NachrichtZitate }
+  // Welle 84: zwischen = Forge antwortet gleich darauf (die wartende Nachricht ist eine Blase im Chat, nicht die Zeile ueber dem Eingabefeld);
+  // at, attachments (Dateinamen) und images zeichnen sie. Bei 'deferred' heisst zwischen: kein Hinweis, die Antwort kommt gleich danach.
+  | ({ type: 'steer'; runId: string; id: string; text: string; state: 'pending' | 'injected' | 'deferred' | 'dropped' | 'cancelled'; zitate?: NachrichtZitate } & SteerAnzeige)
+  // Welle 84: neuer Stand eines Wunsches (ChatMessage.zwischen.wuensche). Neue Wuensche kommen mit ihrer Nachricht, nie als eigenes Ereignis.
+  | { type: 'wunsch'; runId: string; id: string; text: string; stand: import('./zwischen').WunschStand }
   // Welle 24: Lesebestaetigung - die Benutzer-Nachricht des Laufs (createdAt) hat einen neuen Zustell-Status (read/failed).
   // Main setzt ihn beim ersten Einlese-Fortschritt bzw. ersten Token (read) bzw. beim Fehlstart (failed) und speichert ihn.
   | { type: 'delivery'; runId: string; createdAt: number; state: MessageDelivery }
@@ -812,6 +827,8 @@ export interface AgentCore {
   abort(runId: string): void
   /** Welle 47 "Jetzt senden": nur die laufende Modellanfrage abbrechen (nicht den Lauf); false = Lauf unbekannt/gestoppt. */
   interrupt?(runId: string): boolean
+  /** Welle 84: eine Nachricht des Benutzers wartet - der Agent unterbricht die laufende Modellanfrage, sobald das ohne Verlust geht. */
+  zwischenruf?(runId: string): void
   /** Welle 72: Lernen nach dem gemeldeten Laufende abbrechen (neuer Auftrag wartet). */
   stopLearning?(runId: string): void
   compress(messages: ChatMessage[], model: ModelConfig, method: CompressMethod): Promise<ChatMessage[]>
@@ -1384,6 +1401,8 @@ export const SettingsSchema = z.object({
       loopGuard: z.boolean().default(true),
       // Welle 78: Text, der sich innerhalb einer Antwort endlos wiederholt, beenden (aus = Forge greift nie ein)
       repeatGuard: z.boolean().default(true),
+      // Welle 84: Forge antwortet zwischendurch und arbeitet weiter (aus = Nachrichten kommen wie bisher als Hinweis dazu)
+      zwischenantwort: z.boolean().default(true),
       readBudget: z.number().int().min(0).max(50).default(8),
       stages: z.boolean().default(true),
       // Welle 8: Stichwoerter ("nur lesen", "ohne verify", "merke dir", ...) und Datei-Verweise in der Nachricht erkennen
@@ -1580,6 +1599,7 @@ export interface Settings {
     backups: boolean
     loopGuard: boolean
     repeatGuard?: boolean // Welle 78 (Standard an)
+    zwischenantwort?: boolean // Welle 84 (Standard an): Nachrichten waehrend des Laufs gleich beantworten
     readBudget: number
     stages: boolean
     directives: boolean
@@ -2663,6 +2683,22 @@ export const HARNESS_WIEDERHOLT_NOTE = '\n\n[gekürzt – ab hier hat sich derse
 export const HARNESS_STEER_NOTE = `${HARNESS_STEER_PREFIX} – berücksichtige sie ab jetzt (nicht von vorn beginnen), bestätige bei Bedarf kurz in 1 Satz im Text und arbeite mit dem nächsten Tool-Call weiter; verlangt sie das Ende, schließe mit ## Fertig ab.`
 /** Welle 63: Zwischenfrage waehrend eines Laufs - Modell antwortet kurz im normalen Text UND bleibt im selben Schritt im Flow. */
 export const HARNESS_STEER_QUESTION_NOTE = `${HARNESS_STEER_PREFIX} – der Benutzer stellt eine Zwischenfrage. Antworte zuerst kurz im normalen Text direkt auf diese Frage (1–3 Sätze) und mache im SELBEN Schritt mit dem nächsten Tool-Call direkt im laufenden Flow weiter (nicht von vorn beginnen).`
+/**
+ * Welle 84: Nachricht waehrend des Laufs, wenn Forge zwischendurch antwortet. Beginnt wie die anderen beiden (gleiche Erkennung), haengt an
+ * der Nachricht des Benutzers und ist nie zu sehen. Die Zeilen „Kommt dazu“, „Erledigt“ und „Nicht geschafft“ liest core/zwischen.ts.
+ */
+export const HARNESS_ZWISCHEN_NOTE = `${HARNESS_STEER_PREFIX} – antworte dem Benutzer jetzt sofort in 1 bis 3 kurzen Sätzen als normalen Text und mach im SELBEN Schritt mit dem nächsten Tool-Call dort weiter, wo du warst (nicht von vorn, nichts doppelt).
+Will er, dass du noch etwas machst oder anders machst, gehört das ab jetzt zur Aufgabe. Schreib dann unter die Antwort eine eigene Zeile: Kommt dazu: <höchstens 6 Wörter>
+Ist es später umgesetzt, schreib einmal die Zeile „Erledigt: “ mit denselben Wörtern (spätestens in ## Fertig), sonst „Nicht geschafft: “.
+Möchte er, dass du aufhörst: fang nichts Neues an, sag kurz, was fertig ist und was nicht, und schließe mit ## Fertig ab.`
+/** Welle 84: mehrere Nachrichten auf einmal - nur die letzte traegt den ganzen Hinweis, so gibt es eine gemeinsame Antwort. */
+export const HARNESS_ZWISCHEN_MEHR = `${HARNESS_STEER_PREFIX} – es folgt gleich noch eine, beantworte sie zusammen.`
+/** Welle 84: Das Modell hat nur geantwortet, die Arbeit ist noch offen. Unsichtbar, zaehlt nicht als Hinweis „Kein Tool-Call“. */
+export const HARNESS_ZWISCHEN_WEITER = '[Harness] Deine Antwort ist beim Benutzer. Mach jetzt mit der Aufgabe dort weiter, wo du warst (nächster Tool-Call), ohne die Antwort zu wiederholen. Brauchst du von ihm eine Entscheidung, frag mit ask_user. Ist alles getan, schreibe ## Fertig mit Zusammenfassung.'
+/** Welle 84: dasselbe im Modus Plan. */
+export const HARNESS_ZWISCHEN_PLAN = '[Harness] Deine Antwort ist beim Benutzer. Arbeite jetzt am Plan weiter und gib ihn am Ende vollständig aus, mit allem, was dazugekommen ist.'
+/** Welle 84: Das Modell hat weitergearbeitet, ohne zu antworten (einmal je Nachricht, haengt an der Tool-Ausgabe). */
+export const HARNESS_ZWISCHEN_OFFEN = '[Harness] Die Nachricht des Benutzers von eben ist noch unbeantwortet. Beginne den nächsten Schritt mit 1 bis 3 kurzen Sätzen Antwort, dann arbeite weiter.'
 /** Harness-Block der Nachricht "Plan umsetzen" (Todo-Liste aus den Schritten des Plans). */
 export const HARNESS_PLAN_PREFIX = '[Harness] Plan umsetzen'
 /** Nutzer-Text beim Knopf "Umsetzen" (die Schritte stehen in der letzten Antwort, RunOptions.planText). */

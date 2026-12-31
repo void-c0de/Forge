@@ -103,6 +103,13 @@ button.kg_:active,.kg>button:active{background:var(--hov)}
 .kg .t{flex:1;font-size:calc(17px*var(--fs));line-height:1.4}.kg small{display:block;color:var(--ink2);font-size:calc(14.5px*var(--fs));line-height:1.45;margin-top:1px}.kg .v{color:var(--ink2);font-size:calc(16px*var(--fs));white-space:nowrap;font-variant-numeric:tabular-nums}.kg .cv{width:15px;height:15px;color:var(--ink3);margin-left:-6px}
 .kg .on,.kg .on small{color:var(--live)}
 .bar{height:7px;border-radius:4px;background:var(--line2);overflow:hidden;margin:9px 0 7px;display:flex;gap:2px}.bar i{display:block;background:var(--ink2)}.bar .l{background:var(--live)}
+/* Nachricht, die Forge noch nicht gelesen hat (Welle 84): dieselbe Blase, die Angabe steht im Abstand darunter. Ganz unten ist so viel frei, wie
+   danach die Zeile des laufenden Schritts braucht: Beim Einspeisen bewegt sich nichts. */
+.me{position:relative}.liest{position:absolute;top:calc(100% + 1px);right:6px;color:var(--ink3);font-size:calc(13.5px*var(--fs));line-height:18px;white-space:nowrap}
+.me.wartet:last-child{margin-bottom:76px}
+.wuensche{margin:-2px 0 12px}.ln.wunsch{min-height:32px;margin:0;font-size:calc(15px*var(--fs))}.ln.wunsch .i{width:18px;height:18px;margin:0 1px;flex:none}.ln.wunsch .t{overflow-wrap:anywhere}
+.note.still{height:0;margin:-6px 6px 0;font-size:calc(13.5px*var(--fs));line-height:18px}
+.nur-vor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .note{color:var(--ink2);font-size:calc(14.5px*var(--fs));line-height:1.5;margin:0 6px 12px}
 .sw{width:50px;height:30px;border-radius:15px;background:var(--line2);position:relative;flex:none;transition:background .18s}.sw::after{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;border-radius:12px;background:var(--bg);transition:transform .18s}[aria-checked=true] .sw{background:var(--ink)}[aria-checked=true] .sw::after{transform:translateX(20px)}
 /* Fotos */

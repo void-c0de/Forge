@@ -34,6 +34,8 @@ import { stageCards, stageCardsByEntry } from '../../../core/stage-cards'
 import { Chevron, Icon } from './ui/Icon'
 import { schnittVon, type Schnitt as SchnittArt } from '../../../core/prompts/schnitt'
 import { Schnitt } from './schritte/Schnitt'
+import { Wunschzeilen } from './schritte/Wunsch'
+import { useWartendeBlasen, VorleseZeile, WartendeBlasen } from './WartendeBlasen'
 import { istScreenshot, NotizKarte, notizVon, ScreenshotZeile } from './vorschau/NotizKarte'
 
 /**
@@ -56,8 +58,9 @@ export function jumpItemIndex(itemIndices: number[], target: number): number | n
   return best
 }
 
-/** Nutzer-Nachricht mit Anhaengen: Bilder klein, Chips der Dateinamen, der Rohtext der Anhaenge bleibt eingeklappt. */
-function UserBubble({ msg }: { msg: ChatMessage }): React.JSX.Element {
+/** Nutzer-Nachricht mit Anhaengen: Bilder klein, Chips der Dateinamen, der Rohtext der Anhaenge bleibt eingeklappt.
+ *  wartet (Welle 84): noch nicht im Verlauf, der Rohtext fehlt noch - seine Zeile steht schon da, damit die Blase gleich hoch bleibt. */
+function UserBubble({ msg, wartet = false }: { msg: ChatMessage; wartet?: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   // Erkannte Stichwoerter (Chips) und der Harness-Block sind standardmaessig unsichtbar (Einstellungen → Stichwörter)
   const showChips = useStore((s) => s.settings.ui?.showDirectiveChips === true)
@@ -91,6 +94,7 @@ function UserBubble({ msg }: { msg: ChatMessage }): React.JSX.Element {
       <AttachmentChips paths={names} />
       {chips}
       {harness}
+      {wartet && blocks.length === 0 && <div className="attach-raw"><div className="reasoning-head attach-toggle"><span className="leer"><Chevron open={false} /></span>{names.length === 1 ? 'Anhang' : `${names.length} Anhänge`}</div></div>}
       {blocks.length > 0 && (
         <div className="attach-raw">
           <button type="button" className="reasoning-head attach-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -108,6 +112,8 @@ function UserBubble({ msg }: { msg: ChatMessage }): React.JSX.Element {
     </div>
   )
 }
+
+const wartendeBlase = (m: ChatMessage): React.JSX.Element => <UserBubble msg={m} wartet />
 
 interface Item {
   key: string
@@ -156,7 +162,7 @@ export function buildItems(messages: ChatMessage[], showHarness = false): Item[]
     // Welle 53: Sobald das Modell echten Text an den Benutzer schreibt (m.content.trim()), NICHT in die Schrittgruppe
     // einziehen – sonst geht eine direkte Aufforderung/Antwort optisch wie eine Denk-Notiz unter.
     const prev = items[items.length - 1]
-    if (m.role === 'assistant' && !m.content.trim() && (m.toolCalls?.length ?? 0) > 0 && prev && prev.msg.role === 'assistant' && (prev.msg.toolCalls?.length ?? 0) > 0) {
+    if (m.role === 'assistant' && !m.content.trim() && !m.zwischen?.wuensche?.length && (m.toolCalls?.length ?? 0) > 0 && prev && prev.msg.role === 'assistant' && (prev.msg.toolCalls?.length ?? 0) > 0) {
       prev.msg = { ...prev.msg, toolCalls: [...(prev.msg.toolCalls ?? []), ...(m.toolCalls ?? [])] }
       Object.assign(prev.toolOutputs, toolOutputs)
       Object.assign(prev.toolOk, toolOk)
@@ -182,7 +188,7 @@ function sameRecord<T>(a: Record<string, T>, b: Record<string, T>, eq: (x: T, y:
   for (const k of ka) if (!(k in b) || !eq(a[k], b[k])) return false
   return true
 }
-const extras = (m: ChatMessage): string => JSON.stringify([m.attachments, m.directives, m.images, m.imagesDropped, m.fixRun, m.toolCallId, m.toolName, m.ok, m.ms, m.zitate])
+const extras = (m: ChatMessage): string => JSON.stringify([m.attachments, m.directives, m.images, m.imagesDropped, m.fixRun, m.toolCallId, m.toolName, m.ok, m.ms, m.zitate, m.steerId, m.zwischen])
 function sameCall(a: ToolCall, b: ToolCall): boolean {
   return a === b || (a.id === b.id && a.name === b.name && JSON.stringify(a.arguments) === JSON.stringify(b.arguments))
 }
@@ -411,7 +417,8 @@ function AssistantRow({ item, idx, isLast, session, busy, activeRunId, endRun, r
       {msg.extra?.compressed && <ZusammengefasstZeile vorher={msg.extra.compressed.before} nachher={msg.extra.compressed.after} text={msg.extra.compressed.text} />}
       {msg.reasoning && <Nachgedacht text={msg.reasoning} ms={msg.ms} />}
       {text.trim() && <div className="antwort"><Markdown source={text} /></div>}
-      {item.schnitt && <Schnitt art={item.schnitt} lauf={endRun} laeuft={isLast && !!activeRunId} />}
+      <Wunschzeilen msg={msg} laufId={activeRunId} />
+      {item.schnitt && <Schnitt art={item.schnitt} lauf={endRun} laeuft={isLast && !!activeRunId} still={!!msg.zwischen?.still} />}
       {calls.length > 0 && (
         <Schritte calls={calls} toolOutputs={toolOutputs} toolOk={toolOk} toolExtra={toolExtra} toolMeta={toolMeta} pendingIds={pendingIds} aktiv={isLast && !!activeRunId} laufId={isLast && activeRunId ? activeRunId : runId ?? null} notes={notes} etappen={etappen} />
       )}
@@ -439,6 +446,7 @@ function LiveWarten({ runId, stats }: { runId: string; stats: ContextStats | nul
 }
 const liveWarten = (o: { runId: string; stats: ContextStats | null | undefined }): React.JSX.Element => <LiveWarten {...o} />
 
+const KEINE_NACHRICHTEN: ChatMessage[] = []
 /** Lauf ohne bekannte Stelle: steht noch etwas von ihm da (juenger als sein Anfang) oder die Nachricht, mit der er gescheitert ist? */
 const nochImVerlauf = (letzte: ChatMessage | undefined, beginn: number): boolean => !!letzte && (letzte.createdAt >= beginn || letzte.delivery === 'failed')
 const endByEnd = (endByIdx: Map<number, string>, runId: string): number => { for (const [i, id] of endByIdx) if (id === runId) return i; return -1 }
@@ -594,11 +602,20 @@ export default function ChatView(): React.JSX.Element {
   useLayoutEffect(() => { haltRef.current?.vonVorn() }, [session?.id])
   // Neues im Verlauf: mitziehen, wenn man unten ist (der laufende Text zieht selbst mit, siehe lib/halt.ts)
   useLayoutEffect(() => { auswahlUebernehmen(scrollRef.current); haltRef.current?.mit() }, [items, permissions, asks, tasksByRun, loopNotes, runNotes, syntaxNotes, hookNotes, continueOffer])
+  // Welle 84: eigene Nachricht an den laufenden Auftrag - ans Ende, sobald sie als Blase dasteht. Liest Forge sie, bleibt alles stehen, wo es ist.
+  const blasen = useWartendeBlasen(session?.messages ?? KEINE_NACHRICHTEN)
+  const letzteHier = [...blasen].reverse().find((n) => n.hier)?.id
+  const gezeigt = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!letzteHier || gezeigt.current === letzteHier) return
+    gezeigt.current = letzteHier
+    haltRef.current?.zumEnde(false)
+  }, [letzteHier])
   // Eigene neue Nachricht: wieder ans Ende, auch wenn man gerade weiter oben gelesen hat
   const eigene = useRef({ sid: session?.id, n: 0 })
   useLayoutEffect(() => {
     const letzte = items[items.length - 1]
-    const frisch = eigene.current.sid === session?.id && items.length > eigene.current.n && letzte?.msg.role === 'user' && !letzte.msg.runId && !isHarnessMessage(letzte.msg) && !isLocalNotice(letzte.msg)
+    const frisch = eigene.current.sid === session?.id && items.length > eigene.current.n && letzte?.msg.role === 'user' && !letzte.msg.runId && !letzte.msg.steerId && !isHarnessMessage(letzte.msg) && !isLocalNotice(letzte.msg)
     eigene.current = { sid: session?.id, n: items.length }
     if (frisch) haltRef.current?.vonVorn()
   }, [items, session?.id])
@@ -720,9 +737,10 @@ export default function ChatView(): React.JSX.Element {
         {activeRunId && loopNotes[activeRunId] && <LoopNotes showHarness={showHarness} notes={loopNotes[activeRunId]} />}
         {activeRunId && <SyntaxZeilen notes={syntaxNotes[activeRunId]} />}
         {activeRunId && <HookZeilen notes={hookNotes[activeRunId]} />}
-        <LiveAntwort runId={activeRunId} />
-        <LiveArbeit activeRunId={activeRunId} blocked={myPermissions.length > 0 || myAsks.length > 0} stats={session.stats} warten={liveWarten} />
+        <LiveAntwort runId={activeRunId} klein={blasen.length > 0} />
+        <LiveArbeit activeRunId={activeRunId} blocked={myPermissions.length > 0 || myAsks.length > 0} stats={session.stats} warten={liveWarten} dazwischen={<WartendeBlasen liste={blasen} zeichne={wartendeBlase} />} />
       </div>
+      <VorleseZeile key={session.id} messages={session.messages} wartend={blasen.length} />
       <div ref={fussRef} className="chat-polster" aria-hidden="true" />
       <JumpToEnd visible={!atBottom} newCount={newSinceBottom(items.length, seenAtBottom, atBottom)} streaming={!!activeRunId && streamingAny} note={!atBottom && reportAt && reportAt !== seenReport ? 'Prüfbericht da' : ''} onJump={jumpToEnd} />
     </div>

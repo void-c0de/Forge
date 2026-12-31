@@ -48,6 +48,23 @@ const wetter = async (page) => {
   await page.waitForSelector('.leiste')
 }
 
+/** „Zwischendurch antworten“ (state/mockZwischen.ts): Nachricht waehrend ein Befehl laeuft. bis = wartet, antwort, ende. Springt die Nachricht beim
+ *  Einspeisen, ist das ein Fehler. */
+const zwischen = async (page, bis) => {
+  await store(page, 'newSession')
+  await store(page, 'send', 'Baue die Exportseite um: eine Tabelle mit Vorschau und ein Export als CSV-Datei.')
+  await page.waitForFunction(() => /npm run build/.test(document.querySelector('.schritt.now')?.textContent ?? ''), null, { timeout: 40_000 })
+  await store(page, 'send', 'Kannst du den Knopf auch noch grün machen? Und wie weit bist du?')
+  await page.waitForSelector('.wartet .bubble')
+  await page.waitForTimeout(4000)
+  const y = () => page.evaluate(() => [...document.querySelectorAll('.msg.user .bubble')].at(-1).getBoundingClientRect().y)
+  const vorher = await y()
+  if (bis === 'wartet') { await page.hover('.wartet .bubble'); return }
+  await page.waitForSelector('.wartet', { state: 'detached', timeout: 15_000 })
+  if (Math.abs((await y()) - vorher) > 0.5) throw new Error('Die Nachricht springt beim Einspeisen')
+  await page.waitForSelector('.wunsch', { timeout: 15_000 })
+  if (bis === 'ende') { await page.waitForSelector('.laufende', { timeout: 60_000 }); await page.waitForTimeout(1500) }
+}
 /** Zustand des Updaters einer einzelnen Forge.exe (erfunden). */
 const umzug = (page, x) => store(page, 'applyUpdateStatus', {
   current: { version: '0.1.0', build: 60, sha: 'a1b2c3d', commit: 'a1b2c3d', builtAt: '2026-12-26T10:00:00Z' }, platform: 'windows', dev: false, autoCheck: true, token: { set: true, encrypted: true }, phase: 'idle', available: null,
@@ -142,6 +159,10 @@ const SCENES = [
   { name: 'gedanke-laeuft', run: (p) => laufend(p, 'reasoning', 'Der Oktober-Tag hat 25 Stunden, 2 Uhr kommt zweimal vor. Der Test muss prüfen, dass beide Einträge getrennt bleiben und die Summe stimmt.') },
   { name: 'text-laeuft-hell', light: true, run: (p) => laufend(p, 'content', 'Am 25. Oktober gibt es **2 Uhr zweimal**. Ich kennzeichne die zweite Stunde:\n\n1. Zeiten in `UTC` vergleichen\n2. Anzeige „2b Uhr“\n\n```ts\nexport const doppelt = (t: Date): boolean => t.getHours() === 2\nconst morgen = new Date(t') },
   { name: 'chat-laeuft', run: async (p) => { await store(p, 'send', ASK); await p.waitForSelector('.schritt.now', { timeout: 15_000 }); await p.waitForTimeout(500) } },
+  { name: 'zwischen-wartet', run: (p) => zwischen(p, 'wartet') },
+  { name: 'zwischen-antwort', run: (p) => zwischen(p, 'antwort') },
+  { name: 'zwischen-antwort-hell', light: true, run: (p) => zwischen(p, 'antwort') },
+  { name: 'zwischen-ende', run: (p) => zwischen(p, 'ende') },
   { name: 'chat-rueckfrage', run: async (p) => { await store(p, 'send', 'Frag mich, wo die Ergebnisse hin sollen'); await p.waitForSelector('.karte.frage', { timeout: 15_000 }) } },
   { name: 'vorschau', run: vorschau },
   { name: 'vorschau-schreiben-hell', light: true, run: async (p) => { await vorschau(p); await zeige(p, 'h2', 'größer und blau') } },

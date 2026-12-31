@@ -22,6 +22,7 @@ import { trimOutput } from '../core/tools/output'
 import { NO_VERIFY_MSG } from '../core/tools/verify'
 import { ROT_TROTZ_NULL, verschwiegeneRote } from '../core/verify/verschluckt'
 import { isHarnessMessage, isLocalNotice, ohneVermerk, splitUserContent } from '../core/prompts/harness-display'
+import { wunschZeilen } from '../core/zwischen'
 
 // ---------------------------------------------------------------------------
 // Export als Markdown
@@ -83,6 +84,7 @@ export function sessionToMarkdown(s: Session, now = Date.now(), modell = s.model
     }
     const text = ohneVermerk(m.content).trim() // der Vermerk „[unterbrochen – …]“ ist nur fuer das Modell
     if (text) out.push(text, '')
+    for (const w of wunschZeilen(m, null)) out.push(`*${w.wort}: ${w.text}*`, '') // Welle 84: Wunsch von zwischendurch
     const calls = m.toolCalls ?? []
     if (calls.length) {
       for (const c of calls) {

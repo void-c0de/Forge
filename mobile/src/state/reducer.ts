@@ -9,13 +9,14 @@ import type { Verbindung } from './verbindung'
 import type { AppUpdateStatus } from '../lib/updater'
 import { sameUserMessage } from '../lib/harness'
 import { applyDelivery } from '../lib/delivery'
+import { mitWunsch, steerKennungen } from '../../../src/core/zwischen'
 import { endStages } from '../lib/stages'
 import { satzIst } from '../lib/stuecke'
 import { withSessionTitle } from '../lib/sessions'
 import { cleanModelTitle } from '../../../src/core/title-tag'
 import { mitNachfrage } from '../../../src/core/title'
 import { ohneVermerk } from '../../../src/core/prompts/harness-display'
-import type { BgTaskInfo, InterruptedRun, MemoryRef, StepExtra, TitleChanged, ToolCall, TuneDefaults } from '../lib/types'
+import type { BgTaskInfo, InterruptedRun, MemoryRef, SteerAnzeige, StepExtra, TitleChanged, ToolCall, TuneDefaults } from '../lib/types'
 import { closeMarks, nextWait, type WaitMark, type WaitState } from '../../../src/renderer/src/lib/waitphases'
 
 export interface ToolMeta { status: 'running' | 'ok' | 'error' | 'denied'; output?: string; durationMs?: number; full?: string; extra?: StepExtra; /** seit wann der Schritt laeuft */ at?: number }
@@ -74,7 +75,9 @@ export interface State {
   syntaxNotes: Record<string, SyntaxNote[]>
   queued: Record<string, string[]>
   /** Welle 14: runId -> Nachrichten an den laufenden Auftrag, die auf die naechste Runde warten (Steuern). */
-  steering: Record<string, { id: string; text: string }[]>
+  steering: Record<string, SteerNote[]>
+  /** Welle 84: Chat -> Nachrichten, mit denen gerade sein naechster Auftrag beginnt (der vorige, von, endete vor ihnen). Die Blase bleibt stehen, bis sie im Verlauf sind. */
+  folgt: Record<string, (SteerNote & { von: string })[]>
   /** Welle 14: Plan -> "Ändern": Eingabefeld fokussieren (Zaehler, jede Erhoehung = einmal fokussieren). */
   composerFocus: number
   /** Welle 49: Text ins Eingabefeld stellen (Bearbeiten waehrend des Laufs); nonce = jede neue Einfuegung einmal. */
@@ -112,7 +115,7 @@ export const initialState: State = {
   sessions: [], runs: [], projects: [], session: null, sessionLoading: false, wunschChat: null,
   mode: 'auto', model: '', activeRunId: null, liveContent: '', liveReasoning: '', liveStep: null, waitSince: null,
   waitProgress: null, waitMarks: [], waitEarly: null,
-  toolMeta: {}, permissions: [], asks: [], tasks: {}, todoRuns: {}, tasksEnded: {}, continueOffer: {}, notes: {}, loopNotes: {}, syntaxNotes: {}, queued: {}, steering: {}, composerFocus: 0, composerInsert: null,
+  toolMeta: {}, permissions: [], asks: [], tasks: {}, todoRuns: {}, tasksEnded: {}, continueOffer: {}, notes: {}, loopNotes: {}, syntaxNotes: {}, queued: {}, steering: {}, folgt: {}, composerFocus: 0, composerInsert: null,
   memory: [], serverStatus: null, serverBusy: false, keepAwake: false, modelsInfo: null, usage: null, toasts: [],
   update: null, updateSheet: false, focusUpdates: 0, pruefer: {}, tuneDefaults: null, hintergrund: [], erinnert: {}, pcSettings: null, pcSettingsSeit: null
 }
@@ -189,17 +192,35 @@ export function verpasst(vorher: State, snap: { runs?: RunSummary[]; permissions
   return [...fertig, ...frei, ...fragen]
 }
 
+/** Welle 84 (SteerAnzeige): zwischen = Forge antwortet gleich darauf, die Nachricht gehoert als Blase in den Chat; at, attachments, images dazu. */
+export interface SteerNote extends SteerAnzeige { id: string; text: string }
+export const steerNote = (e: SteerNote): SteerNote => ({ id: e.id, text: e.text, ...(e.zwischen ? { zwischen: true, ...(e.at ? { at: e.at } : {}), ...(e.attachments ? { attachments: e.attachments } : {}), ...(e.images ? { images: e.images } : {}) } : {}) })
 /** Welle 14: Steuer-Nachricht eines Laufs hinzufuegen (pending) bzw. entfernen (eingespeist/Folgeauftrag/Laufende). */
-export function withSteer(st: State['steering'], runId: string, add?: { id: string; text: string }, removeId?: string): State['steering'] {
+export function withSteer(st: State['steering'], runId: string, add?: SteerNote, removeId?: string): State['steering'] {
   const cur = st[runId] ?? []
   // Welle 49: dieselbe id noch einmal = Text bearbeitet (ersetzen, Reihenfolge bleibt)
   const at = add ? cur.find((x) => x.id === add.id) : undefined
-  const next = add ? (at ? (at.text === add.text ? cur : cur.map((x) => (x.id === add.id ? { ...x, text: add.text } : x))) : [...cur, add]) : removeId ? cur.filter((x) => x.id !== removeId) : []
+  const next = add ? (at ? (at.text === add.text && (!add.zwischen || at.zwischen) ? cur : cur.map((x) => (x.id === add.id ? { ...x, ...add } : x))) : [...cur, add]) : removeId ? cur.filter((x) => x.id !== removeId) : []
   if (next === cur) return st
   const out = { ...st }
   if (next.length) out[runId] = next
   else delete out[runId]
   return out
+}
+
+/** Welle 84: sie stehen im Verlauf (oder wurden verworfen). */
+const ohneFolge = (s: Pick<State, 'folgt'>, ids: readonly string[]): Partial<State> => {
+  const l = Object.entries(s.folgt)
+  return l.some(([, x]) => x.some((n) => ids.includes(n.id))) ? { folgt: Object.fromEntries(l.map(([k, x]) => [k, x.filter((n) => !ids.includes(n.id))] as const).filter(([, x]) => x.length)) } : {}
+}
+/** Welle 84: Ein Auftrag dieses Chats ist zu Ende. Was er nicht mehr lesen konnte, beginnt gleich den naechsten; stand noch etwas von vorher aus,
+ *  kam der nicht zustande (die eigenen meldet der Store als nicht zugestellt). */
+function folgeNachEnde(s: State, e: Extract<RunEvent, { type: 'done' | 'error' }>, chat: string | undefined): Partial<State> {
+  if (!chat) return {}
+  const neu = e.type === 'done' && e.status === 'aborted' ? [] : (s.steering[e.runId] ?? []).filter((n) => n.zwischen).map((n) => ({ ...n, von: e.runId }))
+  const vorher = s.folgt[chat] ?? []
+  const l = [...vorher.filter((n) => n.von === e.runId), ...neu]
+  return neu.length || l.length < vorher.length ? { folgt: l.length ? { ...s.folgt, [chat]: l } : withoutKey(s.folgt, chat) } : {}
 }
 
 /** Welle 46b: Modell-Titel (bereinigt wie am PC) in Sitzungsliste und offenen Chat uebernehmen - nie bei umbenannten Chats. */
@@ -262,10 +283,16 @@ export function reduceEvent(s: State, e: RunEvent, now = Date.now()): ReduceResu
   if (e.type === 'note') return { patch: s.session?.id === e.sessionId ? { session: { ...s.session, messages: [...s.session.messages, e.message] } } : {}, effects }
   // Welle 14: Steuern waehrend des Laufs - wartende Nachrichten je Lauf
   if (e.type === 'steer') {
-    if (e.state === 'deferred' && belongsHere) effects.toast = { text: 'Der Auftrag endete vor deiner Nachricht – sie geht als neuer Auftrag raus.', kind: 'info' }
-    return { patch: { steering: e.state === 'pending' ? withSteer(s.steering, e.runId, { id: e.id, text: e.text }) : withSteer(s.steering, e.runId, undefined, e.id) }, effects }
+    if (e.state === 'deferred' && belongsHere && !e.zwischen) effects.toast = { text: 'Der Auftrag endete vor deiner Nachricht – sie geht als neuer Auftrag raus.', kind: 'info' }
+    return { patch: { steering: e.state === 'pending' ? withSteer(s.steering, e.runId, steerNote(e)) : withSteer(s.steering, e.runId, undefined, e.id), ...(e.state === 'pending' || (e.state === 'deferred' && e.zwischen) ? {} : ohneFolge(s, [e.id])) }, effects }
   }
-  const steerDone = (e.type === 'done' || (e.type === 'error' && e.fatal)) && s.steering[e.runId] ? { steering: withSteer(s.steering, e.runId) } : {}
+  // Welle 84: neuer Stand eines Wunsches („Erledigt: …“) an der Antwort, zu der er gehoert
+  if (e.type === 'wunsch') {
+    const m = s.session ? mitWunsch(s.session.messages, e) : null
+    return { patch: m && m !== s.session!.messages ? { session: { ...s.session!, messages: m } } : {}, effects }
+  }
+  const steerDone = e.type === 'done' || (e.type === 'error' && e.fatal) ? { ...(s.steering[e.runId] ? { steering: withSteer(s.steering, e.runId) } : {}), ...folgeNachEnde(s, e, run?.sessionId ?? (belongsHere ? s.session?.id : undefined)) } : {}
+  const da = e.type === 'message' && e.message.role === 'user' && e.message.steerId ? ohneFolge(s, steerKennungen(e.message)) : {}
   // Welle 15 Punkt 8: die Modell-ID fehlt auf dem PC-Server - der Lauf nutzt das vorhandene Modell (Hinweis wie am PC)
   if (e.type === 'model_fallback') {
     effects.toast = { text: e.text, kind: 'info' }
@@ -322,7 +349,7 @@ export function reduceEvent(s: State, e: RunEvent, now = Date.now()): ReduceResu
     if (e.type === 'error' && e.fatal) return { patch: { ...offer, ...steerDone, ...asksDone, ...stagesDone }, effects }
     if (e.type === 'tasks') return { patch: { tasks: { ...s.tasks, [e.runId]: e.tasks }, todoRuns: { ...s.todoRuns, [e.runId]: !!e.todo } }, effects }
     if (e.type === 'notes') return { patch: { notes: { ...s.notes, [e.runId]: e.text } }, effects }
-    return { patch: {}, effects }
+    return { patch: da, effects }
   }
 
   switch (e.type) {
@@ -334,7 +361,7 @@ export function reduceEvent(s: State, e: RunEvent, now = Date.now()): ReduceResu
       return { patch, effects }
     }
     case 'message': {
-      const patch: Partial<State> = {}
+      const patch: Partial<State> = { ...da }
       // Welle 75: auch eine eingespeiste Nachricht raeumt weg, was die unterbrochene Runde gerade schrieb
       if (e.message.role !== 'tool') { patch.liveContent = ''; patch.liveReasoning = ''; patch.liveStep = null }
       if (e.message.role === 'user') patch.waitSince = now

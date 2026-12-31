@@ -5,6 +5,7 @@ import { satzIst } from '../lib/stuecke'
 import { ASK_OTHER_LABEL, askAnswered, askComplete, emptyAskAnswers, setAskOther, toggleAskOption } from '../lib/ask'
 import { loopAction, loopQuestions } from '../lib/ask-cards'
 import { commandOfCall, looksLikePlan } from '../lib/steer'
+import { planFromMessages } from '../../../src/core/prompts/plan' // Welle 84: hinter dem Plan kann eine kurze Antwort von zwischendurch stehen
 import { ticken } from '../lib/native'
 import type { AskAnswer, AskQuestion, PermissionPrompt } from '../lib/types'
 import { clearContinueOffer, continueRun, continueWith, gpuYield, implementPlan, replyAsk, replyPermission, retryDifferent, revisePlan, stopAfterLoop, useStore } from '../state/store'
@@ -99,7 +100,7 @@ export function Karte(): React.JSX.Element | null {
   if (weiterA) return <Rahmen><Kasten text="Noch nicht fertig" klein={weiterA.message}><Knopf haupt text="Weitermachen" onClick={() => void continueRun(id)} /><Knopf text="Lassen" onClick={() => clearContinueOffer(id)} />{weiterA.detail && <Knopf text="Einzelheiten" onClick={() => fenster({ name: 'Einzelheiten', inhalt: <Code zeilen={weiterA.detail!.split('\n')} /> })} />}</Kasten></Rahmen>
   const letzter = ids.filter((r) => r.sessionId === id).sort((x, y) => y.startedAt - x.startedAt)[0]
   const lm = s.messages.filter((m) => !m.hidden).at(-1)
-  if (letzter?.mode === 'plan' && letzter.status === 'success' && lm?.role === 'assistant' && looksLikePlan(lm.content)) return <Rahmen><Kasten text="Der Plan steht"><Knopf haupt text="Umsetzen" onClick={() => void implementPlan(id)} /><Knopf text="Ändern" onClick={revisePlan} /></Kasten></Rahmen>
+  if (letzter?.mode === 'plan' && letzter.status === 'success' && lm?.role === 'assistant' && looksLikePlan(lm.zwischen ? planFromMessages(s.messages) : lm.content)) return <Rahmen><Kasten text="Der Plan steht"><Knopf haupt text="Umsetzen" onClick={() => void implementPlan(id)} /><Knopf text="Ändern" onClick={revisePlan} /></Kasten></Rahmen>
   return null
 }
 /** Eine Pruefung belegt gerade die Grafikkarte: pausieren und weiterarbeiten? Oder nur "Vorziehen", wenn das geht. */

@@ -32,6 +32,7 @@ function gleich(a: Stueck, b: Stueck): boolean {
   if (a.art !== b.art) return false
   if (a.art === 'ich' && b.art === 'ich') return a.msg === b.msg && a.index === b.index && a.mitten === b.mitten
   if ((a.art === 'text' && b.art === 'text') || (a.art === 'schnitt' && b.art === 'schnitt')) return a.text === b.text
+  if (a.art === 'wunsch' && b.art === 'wunsch') return a.zeilen.length === b.zeilen.length && a.zeilen.every((z, i) => z.art === b.zeilen[i]!.art && z.text === b.zeilen[i]!.text)
   if (a.art === 'gruppe' && b.art === 'gruppe') return a.schritte.length === b.schritte.length && a.schritte.every((x, i) => { const y = b.schritte[i]!; return x.key === y.key && x.satz === y.satz && x.aus === y.aus && x.zeile === y.zeile && x.extra === y.extra && x.mal === y.mal })
   if (a.art === 'bilder' && b.art === 'bilder') return a.bilder.length === b.bilder.length && a.bilder.every((x, i) => x.file === b.bilder[i]!.file)
   return a.art === 'ende' && b.art === 'ende' && JSON.stringify(a.ende) === JSON.stringify(b.ende)

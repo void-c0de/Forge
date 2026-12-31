@@ -4,6 +4,7 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { Template } from '@huggingface/jinja'
+import { oeffneVorlage } from '../src/core/llm/vorlage'
 
 export interface SimCall { name: string; arguments: Record<string, unknown> }
 export interface SimTurn { reasoning?: string; content?: string; calls?: SimCall[]; slowMs?: number; status?: number }
@@ -19,7 +20,7 @@ export interface SimBody {
   chat_template_kwargs?: { reasoning_effort?: string; enable_thinking?: boolean; preserve_thinking?: boolean }
   add_generation_prompt?: boolean
 }
-export interface SimReq { label: string; kind: 'main' | 'nebenbei' | 'vorwaermen'; body: SimBody; prompt: string; gen: string }
+export interface SimReq { label: string; kind: 'main' | 'nebenbei' | 'vorwaermen'; body: SimBody; prompt: string; gen: string; /** Welle 84: der Client hat mitten in der Antwort aufgehoert */ abgebrochen?: true }
 /** thinking: keep = Vorlage behaelt alten Denktext, ask = nur mit preserve_thinking, drop = nie. */
 export interface SimTemplate { thinking: 'keep' | 'ask' | 'drop'; effortEarly: boolean }
 
@@ -102,6 +103,14 @@ export interface KvSim {
   turns: SimTurn[]
   /** Welle 78: gesetzt = der Server ist Strata mit dieser Chat-Vorlage (nennt sie in /props, kein apply-template). */
   vorlage?: string
+  /** Welle 84: Anfrage bzw. (mit antwort) Anfrage samt Antwort mit der echten Chat-Vorlage zeichnen (echteVorlage unten). Hat Vorrang. */
+  zeichne?: (b: SimBody, antwort?: SimTurn) => Promise<string>
+  /** Welle 84: false = die Vorlage laeuft auf llama-server statt auf Strata. */
+  strata?: boolean
+  /** Welle 84: Antwort auf die versteckte Titel-Nachfrage (fehlt = sie bekommt wie bisher die naechste Runde). */
+  titel?: string
+  /** Welle 84: so viele Anfragen waren hoechstens zugleich offen (eine Grafikkarte, ein Platz: es darf nie mehr als eine sein). */
+  zugleich: number
   /** Welle 81: „metadata:“ dieses Modells in der Modell-Liste (llama-swap reicht es unter meta.llamaswap durch). */
   liste?: Record<string, unknown>
   /** Antwort eines Nebenaufrufs (Kritiker, Lernen, Zusammenfassung). */
@@ -109,26 +118,28 @@ export interface KvSim {
   close(): Promise<void>
 }
 
-export async function startKvSim(o: Partial<Pick<KvSim, 'template' | 'nCtx' | 'model' | 'vorlage' | 'liste'>> = {}): Promise<KvSim> {
+export async function startKvSim(o: Partial<Pick<KvSim, 'template' | 'nCtx' | 'model' | 'vorlage' | 'liste' | 'zeichne' | 'strata' | 'titel'>> = {}): Promise<KvSim> {
   const sim: KvSim = {
-    url: '', reqs: [], template: { thinking: 'keep', effortEarly: true }, nCtx: 98304, model: 'm', loaded: true, label: '', turns: [],
+    url: '', reqs: [], template: { thinking: 'keep', effortEarly: true }, nCtx: 98304, model: 'm', loaded: true, label: '', turns: [], zugleich: 0,
     side: (l) => (/Kritiker-Runde/.test(l) ? { reasoning: 'Der Diff passt.', content: 'KRITIK OK' } : /Zusammenfassung des Verlaufs/.test(l) ? { content: `Ziel: erfundene Aufgabe. ${'Stand notiert. '.repeat(30)}` } : { content: '[]' }),
     close: async () => undefined, ...o
   }
   let slot = ''
+  const offen = new Set<object>()
   const srv = http.createServer((q, r) => void (async () => {
     let raw = ''
     q.setEncoding('utf8') // Umlaute an der Grenze zweier Pakete nicht zerreissen (saehe sonst wie ein geaenderter Prompt aus)
     for await (const c of q) raw += String(c)
     const json = (st: number, x: unknown): void => { r.writeHead(st, { 'Content-Type': 'application/json' }); r.end(JSON.stringify(x)) }
     const url = q.url ?? ''
-    if (sim.vorlage) {
+    if (sim.vorlage && sim.strata !== false) {
       if (url === '/running') return json(200, { running: sim.loaded ? [{ model: sim.model, state: 'ready', cmd: 'python /opt/strata/strata.py serve --port 9001' }] : [] })
       if (/props$/.test(url)) return json(200, { default_generation_settings: { n_ctx: sim.nCtx, params: { temperature: 1, top_p: 1, min_p: 0.004999999888241291, repeat_penalty: 1, n_predict: -1 } }, chat_template: sim.vorlage, chat_template_caps: { supports_preserve_reasoning: true }, modalities: { vision: false }, build_info: 'Strata 0.1.50' })
       if (/apply-template$/.test(url)) return json(404, {})
     }
     if (url === '/running') return json(200, { running: sim.loaded ? [{ model: sim.model, state: 'ready', cmd: `llama-server -m erfunden.gguf -c ${sim.nCtx} --parallel 1 --cache-ram 0` }] : [] })
-    if (/props$/.test(url)) return json(200, { default_generation_settings: { n_ctx: sim.nCtx }, 'general.architecture': 'qwen35', chat_template_caps: { supports_preserve_reasoning: sim.template.thinking === 'keep' } })
+    if (/props$/.test(url)) return json(200, { default_generation_settings: { n_ctx: sim.nCtx }, 'general.architecture': 'qwen35', ...(sim.vorlage ? { chat_template: sim.vorlage } : {}), chat_template_caps: { supports_preserve_reasoning: sim.template.thinking === 'keep' } })
+    if (/apply-template$/.test(url) && sim.zeichne) return json(200, { prompt: await sim.zeichne(JSON.parse(raw) as SimBody) })
     if (/apply-template$/.test(url)) return json(200, { prompt: renderPrompt(JSON.parse(raw) as SimBody, sim.template) })
     if (url === '/v1/models') return json(200, { data: [{ id: sim.model, ...(sim.liste ? { meta: { llamaswap: sim.liste } } : {}) }] })
     if (url !== '/v1/chat/completions') return json(404, {})
@@ -136,10 +147,23 @@ export async function startKvSim(o: Partial<Pick<KvSim, 'template' | 'nCtx' | 'm
     const last = text(body.messages.at(-1)?.content)
     const isSide = /\[Harness\] Kritiker-Runde|\[Harness\] Lernspeicher|\[Harness\] Zusammenfassung des Verlaufs/.test(last.slice(Math.max(0, last.lastIndexOf('[Harness] '))))
     const kind = body.max_tokens === 1 ? 'vorwaermen' : isSide ? 'nebenbei' : 'main'
-    const turn: SimTurn = kind === 'vorwaermen' ? { content: 'a' } : kind === 'nebenbei' ? sim.side(last) : sim.turns.shift() ?? { content: '## Fertig\n- ok' }
+    const roh: SimTurn = kind === 'vorwaermen' ? { content: 'a' } : kind === 'nebenbei' ? sim.side(last) : sim.titel && /^\[Harness\] Gib diesem Chat einen Titel/.test(last) ? { content: `<titel>${sim.titel}</titel>` } : sim.turns.shift() ?? { content: '## Fertig\n- ok' }
+    // Mit echter Vorlage: ist das Nachdenken in dieser Runde aus, denkt das Modell auch nicht
+    const turn: SimTurn = sim.zeichne && noThink(body) ? { ...roh, reasoning: undefined } : roh
     if (turn.status) return json(turn.status, { error: { message: 'erfundener Fehler' } })
-    const prompt = sim.vorlage ? strataPrompt(body, sim.vorlage) : renderPrompt(body, sim.template)
-    const req: SimReq = { label: sim.label, kind, body, prompt, gen: sim.vorlage ? strataAntwort(turn) : generated(body, turn) }
+    offen.add(r)
+    r.on('close', () => offen.delete(r))
+    // Kurz warten: eine eben abgebrochene Anfrage meldet ihr Ende manchmal erst nach der naechsten
+    if (sim.zeichne) { for (let i = 0; offen.size > 1 && i < 20; i++) await new Promise((x) => setTimeout(x, 15)); sim.zugleich = Math.max(sim.zugleich, offen.size) }
+    const prompt = sim.zeichne ? await sim.zeichne(body) : sim.vorlage ? strataPrompt(body, sim.vorlage) : renderPrompt(body, sim.template)
+    const antwortText = async (t: SimTurn, ganz = true): Promise<string> => {
+      if (!sim.zeichne) return ganz ? (sim.vorlage ? strataAntwort(t) : generated(body, t)) : (t.reasoning ?? '') + (t.content ?? '')
+      const alles = await sim.zeichne(body, t)
+      if (!alles.startsWith(prompt)) throw new Error('Antwort setzt die Anfrage nicht fort')
+      const letztes = t.content?.trim() || t.reasoning?.trim() || ''
+      return ganz ? alles.slice(prompt.length) : alles.slice(prompt.length, alles.lastIndexOf(letztes) + letztes.length)
+    }
+    const req: SimReq = { label: sim.label, kind, body, prompt, gen: await antwortText(turn) }
     sim.reqs.push(req)
     const cached = common(slot, prompt)
     slot = prompt + req.gen
@@ -156,7 +180,12 @@ export async function startKvSim(o: Partial<Pick<KvSim, 'template' | 'nCtx' | 'm
     if (turn.slowMs) {
       let out = ''
       for (const w of (turn.reasoning ?? turn.content ?? '').match(/[\s\S]{1,40}/g) ?? []) {
-        if (closed) { req.gen = out; slot = prompt + out; return }
+        if (closed) {
+          req.gen = await antwortText(turn.reasoning ? { reasoning: out } : { content: out }, false)
+          req.abgebrochen = true
+          slot = prompt + req.gen
+          return
+        }
         delta(turn.reasoning ? { reasoning_content: w } : { content: w })
         out += w
         await new Promise((x) => setTimeout(x, turn.slowMs))
@@ -183,4 +212,30 @@ export const thought = (about: string, n = 1500): string => {
   let t = ''
   for (let i = 1; t.length < n; i++) t += `${about} (Gedanke ${i}: erfundene Ueberlegung zu diesem Schritt.) `
   return t.slice(0, n)
+}
+
+/**
+ * Welle 84: Zeichner mit einer echten Chat-Vorlage (test/vorlagen), wie ihn llama-server und Strata nutzen: Angaben der Anfrage als Felder, Werkzeug-
+ * Angaben als Objekt. Kann das Jinja-Paket die Werkzeugliste einer Vorlage nicht zeichnen (Muse), steht sie woertlich davor - sie ist ja in jeder
+ * Anfrage dieselbe. ende() raeumt den Thread weg.
+ */
+export async function echteVorlage(vorlage: string): Promise<{ zeichne: NonNullable<KvSim['zeichne']>; ende: () => void }> {
+  const v = await oeffneVorlage(vorlage, 300_000)
+  let kette: Promise<unknown> = Promise.resolve()
+  const zeichne: NonNullable<KvSim['zeichne']> = (b, antwort) => {
+    const lies = (m: WireMsg): object => (m.tool_calls ? { ...m, tool_calls: m.tool_calls.map((c) => ({ ...c, function: { ...c.function, arguments: JSON.parse(c.function.arguments) as object } })) } : m)
+    const messages = b.messages.map(lies)
+    if (antwort) messages.push({ role: 'assistant', content: antwort.content ?? '', ...(antwort.reasoning ? { reasoning_content: antwort.reasoning } : {}), ...(antwort.calls ? { tool_calls: antwort.calls.map((c, i) => ({ id: `neu_${i}`, type: 'function', function: c })) } : {}) })
+    const stufe = b.chat_template_kwargs?.reasoning_effort ?? b.reasoning_effort
+    const auftrag = { messages, ...(b.tools ? { tools: b.tools } : {}), add_generation_prompt: !antwort && b.add_generation_prompt !== false, felder: { ...b.chat_template_kwargs, ...(stufe ? { reasoning_effort: stufe } : {}) } }
+    const { tools: _t, ...ohne } = auftrag
+    const r = kette.then(() => v.zeichne([auftrag as never])).then(async ([t]) => {
+      const text = t ?? (b.tools ? (await v.zeichne([ohne as never]))[0] : null)
+      if (text === null || text === undefined) throw new Error('Vorlage lehnt die Anfrage ab')
+      return t === null && b.tools ? JSON.stringify(b.tools) + text : text
+    })
+    kette = r.catch(() => undefined)
+    return r
+  }
+  return { zeichne, ende: v.ende }
 }

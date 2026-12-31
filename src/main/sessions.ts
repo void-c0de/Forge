@@ -15,6 +15,7 @@ import { isForeignPath } from '../core/paths/map'
 import { estimateMessagesTokens } from '../core/context/tokens'
 import { letzterStand } from '../core/pruefstand'
 import { applyDelivery } from '../core/delivery'
+import { mitWunsch, type WunschStand } from '../core/zwischen'
 import { DEFAULT_TITLE, isDefaultTitle, mitModellTitel, mitWorten, titelNachKuerzen, titelNachbessern, titelStand, titleForSend, titleFromUserContent } from '../core/title'
 import { cleanModelTitle } from '../core/title-tag'
 import { isEffortChoice, mitStufenWahl } from '../core/effort'
@@ -682,6 +683,17 @@ function kuerzen(s: Session, messages: ChatMessage[]): void {
 export function setMessageDelivery(id: string, e: { runId: string; createdAt: number; state: MessageDelivery }): boolean {
   const c = loadCached(id)
   const next = applyDelivery(c.s.messages, e)
+  if (next === c.s.messages) return false
+  c.s.messages = next
+  c.s.updatedAt = Date.now()
+  persistQuiet(c)
+  return true
+}
+
+/** Welle 84: Stand eines Wunsches von zwischendurch (Ereignis 'wunsch') an seiner Antwort speichern. false = nichts zu tun. */
+export function setWunsch(id: string, e: { id: string; stand: WunschStand }): boolean {
+  const c = loadCached(id)
+  const next = mitWunsch(c.s.messages, e)
   if (next === c.s.messages) return false
   c.s.messages = next
   c.s.updatedAt = Date.now()

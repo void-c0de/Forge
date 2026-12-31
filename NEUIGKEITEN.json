@@ -2,9 +2,26 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w84",
+      "welle": "84",
+      "datum": "2026-12-31",
+      "titel": "Forge antwortet dir, während es arbeitet",
+      "punkte": [
+        "Schreib einfach weiter, während Forge arbeitet: Es antwortet dir kurz und macht danach am selben Auftrag weiter.",
+        "Steckt ein Wunsch darin, kommt er gleich mit dazu. Darunter siehst du, ob er noch kommt oder schon erledigt ist.",
+        "Deine Nachricht steht sofort im Chat. Bis Forge sie gelesen hat, kannst du sie ändern, zurückziehen oder sofort senden, am Handy mit langem Druck.",
+        "Läuft gerade ein langer Befehl, kommt die Antwort direkt danach. Sofort anhalten kannst du immer mit „Stoppen“.",
+        "Ausschalten kannst du es in den Einstellungen unter Verhalten: „Zwischendurch antworten“."
+      ]
+    },
+    {
       "id": "w83",
       "welle": "83",
       "datum": "2026-12-30",
+      "build": 118,
+      "hotfix": 1,
+      "app": 80,
+      "appHotfix": 1,
       "titel": "Gelöschte Chats zurückholen, mehr Ruhe beim Arbeiten",
       "punkte": [
         "Gelöschte Chats holst du 30 Tage lang zurück: „Alle Befehle“, dann „Gelöschte Chats zurückholen“. Das gilt auch für Chats, die du am Handy oder mit einem Projekt löschst. Ausschalten kannst du es unter Allgemein.",

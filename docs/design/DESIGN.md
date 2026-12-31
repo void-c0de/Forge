@@ -88,6 +88,9 @@ Die bestehende Einstellung für die Schriftgröße skaliert alles gemeinsam. Rad
 - **Kopf (46 px):** Leisten-Knopf, Titel, Projekt … rechts: Weltkugel (Vorschau) · +39 −13 (Änderungen) · „● 1“ (Hintergrund, nur wenn etwas läuft) · Fensterknöpfe.
   Nach einem Update ganz vorn rechts „● Neuigkeiten“, bis es gelesen ist; im Chat unter 700 px Kopfbreite nur der Punkt.
 - **Mitte (Spalte 720 px):** Nachrichten des Benutzers rechts als ruhige Fläche, Antworten als Text ohne Kasten.
+- **Zwischendurch geschrieben:** Die eigene Nachricht steht sofort als normale Blase im laufenden Chat, darunter klein und grau „Forge liest das gleich“. Bis dahin liegen darüber
+  „Jetzt senden“, „Bearbeiten“, „Zurückziehen“ (Maus oder Tab). Die Antwort ist gewöhnlicher Text, nie ein Schritt; steckt ein Wunsch darin, folgt eine ruhige Zeile in der
+  Spalte der Schritte: Uhr „Kommt gleich dazu: …“, Haken „Erledigt: …“, ✕ „Nicht geschafft: …“, + „Kam dazu: …“ (alle Symbole grau). Nichts davon verschiebt die Blase, wenn Forge sie liest.
 - **Warten:** eine kurze Zeile: was Forge gerade macht, Prozent, Zeit („Liest den Verlauf ein, 25 %  0:15“). Zahlen, Gründe und Vorstufen stehen im Hilfetext. Wird
   etwas noch einmal gelesen, steht „noch einmal“ in der Signalfarbe da.
 - **Ende eines Laufs:** nur wenn etwas geändert oder geprüft wurde, **eine** Zeile: „Fertig in … · 3 Dateien geändert +39 −13 › · 49 Tests grün ·
@@ -300,6 +303,8 @@ von Forge; Logos, Namen, Zeichen, Bilder und Muster anderer Programme werden nic
     nur zum eigenen PC und erst beim Senden.
 - **„↓“** schwebt rund und mittig über dem Eingabefeld, sobald man mehr als 130 px über dem Ende ist. Sobald jemand hochwischt, läuft der Text nicht mehr mit; ganz unten wieder.
 - **Eingereihte Nachricht:** schmale Karte über dem Feld mit „Jetzt“, Ändern, Zurückziehen.
+- **Zwischendurch geschrieben:** wie am PC sofort eine normale Blase, darunter „Forge liest das gleich“; langer Druck: Kopieren, Jetzt senden, Ändern, Zurückziehen. Unter der Antwort
+  dieselben ruhigen Wunsch-Zeilen (15 px, Symbol 18 px). Der Auftrag läuft weiter, seine Endzeile kommt erst am Ende.
 - **„+“** öffnet ein kleines Fenster über dem Knopf: Kamera, Fotos, Dateien | Aus dem Projekt, Ordner hinzufügen | Berechtigung mit Wert. **„⋮“:** Einzelheiten, Hintergrund | Anheften,
   Umbenennen, Teilen | Archivieren, Löschen.
 - **Fenster von unten:** 30 px runde Ecken, Griff, ✕ bzw. Zurück links, Titel mittig, Kartengruppen mit 2 px Fuge. Gewählt = Signalfarbe und Haken. Herunterwischen schließt. So für Modell →

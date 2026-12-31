@@ -67,7 +67,7 @@ describe('Steuern waehrend des Laufs', () => {
     expect(h.steered).toEqual([{ runId: 'r-1', text: 'Nimm bitte Tabs.' }])
     expect(h.started).toHaveLength(0)
     expect(getState().queued[session.id]).toBeUndefined()
-    expect(getState().steering['r-1']).toEqual([{ id: 'st-1', text: 'Nimm bitte Tabs.' }])
+    expect(getState().steering['r-1']).toEqual([{ id: 'st-1', text: 'Nimm bitte Tabs.', hier: true }])
     expect(visibleText(renderToStaticMarkup(<SteerList />))).toContain('Nimm bitte Tabs. Kommt als Nächstes dran')
     // dasselbe pending-Ereignis vom Hauptprozess erzeugt keine Dublette
     ev({ type: 'steer', runId: 'r-1', id: 'st-1', text: 'Nimm bitte Tabs.', state: 'pending' })

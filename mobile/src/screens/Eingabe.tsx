@@ -18,7 +18,7 @@ import { filterMobileCommands, slashQueryOf } from '../lib/slash-commands'
 import { etappenSatz } from '../lib/stuecke'
 import type { ChatImage, RunTask } from '../lib/types'
 import { abortRun, beigabenVon, getState, insFeld, NUR_BILD, queueLater, removeQueued, send, sendQueued, set, steerCancel, steerNow, uploadImage, useStore } from '../state/store'
-import { bgVerschieben, dateiHoch } from '../state/taten'
+import { bgVerschieben, dateiHoch, einstellung } from '../state/taten'
 import { fenster, fensterZu, gross, melde, menue } from '../state/ui'
 import { ZitatKarten, ZitatZeichen } from '../components/ZitatKarten'
 import { eigenerText, zitatZeile, type Zitat } from '../../../src/core/zitat'
@@ -201,7 +201,7 @@ function Feld({ id, onHin }: { id: string; onHin: (z: Zitat) => void }): React.J
           <button type="button" className="md cut" aria-label={`Modell ${modellName(model)}, Aufwand ${aufwandName(tune)}`} onClick={modellFenster}>{modellName(model)}{tune.effortLabel && <span>{tune.effortLabel}</span>}</button>
           <button type="button" className={`go${stopp ? ' hlt' : ''}`} aria-label={stopp ? 'Anhalten' : geht ? 'Lädt hoch' : laeuft ? 'Gleich mitgeben' : 'Senden'} aria-busy={geht}
             onClick={() => { if (stopp) { ticken(true); void abortRun() } else void los() }}
-            onContextMenu={(e) => { e.preventDefault(); if (laeuft && !leer) menue(e.currentTarget, [{ symbol: 'up', text: 'Gleich mitgeben', klein: 'Forge liest es beim nächsten Schritt', tun: () => void los() }, { symbol: 'clock', text: 'Danach senden', klein: 'Als eigener Auftrag', tun: () => void los(true) }]) }}>
+            onContextMenu={(e) => { e.preventDefault(); if (laeuft && !leer) menue(e.currentTarget, [{ symbol: 'up', text: 'Gleich mitgeben', klein: einstellung<boolean>(getState().pcSettings, 'agent.zwischenantwort') ? 'Forge antwortet kurz und arbeitet weiter' : 'Forge liest es beim nächsten Schritt', tun: () => void los() }, { symbol: 'clock', text: 'Danach senden', klein: 'Als eigener Auftrag', tun: () => void los(true) }]) }}>
             {geht ? <Punkte /> : <Icon name={stopp ? 'stop' : 'up'} />}
           </button>
         </div>
@@ -221,7 +221,7 @@ function WartText({ text, bilder }: { text: string; bilder?: number }): React.JS
 /** Nachrichten, die waehrend des Laufs warten: mit "Jetzt", Ändern, Zurückziehen. Ändern holt alles zurueck, auch Zitate und Bilder. */
 function Wartende({ id }: { id: string }): React.JSX.Element | null {
   const runId = useStore((s) => s.activeRunId)
-  const st = useStore((s) => (s.activeRunId ? s.steering[s.activeRunId] : undefined))
+  const st = useStore((s) => (s.activeRunId ? s.steering[s.activeRunId] : undefined))?.filter((n) => !n.zwischen) // Welle 84: die anderen stehen als Blase im Chat
   const q = useStore((s) => s.queued[id])
   if (!st?.length && !q?.length) return null
   return (
