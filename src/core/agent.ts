@@ -43,7 +43,7 @@ import { syntaxCheck, finalBuildPlan, runFinalBuild, verifyCoversBuild, FINAL_BU
 import { buildSystemPrompt } from './prompts/system'
 import { nachfrageBeenden, TITEL_ANTWORT_TOKENS, TITEL_FRIST_MS, takeTitleTags, titelAusAntwort, TitleTagStream, withTitleTag, type TitelAntwort } from './title-tag'
 import { Nachsprechen, nichtsNeues } from './wiederholung'
-import { darfUnterbrechen, sagtZu, leseZeilen, mitZeilen, offeneWuensche, rundenphase, ZeilenFilter, ZWISCHEN_SAMMELN_MAX_MS, ZWISCHEN_SAMMELN_MS, ZWISCHEN_UNTERBRECHEN_MAX, type Wunsch, type WunschStand, type Zeilen } from './zwischen'
+import { sagtZu, leseZeilen, mitZeilen, offeneWuensche, ZeilenFilter, type Wunsch, type WunschStand, type Zeilen } from './zwischen'
 import { aufgabeMitZitat, eigeneWorte, zitateGueltig } from './zitat'
 import { fehlerInWorten, fehlerKurz } from './llm/fehlertext'
 import { SUMMARY_TAG } from './prompts/harness-display'
@@ -400,8 +400,6 @@ interface RunState {
   // Nachricht soll sofort hinein (gilt bis zum naechsten Einspeisen; laeuft gerade ein Tool, wird direkt danach eingespeist)
   round: AbortController | null
   interruptWanted: boolean
-  /** Welle 84: eine Nachricht wartet; ab bis darf die Modellanfrage unterbrochen werden (davor koennte noch eine kommen). null = nichts bestellt. */
-  ruf: { seit: number; bis: number } | null
   /** Welle 84: Wuensche des Benutzers von zwischendurch; vorlaeufig = in einer Abschlussmeldung genannt, die noch nicht angenommen ist. */
   wuensche: (Wunsch & { vorlaeufig?: WunschStand })[]
   // Welle 60/72: Lauf-Roentgen (Zeiten, jede Modellanfrage mit Einlese-Grund) - geht mit JEDEM Laufende hinaus, auch Stopp und Fehler
@@ -560,18 +558,6 @@ export class ForgeAgent implements AgentCore {
     return true
   }
 
-  /**
-   * Welle 84 „Zwischendurch antworten“: eine Nachricht des Benutzers wartet. Unterbrochen wird nicht hier, sondern beim naechsten Stueck Text,
-   * das vom Modell kommt - nur dann steht fest, dass es gerade nachdenkt oder Zwischentext schreibt (core/zwischen.ts rundenphase).
-   */
-  zwischenruf(runId: string): void {
-    const r = this.runs.get(runId)
-    if (!r || r.aborted) return
-    const jetzt = Date.now()
-    const seit = r.ruf?.seit ?? jetzt
-    r.ruf = { seit, bis: Math.min(jetzt + ZWISCHEN_SAMMELN_MS, seit + ZWISCHEN_SAMMELN_MAX_MS) }
-  }
-
   async listModels(model: ModelConfig): Promise<string[]> {
     return llmListModels(model)
   }
@@ -630,7 +616,7 @@ export class ForgeAgent implements AgentCore {
   }
 
   async startRun(opts: RunOptions, onEvent: (e: RunEvent) => void): Promise<void> {
-    const state: RunState = { controller: new AbortController(), aborted: false, background: opts.background ?? new BackgroundRegistry(), round: null, interruptWanted: false, ruf: null, wuensche: [], telemetry: new RunTelemetryTracker(), sending: {} }
+    const state: RunState = { controller: new AbortController(), aborted: false, background: opts.background ?? new BackgroundRegistry(), round: null, interruptWanted: false, wuensche: [], telemetry: new RunTelemetryTracker(), sending: {} }
     this.runs.set(opts.runId, state)
     const runId = opts.runId
     // Welle 14: Hintergrund-Prozesse vor dem Laufende beenden (Fertig, unvollstaendig, Abbruch, Fehler) und sichtbar melden
@@ -1379,7 +1365,7 @@ export class ForgeAgent implements AgentCore {
     // Welle 84 „Zwischendurch antworten“ (core/zwischen.ts). offen = eingespeist, aber noch unbeantwortet; fertig = Schlussantwort, die schon
     // dastand, als die Nachricht kam; direkt = seit der Nachricht lief noch kein Aufruf; ende = das Modell hat auf die Nachricht hin abgeschlossen; aktiv = in diesem Chat kennt das Modell die Zeilen „Kommt dazu: …“ schon
     const zwischenOn = opts.zwischenantwort === true
-    const zw = { offen: [] as string[], fertig: '', erinnert: false, unterbrochen: 0, direkt: false, ende: false, aktiv: zwischenOn && opts.messages.some((m) => m.zwischen), arbeit: false, modellSprach: false }
+    const zw = { offen: [] as string[], fertig: '', erinnert: false, direkt: false, ende: false, aktiv: zwischenOn && opts.messages.some((m) => m.zwischen), arbeit: false, modellSprach: false }
     // Wuensche aus frueheren Auftraegen dieses Chats, zu denen das Modell nichts gesagt hat: nennt es einen jetzt als umgesetzt, gilt das. Bei
     // „Weitermachen“ gehoert, was seit der urspruenglichen Aufgabe dazukam, weiter zur Aufgabe.
     if (zwischenOn) {
@@ -1757,7 +1743,6 @@ export class ForgeAgent implements AgentCore {
         }
         const items = (opts.steer?.take() ?? []).filter((x) => x.text.trim() || x.attachments?.length)
         state.interruptWanted = false // Welle 47: alles Wartende ist jetzt drin - "Jetzt senden" ist erfuellt
-        state.ruf = null
         if (zwischenOn && items.length) {
           zw.erinnert = false
           if (zw.modellSprach) zw.aktiv = true
@@ -2155,26 +2140,9 @@ export class ForgeAgent implements AgentCore {
         let roundCtl: AbortController | null = null
         let partC = ''
         let partR = ''
-        // Welle 84: wartet eine Nachricht, wird diese Anfrage beim naechsten Stueck Gedanke oder Zwischentext beendet. Aufruf, Antwort, Schluss-
-        // antwort und reines Gespraech laufen zu Ende; das steht fuer den Rest der Runde fest (rufRuht).
-        let aufrufKommt = false
-        let rufRuht = false
-        let selbstUnterbrochen = false
-        // Welle 85: „reines Gespräch“ liest Forge an der Form ab, nie an den Worten des Benutzers: in diesem Auftrag lief noch kein Werkzeug und
-        // die Antwort hat begonnen, ohne Arbeit anzukündigen (pruefeRuf). Nachdenken davor lässt sich weiter unterbrechen.
-        const gespraech = noTools || (!toolsUsed && !stage && !planOn && !continuation && !zw.arbeit && opts.mode !== 'plan')
-        const pruefeRuf = (ctl: AbortController): void => {
-          if (rufRuht || !zwischenOn || !state.ruf || Date.now() < state.ruf.bis || ctl.signal.aborted || zw.unterbrochen >= ZWISCHEN_UNTERBRECHEN_MAX || !steerWartet()) return
-          const phase = rundenphase({
-            content: partC, reasoning: partR, gespraech: noTools || (gespraech && !!partC.trim() && !ANNOUNCES.test(partC)), aufruf: aufrufKommt || hasToolCallMarkup(partC) || hasToolCallMarkup(partR) || /^\s*(?:```(?:json)?\s*)?\{/.test(partC),
-            textIstSchluss: opts.mode === 'plan' || userRefused, antwortOffen: zw.offen.length > 0
-          }, isFinishClaim)
-          if (phase === 'liest') return
-          if (!darfUnterbrechen(phase)) { rufRuht = true; return }
-          zw.unterbrochen++
-          selbstUnterbrochen = true
-          ctl.abort()
-        }
+        // Welle 91: Eine Nachricht des Benutzers beendet die laufende Anfrage NICHT mehr (bis Welle 90 wurden Nachdenken und Zwischentext dafuer
+        // abgeschnitten, der Gedanke war verloren und das Modell dachte neu). Die Runde laeuft samt Werkzeug-Aufruf zu Ende, danach speist
+        // injectSteer die Nachricht ein. Sofort unterbricht nur noch der ausdrueckliche Knopf „Jetzt senden“ (interrupt) und der Stopp.
         const send = async (): Promise<GebremsteAntwort> => {
           state.sending = { hint: cacheHint, modelCold: modelColdReason(), historyCount: round === 0 && !stage ? messages.length - taskMsgs.length : 0 }
           const ctl = new AbortController()
@@ -2190,8 +2158,6 @@ export class ForgeAgent implements AgentCore {
           zeilenC = zw.aktiv ? new ZeilenFilter(state.wuensche) : null
           partC = ''
           partR = ''
-          aufrufKommt = false
-          rufRuht = false
           state.round = ctl
           try {
             // Welle 61: Adaptive Thinking-Bremse pro Runde (nur reasoning_budget, KV-Cache bleibt 100 % stabil)
@@ -2210,11 +2176,11 @@ export class ForgeAgent implements AgentCore {
               bremseAn(),
               { model: opts.model, messages, tools: openAiTools, signal: turnSignal, noThinking, cacheTag, ...(retryNoThink ? { reasoningBudget: 0 } : roundBudget ? { reasoningBudget: roundBudget } : {}) },
               {
-                onContent: (t) => { watch?.stop(); partC += t; tokenOut(tagC ? tagC.push(t) : t, 'content'); pruefeRuf(ctl) },
-                onReasoning: (t) => { watch?.stop(); partR += t; tokenOut(tagR ? tagR.push(t) : t, 'reasoning'); pruefeRuf(ctl) },
+                onContent: (t) => { watch?.stop(); partC += t; tokenOut(tagC ? tagC.push(t) : t, 'content')},
+                onReasoning: (t) => { watch?.stop(); partR += t; tokenOut(tagR ? tagR.push(t) : t, 'reasoning')},
                 // Welle 8: Live-Schritt ("Schreibt main.cpp …") schon waehrend der Tool-Call gestreamt wird
-                onToolCallDelta: (i, name, args) => { watch?.stop(); aufrufKommt = true; if (!turnSignal.aborted) emit({ type: 'tool_pending', runId, index: i, name, path: pendingPathFromArgs(args) }) },
-                onToolCallText: (i, name, text) => { aufrufKommt = true; if (!turnSignal.aborted) emit({ type: 'tool_text', runId, index: i, name, text }) }, // Welle 74: Live-Code und Tok/s
+                onToolCallDelta: (i, name, args) => { watch?.stop(); if (!turnSignal.aborted) emit({ type: 'tool_pending', runId, index: i, name, path: pendingPathFromArgs(args) }) },
+                onToolCallText: (i, name, text) => { if (!turnSignal.aborted) emit({ type: 'tool_text', runId, index: i, name, text }) }, // Welle 74: Live-Code und Tok/s
                 onProgress: progress
               },
               (req, cb) => chatCompletionWithRetry(req, cb, (info) => {
@@ -2291,7 +2257,7 @@ export class ForgeAgent implements AgentCore {
           }
           zw.modellSprach = true
           if (c.trim() || r.trim()) {
-            const m = msg('assistant', `${c}${vermerkFuer(schnitt)}`, { reasoning: r || undefined, ...(tt ? { titleTag: tt } : {}), ...(selbstUnterbrochen && schnitt === 'nachricht' ? { zwischen: { runId, auf: [], still: true as const } } : {}) })
+            const m = msg('assistant', `${c}${vermerkFuer(schnitt)}`, { reasoning: r || undefined, ...(tt ? { titleTag: tt } : {}) })
             messages.push(m)
             emit({ type: 'message', runId, message: m })
           } else {
@@ -2459,7 +2425,7 @@ export class ForgeAgent implements AgentCore {
           ...(titleTag ? { titleTag } : {}),
           ...(zwischenOn && ((zw.offen.length && content.trim()) || neueWuensche.length) ? { zwischen: { runId, auf: [...zw.offen], ...(neueWuensche.length ? { wuensche: neueWuensche.map((w) => ({ ...w })) } : {}) } } : {})
         })
-        if (assistant.zwischen) { zw.offen = []; zw.unterbrochen = 0 }
+        if (assistant.zwischen) zw.offen = []
         if (neueWuensche.length) { state.wuensche.push(...neueWuensche); zw.fertig = ''; zw.arbeit = true }
         compressedNote = null
         messages.push(assistant)

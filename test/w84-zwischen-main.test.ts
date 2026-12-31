@@ -53,7 +53,6 @@ beforeEach(() => {
   vi.spyOn(agent, 'startRun').mockImplementation(async (opts, onEvent) => {
     await new Promise<void>((r) => laeufe.push({ opts, sag: onEvent, ende: () => { onEvent({ type: 'done', runId: opts.runId, status: 'success', finalMessage: '', verifyGreen: false }); r() } }))
   })
-  vi.spyOn(agent, 'zwischenruf').mockImplementation((id) => { gerufen.push(id) })
   vi.spyOn(agent, 'interrupt').mockImplementation((id) => { gebrochen.push(id); return true })
 })
 const starte = async (): Promise<{ id: string; runId: string; lauf: Weiter }> => {
@@ -66,14 +65,13 @@ const starte = async (): Promise<{ id: string; runId: string; lauf: Weiter }> =>
 const steer = (runId: string): RunEvent[] => h.events.filter((e) => e.type === 'steer' && e.runId === runId)
 
 describe('wartende Nachricht', () => {
-  it('meldet sich mit allem, was die Blase zeigt, und stößt den Agenten an, ohne etwas abzubrechen', async () => {
+  it('meldet sich mit allem, was die Blase zeigt; abgebrochen wird nichts (Welle 91: der Agent wird dafür nicht mehr angestoßen)', async () => {
     const { runId, lauf } = await starte()
     expect(lauf.opts.zwischenantwort).toBe(true)
     const r = steerRun({ runId, text: 'Kannst du den Knopf grün machen?', attachments: ['/erfunden/notiz.md', '/erfunden/bild.png'] })
     const bild = { name: 'bild.png', file: 'erfunden.png', mime: 'image/png', tokens: 1 }
     const blase = { zwischen: true, at: expect.any(Number), attachments: ['notiz.md'], images: [bild] }
     expect(steer(runId)).toEqual([{ type: 'steer', runId, id: r.id, text: 'Kannst du den Knopf grün machen?', state: 'pending', ...blase }])
-    expect(gerufen).toEqual([runId])
     expect(gebrochen).toEqual([])
     // App beim Verbinden und Fenster nach dem Neuladen
     expect(steerStand()[runId]).toEqual([{ id: r.id, text: 'Kannst du den Knopf grün machen?', ...blase }])

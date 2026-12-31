@@ -144,7 +144,7 @@ describe('Welle 85: Nachlesen (leseGedaechtnis)', () => {
     expect(alle.output.split('\n')).toHaveLength(BEISPIEL.length + 1)
     expect(alle.gelesen).toEqual([])
     const nichts = leseGedaechtnis(BEISPIEL, 'Zeppelin')
-    expect(nichts.ok).toBe(false)
+    expect(nichts.ok).toBe(true) // Welle 91: eine Auskunft, kein Fehler
     expect(nichts.output.startsWith('Kein Eintrag mit „Zeppelin“. Vorhanden:\n- [7c2a] Rezept-App: Suche bauen')).toBe(true)
     expect(nichts.output.split('\n')).toHaveLength(11)
     expect(leseGedaechtnis(BEISPIEL, ' ').ok).toBe(false)

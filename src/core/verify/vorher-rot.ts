@@ -115,7 +115,8 @@ export function rotBild(ausgabe: string, gruen: boolean, ersetze?: { von: string
     })
   }
   const ganz = !GEKUERZT.test(text) && text.length < UI_FULL_MAX_CHARS - 1
-  const fehler = zeilen.filter((z) => FEHLERZEILE.test(z)).map((z) => z.replace(/\d+(?:[.,]\d+)?/g, 'N').replace(/\s+/g, ' ').trim())
+  // „::error file=C%3A/…“ (GitHub-Meldung) wiederholt nur, was darueber steht, und verschluesselt den Pfad anders als oben ersetzt
+  const fehler = zeilen.filter((z) => FEHLERZEILE.test(z) && !z.startsWith('::')).map((z) => z.replace(/\d+(?:[.,]\d+)?/g, 'N').replace(/\s+/g, ' ').trim())
   return { gruen, rot, zahl: ganz ? parseTestCount(text) : null, zeilen: fehler }
 }
 

@@ -31,9 +31,11 @@ export function strichRuhe(root: HTMLElement): () => void {
   return () => { arten.forEach((a) => window.removeEventListener(a, wach)); if (timer !== null) clearTimeout(timer); delete root.dataset.ruhig }
 }
 
-/** Laeuft gerade etwas, das ein Lebenszeichen braucht? (irgendein Auftrag, ein Nebenaufruf des Modells, der startende Server) */
-export function brauchtPuls(s: { activeRunId: string | null; llmBusy?: boolean; runs?: { status: string }[]; serverStatus?: { state?: string } | null }): boolean {
+/** Laeuft gerade etwas, das ein Lebenszeichen braucht? (irgendein Auftrag, ein Nebenaufruf des Modells, der startende Server; Welle 91: das
+ *  Zusammenfassen des Verlaufs - seine Zeile im Chat zeigt das Laderad) */
+export function brauchtPuls(s: { activeRunId: string | null; llmBusy?: boolean; runs?: { status: string }[]; serverStatus?: { state?: string } | null; kuerzend?: Record<string, { stand: string }> }): boolean {
   return !!s.activeRunId || s.llmBusy === true || !!s.runs?.some((r) => r.status === 'running' || r.status === 'queued') || s.serverStatus?.state === 'starting'
+    || (!!s.kuerzend && Object.values(s.kuerzend).some((k) => k.stand === 'laeuft'))
 }
 
 /** Puls einschalten; Rueckgabe = aus (Attribute weg, kein Timer mehr). */

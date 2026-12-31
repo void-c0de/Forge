@@ -3,7 +3,7 @@
 // Tippen bleibt leicht: Dock und Statuszeile zeichnen dabei nicht neu, der Entwurf geht erst in einer Pause in den Store.
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  useStore, getState, send, abortRun, consumeComposerInsert, toast, enqueue, newSession, compress, selectModel, saveSettings, setDraft, sendOnce, runVerifyNow, exportSession,
+  useStore, getState, send, abortRun, consumeComposerInsert, toast, enqueue, newSession, compress, compressAbort, anyRunActive, selectModel, saveSettings, setDraft, sendOnce, runVerifyNow, exportSession,
   addLocalHarnessMessage, openKeywordHelp, learnFiles, requestPrewarm, checkWarm, startInit, steerActiveRun, steuereOderReihe, insertIntoComposer, startBgTask
 } from '../state/store'
 import { startbildText } from '../state/neuer-chat'
@@ -11,6 +11,7 @@ import { getApi } from '../state/api'
 import { neuBei } from '../../../core/chat-ordnung'
 import { antwortZiel, useAntwortZiel } from '../state/anfragen'
 import { isVerifyTimeoutOutput } from '../../../core/types'
+import { kuerzenGesperrt } from '../../../core/kuerzung'
 import { basename } from '../lib/paths'
 import {
   slashQuery, filterCommands, parseSlashCommand, completeCommand, mentionAt, applyMention, applySymbolMention, extractMentions, joinCwd,
@@ -466,10 +467,14 @@ export default function Composer(): React.JSX.Element {
         if (r) addLocalHarnessMessage(`Prüfbefehl „${r.command}“ ${r.ok ? 'grün' : isVerifyTimeoutOutput(r.output) ? 'Zeitlimit (kein Rot)' : 'rot'}${r.output.trim() ? ` – ${trimOutput(r.output, 12, 1200)}` : ''}`)
         return true
       }
-      case 'komprimieren':
+      case 'komprimieren': {
+        // Welle 91: Läuft gerade ein Auftrag, sagt ein Hinweis, warum es jetzt nicht geht - der getippte Text bleibt dann stehen.
+        // Sonst steht sofort die Zeile „Fasst den Verlauf zusammen“ im Chat; gewartet wird hier nicht (das Feld ist gleich wieder frei).
+        if (anyRunActive()) { toast(kuerzenGesperrt('summarize'), 'info'); return false }
         clearInput()
-        await compress('summarize', cmd.arg) // Welle 87: Text dahinter = worauf die Zusammenfassung besonders achten soll
+        void compress('summarize', cmd.arg) // Welle 87: Text dahinter = worauf die Zusammenfassung besonders achten soll
         return true
+      }
       case 'modell': {
         // Name laut Server oder ID, beides geht
         const models = getState().models.map((id) => ({ id, name: getState().modelsInfo?.models.find((m) => m.id === id)?.name ?? id }))
@@ -622,6 +627,8 @@ export default function Composer(): React.JSX.Element {
         }
       }
     }
+    // Welle 91: Esc im Eingabefeld bricht ein laufendes Zusammenfassen ab (läuft keines, tut es nichts und Esc geht seinen gewohnten Weg)
+    if (e.key === 'Escape' && compressAbort()) { e.preventDefault(); return }
     // Pfeil hoch im leeren Feld: zur Karte darueber, sonst die letzte eigene Nachricht zurueckholen
     const zeilen = e.key === 'ArrowUp' && !text ? document.querySelectorAll<HTMLElement>('.dock-karten .ao:not(:disabled)') : null
     if (zeilen?.length) { e.preventDefault(); zeilen[zeilen.length - 1]!.focus(); return }

@@ -867,8 +867,6 @@ export interface AgentCore {
   abort(runId: string): void
   /** Welle 47 "Jetzt senden": nur die laufende Modellanfrage abbrechen (nicht den Lauf); false = Lauf unbekannt/gestoppt. */
   interrupt?(runId: string): boolean
-  /** Welle 84: eine Nachricht des Benutzers wartet - der Agent unterbricht die laufende Modellanfrage, sobald das ohne Verlust geht. */
-  zwischenruf?(runId: string): void
   /** Welle 72: Lernen nach dem gemeldeten Laufende abbrechen (neuer Auftrag wartet). */
   stopLearning?(runId: string): void
   compress(messages: ChatMessage[], model: ModelConfig, method: CompressMethod): Promise<ChatMessage[]>
@@ -1836,6 +1834,9 @@ export interface Session {
   lastUserAt?: number
   messages: ChatMessage[]
   stats: ContextStats | null
+  /** Welle 91: Zeilen „Verlauf zusammengefasst: 42.000 → 6.200 Token“ im Chat (core/kuerzung.ts). Keine Nachrichten - sie stehen neben dem
+   *  Verlauf und gehen nie ans Modell. */
+  kuerzungen?: import('./kuerzung').Kuerzung[]
   // Welle 9: Verlauf wie Claude Desktop - Tags, Anheften, Abzweig-Herkunft
   tags?: string[]
   pinned?: boolean
@@ -2840,9 +2841,17 @@ export const HARNESS_WIEDERHOLT_NOTE = '\n\n[gekürzt – ab hier hat sich derse
 export const HARNESS_STEER_NOTE = `${HARNESS_STEER_PREFIX} – der Benutzer schreibt das, während du arbeitest. Der Auftrag läuft weiter.`
 /**
  * Welle 84: Nachricht waehrend des Laufs, wenn Forge zwischendurch antwortet. Beginnt wie die anderen beiden (gleiche Erkennung), haengt an
- * der Nachricht des Benutzers und ist nie zu sehen. Die Zeilen „Kommt dazu“, „Erledigt“ und „Nicht geschafft“ liest core/zwischen.ts.
+ * der Nachricht des Benutzers und ist nie zu sehen. Welle 91: deutlich gekuerzt (gleiche Bedeutung, gleiche Zeilen). Die Zeilen „Kommt dazu“, „Erledigt“ und „Nicht geschafft“ liest core/zwischen.ts.
  */
-export const HARNESS_ZWISCHEN_NOTE = `${HARNESS_STEER_PREFIX} – antworte dem Benutzer jetzt sofort in 1 bis 3 kurzen Sätzen als normalen Text und mach im SELBEN Schritt mit dem nächsten Tool-Call dort weiter, wo du warst (nicht von vorn, nichts doppelt).
+export const HARNESS_ZWISCHEN_NOTE = `${HARNESS_STEER_PREFIX} – antworte ihm zuerst in 1 bis 3 Sätzen, dann arbeite im selben Schritt dort weiter, wo du warst (nächster Tool-Call).
+Neuer Wunsch: gehört zur Aufgabe, darunter die Zeile Kommt dazu: <höchstens 6 Wörter>
+Ist es später umgesetzt: einmal „Erledigt: “ mit denselben Wörtern, sonst „Nicht geschafft: “.
+Möchte er, dass du aufhörst: nichts Neues, kurz sagen, was fertig ist, dann ## Fertig.`
+/**
+ * Der Hinweis bis Welle 90, wie er in alten Chats steht. Er wird nie mehr geschrieben und nie geändert (der Verlauf bleibt Byte für Byte);
+ * erkannt und ausgeblendet wird er wie der neue am gemeinsamen Beginn HARNESS_STEER_PREFIX. Das Modell schrieb den langen Text beim Denken ab.
+ */
+export const HARNESS_ZWISCHEN_NOTE_ALT = `${HARNESS_STEER_PREFIX} – antworte dem Benutzer jetzt sofort in 1 bis 3 kurzen Sätzen als normalen Text und mach im SELBEN Schritt mit dem nächsten Tool-Call dort weiter, wo du warst (nicht von vorn, nichts doppelt).
 Will er, dass du noch etwas machst oder anders machst, gehört das ab jetzt zur Aufgabe. Schreib dann unter die Antwort eine eigene Zeile: Kommt dazu: <höchstens 6 Wörter>
 Ist es später umgesetzt, schreib einmal die Zeile „Erledigt: “ mit denselben Wörtern (spätestens in ## Fertig), sonst „Nicht geschafft: “.
 Möchte er, dass du aufhörst: fang nichts Neues an, sag kurz, was fertig ist und was nicht, und schließe mit ## Fertig ab.`

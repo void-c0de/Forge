@@ -408,7 +408,8 @@ export const IPC = {
   RUN_ABORT: 'run:abort',                     // (runId) => void
   RUN_LIST: 'run:list',                       // () => RunSummary[]
   PERMISSION_REPLY: 'permission:reply',       // ({ runId, callId, allow, always }) => void
-  CONTEXT_COMPRESS: 'context:compress',       // ({ sessionId, method, fokus? }) => { removedTokens: number; stats: ContextStats }
+  CONTEXT_COMPRESS: 'context:compress',       // ({ sessionId, method, fokus?, id? }) => { removedTokens: number; stats: ContextStats; before: number; after: number; text?: string }
+  CONTEXT_COMPRESS_ABORT: 'context:compress-abort', // Welle 91: ({ sessionId }) => boolean; laufendes Zusammenfassen dieses Chats abbrechen
   FILE_READ: 'file:read',                     // ({ sessionId, path }) => { path, content, language }   (nur innerhalb cwd)
   FILE_OPEN_EXTERNAL: 'file:openExternal',    // (absPath) => void  (shell.openPath)
   // Main -> Renderer (send)
@@ -1129,13 +1130,17 @@ darin, gehört er ab jetzt zur Aufgabe. Einstellung `agent.zwischenantwort` („
 `RunOptions.zwischenantwort`; im Kern gilt: fehlt = aus. Aus = genau das Steuern aus 3.18. Umgestellt gilt ab dem nächsten Auftrag. Nie ein
 zweiter Modellaufruf nebenher: eine Grafikkarte, ein Cache-Platz.
 
-**Wann** (`AgentCore.zwischenruf(runId)`, ruft `steerRun`; entschieden wird im Agenten beim nächsten Stück Text, das vom Modell kommt –
-nur dann steht fest, was es gerade tut; `rundenphase`):
+**Wann – Welle 91: Eine Nachricht bricht nichts mehr ab.** Bis Welle 90 beendete sie das laufende Nachdenken bzw. den Zwischentext
+(`rundenphase`, `darfUnterbrechen`, `AgentCore.zwischenruf`): Der Gedanke stand dann abgeschnitten im Chat und das Modell dachte danach neu
+– auf einem lokalen Modell mit einem Platz auf der Grafikkarte kostet das spürbar Zeit. Jetzt läuft die Runde **immer** normal zu Ende samt
+ihrem Werkzeug-Aufruf; die Nachricht wird danach eingespeist (`injectSteer` vor der nächsten Modellrunde – der Weg, der vorher nur für
+„schreibt einen Werkzeug-Aufruf“ galt). Nichts vom Gedachten geht verloren, nichts wird neu eingelesen, es gibt keinen zweiten Modellaufruf.
+`steerRun` stößt den Agenten dafür nicht mehr an; `zwischenruf`, `rundenphase`, `darfUnterbrechen`, `ZWISCHEN_SAMMELN_MS`,
+`ZWISCHEN_SAMMELN_MAX_MS`, `ZWISCHEN_UNTERBRECHEN_MAX` (der Unterbrechungs-Zähler) und `SCHRITT_DAUERT_MS` sind entfernt.
 
 | Das Modell … | Was geschieht |
 | --- | --- |
-| liest noch (kein Zeichen) | bis zum ersten Zeichen warten, dann wie „denkt nach“ (das Gelesene bleibt so sicher im Cache) |
-| denkt nach, schreibt Zwischentext | Anfrage beenden (derselbe Weg wie „Jetzt senden“), Angefangenes bleibt angehängt stehen, Nachricht einspeisen |
+| liest noch, denkt nach, schreibt Zwischentext | nichts abbrechen: Runde zu Ende, ihren Aufruf ausführen, dann einspeisen. Endet sie ohne Aufruf (nur Text), wird gleich danach eingespeist; der Auftrag endet damit nicht |
 | schreibt einen Werkzeug-Aufruf (auch als Text oder JSON) | Aufruf fertig schreiben und ausführen, dann einspeisen |
 | schreibt die Schlussantwort (`## Fertig`, auch schon ab der Raute; im Modus Plan und bei einer Frage zum Projekt jeder Text) | nichts zerschneiden, danach einspeisen. Kommt keine Arbeit dazu, ist der Auftrag mit der kurzen Antwort fertig; Ergebnis (`finalMessage`, Prüfung, Tore) bleibt die Schlussantwort davor |
 | führt ein Gespräch, in dem noch kein Werkzeug lief | nichts zerschneiden, danach im selben Auftrag beantworten |
@@ -1143,10 +1148,19 @@ nur dann steht fest, was es gerade tut; `rundenphase`):
 | führt einen Befehl aus | nach dem Befehl (siehe unten) |
 | hat in diesem Auftrag noch nichts geschrieben | die Nachricht gehört einfach zum Auftrag (Hinweise aus 3.18, keine eigene Antwort) |
 
-Mehrere Nachrichten: `ZWISCHEN_SAMMELN_MS` nach der letzten wird unterbrochen (spätestens `ZWISCHEN_SAMMELN_MAX_MS` nach der ersten), alle gehen
-zusammen hinein, nur die letzte trägt den vollen Hinweis → eine gemeinsame Antwort. Ohne Antwort dazwischen höchstens
-`ZWISCHEN_UNTERBRECHEN_MAX` Unterbrechungen; eine begonnene Antwort wird nie unterbrochen. Zieht der Benutzer die Nachricht im letzten
-Moment zurück, geht es unsichtbar weiter (`HARNESS_ZWISCHEN_WEITER`).
+Mehrere Nachrichten in derselben Runde gehen zusammen hinein, nur die letzte trägt den vollen Hinweis → eine gemeinsame Antwort. Zieht der
+Benutzer die Nachricht zurück, solange der Schritt noch läuft, geht es weiter, als wäre nichts gewesen.
+
+**„Jetzt senden“ und Stopp (geprüft, bleiben wie sie sind).** „Jetzt senden“ (`interrupt`, 3.18) ist der ausdrückliche Knopf und darf
+schneller sein: Er beendet weiterhin sofort die laufende Modellanfrage (Angefangenes bleibt mit `HARNESS_INTERRUPTED_NOTE` angehängt stehen,
+ein halber Aufruf fällt weg, ein laufendes Werkzeug läuft fertig), der Auftrag läuft weiter. Wer das drückt, nimmt den verlorenen Gedanken
+bewusst in Kauf. Wurde die Nachricht danach doch noch zurückgezogen, geht es unsichtbar weiter (`HARNESS_ZWISCHEN_WEITER`). Stopp hält den
+Auftrag hart an wie bisher. `ZwischenAntwort.still` (das „stille“ halbe Stück vor einer Nachricht) entsteht nicht mehr; alte Chats mit
+`still` werden gelesen und angezeigt wie bisher.
+
+**Anzeige, solange sie wartet.** Unter der Blase steht ein fester Satz ohne Uhr: `liestSatz({})` = „Forge antwortet nach diesem Schritt“,
+in der Schlange `liestSatz({ schlange: true })` = „Forge liest das, sobald der Auftrag dran ist“ (PC `WartendeBlasen.tsx`, App `Chat.tsx`).
+Der Satz wechselt nicht mehr zwischen „gleich“ und „nach diesem Schritt“ – nichts springt.
 
 **Langer Befehl: Die Antwort kommt nach ihm.** Geprüft und verworfen: ihn dafür automatisch in den Hintergrund zu schieben
 (`stepToBackground`). Dieser Weg ist für eine bewusste Entscheidung gebaut und verliert, was Forge sonst garantiert: Das Zeitlimit und
@@ -1156,7 +1170,10 @@ nicht; in der Schritt-Zeile und in der Endzeile fehlt es („31 Tests grün“),
 Schreiben gesperrt werden, solange der Befehl die Dateien prüft. Der Benutzer kann den Schritt weiterhin selbst verschieben – dann wird seine
 Nachricht sofort beantwortet.
 
-**Antwort.** An der Nachricht hängt unsichtbar `HARNESS_ZWISCHEN_NOTE` (Beginn wie `HARNESS_STEER_PREFIX`, dieselbe Erkennung überall). Das Modell
+**Antwort.** An der Nachricht hängt unsichtbar `HARNESS_ZWISCHEN_NOTE` (Beginn wie `HARNESS_STEER_PREFIX`, dieselbe Erkennung überall).
+Welle 91: Der Hinweis ist deutlich gekürzt (das Modell schrieb den langen Text beim Denken ab) – gleiche Bedeutung, gleiche Zeilen
+„Kommt dazu / Erledigt / Nicht geschafft“, gleicher Platzhalter. Der alte Wortlaut steht als `HARNESS_ZWISCHEN_NOTE_ALT` im Kern, wird nie
+mehr geschrieben und in alten Chats nie geändert; erkannt und ausgeblendet wird er am selben Beginn. Das Modell
 soll antworten und im selben Schritt mit dem nächsten Aufruf weitermachen. Schreibt es nur Text, endet der Auftrag nicht: unsichtbar
 `HARNESS_ZWISCHEN_WEITER` (im Modus Plan `HARNESS_ZWISCHEN_PLAN`), kein `loop_guard`, kein Toast, zählt nicht als „Kein Tool-Call“; auch eine
 Rückfrage am Ende hält ihn nicht an. Arbeitet es stumm weiter, erinnert `HARNESS_ZWISCHEN_OFFEN` einmal an der Tool-Ausgabe (keine Runde
@@ -1190,8 +1207,8 @@ und kein Nachhaken.
   Anzeige. Alte Chats haben die Felder nicht. Export und geteilter Text nennen den Wunsch in einer Zeile, Suche und Kopie sehen nur den Text.
 
 **Anzeige am PC und in der App** (PC: `components/WartendeBlasen.tsx`, `schritte/Wunsch.tsx`; App: `screens/Chat.tsx`, `lib/stuecke.ts`; gemeinsame Regeln: `core/zwischen.ts` Teil 4):
-- Die wartende Nachricht zeichnet dasselbe Bauteil wie jede eigene Nachricht (`alsNachricht`). Darunter steht im Abstand, ohne eigenen Platz: „Forge liest das gleich“,
-  bei einem Schritt über 3 Sekunden „… nach diesem Schritt“, bei einem Auftrag in der Warteschlange „…, sobald der Auftrag dran ist“ (`liestSatz`; bei mehreren nur unter der letzten).
+- Die wartende Nachricht zeichnet dasselbe Bauteil wie jede eigene Nachricht (`alsNachricht`). Darunter steht im Abstand, ohne eigenen Platz: „Forge antwortet nach diesem Schritt“
+  (Welle 91: ein fester Satz, kein Wechsel mehr nach 3 Sekunden), bei einem Auftrag in der Warteschlange „Forge liest das, sobald der Auftrag dran ist“ (`liestSatz`; bei mehreren nur unter der letzten).
 - **Sie springt nicht:** Laufender Schritt und Gedanke stehen darüber, die Wartezeile darunter, also dort, wo alles nach dem Einspeisen auch liegt. Fehlt die Wartezeile,
   bleibt ihr Platz frei. Ein offener Gedanke wird schon mit der Nachricht zur Zeile, „Unterbrochen“ steht im Abstand. `npm run ui-shots -- --nur=zwischen-antwort` misst es.
 - Zwischen `message` und `steer` `injected` steht sie nie doppelt da (`wartendeBlasen` vergleicht `steerId`). Ans Ende rollt der Chat nur beim Absenden, nicht beim Einspeisen.
@@ -1705,6 +1722,45 @@ Immer als `role: 'tool'`-Nachricht (der Server rendert daraus `<tool_response>`)
   stehen hinter dem Stand, ein vorne geänderter Chat benutzt ihn nicht (Schlüsselprüfung). Chats, die früher im gespeicherten Verlauf
   zusammengefasst wurden, laufen unverändert weiter. `fokus` („/komprimieren <Text>“): wörtlich, höchstens `SUMMARY_FOKUS_MAX` (300)
   Zeichen, als Satz „Achte besonders auf: …“ hinter der Anweisung; ohne Text bleibt die Anweisung Byte für Byte gleich.
+  **Welle 91: Die Zeile im Chat** (`core/kuerzung.ts`, PC `schritte/Hinweise.tsx` `KuerzungZeile`, App `lib/stuecke.ts`). Vorher verschwand
+  „/komprimieren“ einfach aus dem Eingabefeld; niemand sah, dass Forge zusammenfasst und wie viel es brachte.
+  - Sofort nach dem Befehl (auch Knopf, Befehlsliste, Kontext-Fenster, App – alle rufen `compress` bzw. `verkleinern`) steht unten im Chat
+    eine Zeile im Stil der Schritt-Zeilen: „Fasst den Verlauf zusammen“ (bzw. „Entfernt alte Ausgaben“) mit drehendem Zeichen und laufender
+    Zeit. Das Eingabefeld ist dabei frei. Einen Fortschritt in Prozent zeigt sie **nicht**: `summarize` gibt keine Einlese- oder Token-Zahlen
+    heraus, und erfunden wird keiner.
+  - Danach steht an derselben Stelle das Ergebnis: „Verlauf zusammengefasst: 42.000 → 6.200 Token, 85 % kürzer“ (`kuerzungZahlen`), bei
+    „Alte Ausgaben entfernen“ „Alte Ausgaben entfernt: …“. Sonst ein klarer Satz mit Grund: „Nichts gekürzt: Der Verlauf ist noch kurz, es gab
+    nichts zusammenzufassen“, „Zusammenfassen ging nicht: <Meldung>“ (rot), „Zusammenfassen abgebrochen: Der Verlauf ist unverändert“. Kein
+    Toast obendrauf. Aufgeklappt: vorher/nachher, Dauer und die Zusammenfassung, wie das Modell sie bekommt.
+  - `verlaufKuerzen` antwortet zusätzlich mit `before`, `after` (Token, die das Modell für den Verlauf bekommt) und `text` (Zusammenfassung ohne
+    `SUMMARY_PREFIX`); `o.id` = Kennung der Zeile aus Fenster bzw. App. Fehlen die Zahlen (älterer Hauptprozess), rechnet das Fenster aus dem
+    Stand davor.
+  - **Keine Nachricht.** Die Zeile liegt als `Session.kuerzungen` (`Kuerzung`: `id, method, at, endAt, nach, stand, before, after, text`,
+    höchstens `KUERZUNGEN_MAX`) **neben** den Nachrichten – sie geht nie ans Modell, ändert weder Titel noch Reihenfolge der Chats und steht
+    nach einem Neustart wieder da. `nach` = Zahl der Nachrichten beim Befehl: Die Zeile steht hinter der letzten davon und bleibt dort, wenn es
+    weitergeht (`kuerzungenJeItem`); nach dem Zurückspulen vor diese Stelle fällt sie weg (`sessions.ts` `kuerzen`). Gespeichert werden
+    `fertig` und `nichts`; Fehlschlag und Abbruch zeigt nur das Fenster, das den Befehl gab (`State.kuerzend`), bis es neu lädt.
+  - **Abbrechen:** `IPC.CONTEXT_COMPRESS_ABORT` (`context:compress-abort`, `{ sessionId }` → `boolean`, `kuerzenAbbrechen`) beendet den
+    Modellaufruf; der Verlauf bleibt, wie er war (`KUERZEN_ABGEBROCHEN`). Am PC „Abbrechen“ an der Zeile und Esc im Eingabefeld. Die App kann
+    nicht abbrechen (der Kanal ist für den Fernzugriff nicht freigegeben).
+  - **Läuft ein Auftrag:** nichts beginnt; ein Hinweis sagt warum (`kuerzenGesperrt`: „… geht erst, wenn kein Auftrag mehr läuft. Forge kürzt
+    während eines Auftrags von selbst, sobald es nötig wird.“), und der getippte Befehl samt Text bleibt im Eingabefeld stehen (PC und App).
+  - **Gegenprobe (Welle 91, `test/w91-komprimieren-gegenprobe.test.ts`, `test/w91-komprimieren-gegenprobe-pc.test.tsx`,
+    `mobile/test/w91-komprimieren-gegenprobe.test.ts`):** (a) Der Aufruf `context:compress` wartet in der App bis zu 20 Minuten statt der
+    üblichen 20 Sekunden (`mobile/src/lib/client.ts` `LANGER_AUFRUF`): Das Zusammenfassen antwortet erst, wenn das Modell fertig ist. Sonst
+    stand am Handy nach 20 Sekunden „Zusammenfassen ging nicht“, während der PC weiterarbeitete und fertig wurde. (b) Steht das Ergebnis
+    schon im gespeicherten Chat, gilt es vor der eigenen, nicht fertigen Zeile derselben Kennung (`kuerzungenVon`) – etwa wenn die Antwort
+    nicht ankam (Verbindung weg) oder „Abbrechen“ zu spät kam. (c) Sobald die Zeile im gespeicherten Chat steht, vergessen Fenster und App
+    ihre eigene (`kuerzend`); sonst kam sie nach dem Zurückspulen wieder zum Vorschein, sobald der Chat erneut so lang war. (d) Geprüft am
+    Ein-Platz-Server: leerer Chat (kein Modellaufruf, „Nichts gekürzt“), zweimal hintereinander (die zweite beginnt beim `after` der ersten),
+    Serverfehler (nichts gespeichert, Verlauf und Stand unverändert, Platz frei), Abbrechen noch beim Warten auf den Platz, Neustart (Zeile
+    und Zusammenfassung von der Platte), und dass die nächste Anfrage die vorige Byte für Byte fortsetzt und kein Wort der Zeile enthält.
+  - Kürzt Forge während eines Auftrags von selbst (`extra.compressed`, Zeile „Verlauf zusammengefasst“), nennt sie jetzt dieselben Zahlen
+    (`kuerzungZahlen`, vorher „52,3 Tsd. → 18,9 Tsd.“ bzw. in der App „… auf … Token“).
+  - Bewegung nur über `transform`: das gemeinsame Laderad `.spinner` (Vierteldrehungen im Takt von `lib/ruhe.ts`, `brauchtPuls` kennt das
+    Zusammenfassen; keine endlose CSS-Animation); die Uhr schreibt am React-Baum vorbei (`LaufUhr`, `langsamAn` – kein eigener Zeitgeber,
+    steht still, solange das Fenster nicht zu sehen ist). App: Beginn („Fasst den Verlauf zusammen …“) und Ergebnis als Zeile im Chat, ohne Uhr.
+  - `State.compressMarks` (die alte Zeile oben im Chat nach „Alte Ausgaben entfernen“) ist entfernt.
 
 ### 5.1 KV-Cache-Diagnose (`core/llm/kvcache.ts`)
 

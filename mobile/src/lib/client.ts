@@ -76,6 +76,9 @@ export interface ClientOptions {
   stilleMs?: number
 }
 
+/** Welle 91: Kanal „Verlauf zusammenfassen“ (src/core/ipc-channels.ts CONTEXT_COMPRESS) und wie lange das Handy auf seine Antwort wartet. */
+const LANGER_AUFRUF = 'context:compress'
+const LANGER_AUFRUF_MS = 20 * 60_000
 interface Pending { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
 
 const CONNECTING = 0
@@ -223,7 +226,10 @@ export class ForgeClient implements RemoteClient {
         const ws = this.ws
         if (!ws || ws.readyState !== OPEN || this.state !== 'connected') { reject(new Error('Nicht verbunden.')); return }
         const id = String(this.nextId++)
-        const left = Math.max(1000, this.timeoutMs - (Date.now() - started))
+        // Welle 91: Das Zusammenfassen antwortet erst, wenn das Modell fertig ist - bei langem Verlauf nach Minuten. Dieser eine Aufruf wartet
+        // so lange; sonst stünde am Handy „ging nicht“, während der PC weiterarbeitet. Reißt die Verbindung ab, endet er wie jeder andere.
+        const frist = ch === LANGER_AUFRUF ? Math.max(this.timeoutMs, LANGER_AUFRUF_MS) : this.timeoutMs
+        const left = Math.max(1000, frist - (Date.now() - started))
         const timer = setTimeout(() => {
           this.pending.delete(id)
           if (this.ws === ws && this.state === 'connected') this.probeAlive(ws) // PC schlaeft oder hat eine neue Adresse

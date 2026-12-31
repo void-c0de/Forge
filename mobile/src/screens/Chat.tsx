@@ -35,7 +35,7 @@ import { imFenster, ZitatBlock, springeZurStelle, useZitatMarken } from '../comp
 import { ZitatKnopf } from '../components/ZitatKnopf'
 import { alsEntwurf } from '../../../src/core/zitat'
 import { holeZitate, legeZitat, textMarkiert, useZitate, zitateZu } from '../lib/zitat'
-import { alsNachricht, liestSatz, SCHRITT_DAUERT_MS, vorleseSatz, wartendeBlasen, type WunschZeile } from '../../../src/core/zwischen'
+import { alsNachricht, liestSatz, vorleseSatz, wartendeBlasen, type WunschZeile } from '../../../src/core/zwischen'
 import { offenerSchritt } from '../../../src/renderer/src/lib/offener-schritt'
 import type { Zitat } from '../../../src/core/zitat'
 import { Eingabe } from './Eingabe'
@@ -320,12 +320,10 @@ function useBlasen(messages: ChatMessage[]): Blase[] {
   const folgt = useStore((s) => (s.session ? s.folgt[s.session.id] ?? NICHTS : NICHTS))
   return useMemo(() => (lauf.length || folgt.length ? wartendeBlasen<Blase>([...folgt, ...lauf], messages) : NICHTS), [lauf, folgt, messages])
 }
-/** Worauf sie wartet. Ein kurzer Schritt aendert den Satz nicht. */
+/** Worauf sie wartet. Seit Welle 91 ein fester Satz ohne Uhr: Sie kommt nach dem laufenden Schritt dran. */
 function useStand(an: boolean): string {
   const schlange = useStore((s) => an && s.runs.find((r) => r.runId === s.activeRunId)?.status === 'queued')
-  const seit = useStore((s) => (an && offenerSchritt(s.session?.messages) ? Object.values(s.toolMeta).reduce((n, t) => (t.status === 'running' && t.at ? Math.max(n, t.at) : n), 0) : 0))
-  useSekunden(!!seit)
-  return liestSatz({ schlange, schritt: !!seit && Date.now() - seit >= SCHRITT_DAUERT_MS })
+  return liestSatz({ schlange })
 }
 /** runId null = der naechste Auftrag beginnt gerade damit: nichts mehr zu ändern. */
 function Wartet({ n, runId, satz, hin }: { n: Blase; runId: string | null; satz: string; hin: (z: Zitat) => void }): React.JSX.Element {
@@ -335,7 +333,7 @@ function Wartet({ n, runId, satz, hin }: { n: Blase; runId: string | null; satz:
     <Ich s={s} hin={hin} wartet={{ satz, menue: [
       { symbol: 'copy', text: 'Kopieren', tun: () => kopiere(s.text) },
       ...(runId ? [
-        { symbol: 'up' as const, text: 'Jetzt senden', klein: 'Wartet nicht, bis Forge fertig geschrieben hat', tun: () => { ticken(); void steerNow(runId, n.id) } },
+        { symbol: 'up' as const, text: 'Jetzt senden', klein: 'Unterbricht, was Forge gerade denkt oder schreibt', tun: () => { ticken(); void steerNow(runId, n.id) } },
         { symbol: 'pen' as const, text: 'Ändern', klein: 'Kommt zurück ins Eingabefeld', tun: () => { const b = beigabenVon(n.id), id = getState().session?.id; zurueck(() => { if (id) insFeld(id, { text: n.text, ...b }) }) } },
         { symbol: 'x' as const, text: 'Zurückziehen', klein: 'Forge liest sie dann nicht', tun: () => zurueck() }
       ] : [])

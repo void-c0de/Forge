@@ -227,7 +227,7 @@ export interface Nachlesen {
 
 /**
  * Nachlesen im Gedächtnis. query = Kennung(en) aus dem Überblick → ganze Einträge (höchstens 3 bzw. 6.000 Zeichen je Aufruf, der Rest als
- * Zeilen); Wörter → Einträge, in denen ALLE Wörter vorkommen (Titel, Text, Pfade), neueste zuerst, genau ein Treffer kommt gleich ganz;
+ * Zeilen); Wörter → Einträge, in denen alle oder sonst die meisten Wörter vorkommen (Titel, Text, Pfade), neueste zuerst, genau ein Treffer kommt gleich ganz;
  * „*“ → alle Zeilen. Die Suchwörter schreibt das Modell. ordnerDa prüft erst hier, ob ein Ordner noch existiert.
  */
 export function leseGedaechtnis(punkte: readonly MemoryPoint[], query: string, ordnerDa?: (ort: string) => boolean): Nachlesen {
@@ -245,12 +245,17 @@ export function leseGedaechtnis(punkte: readonly MemoryPoint[], query: string, o
   const nachKennung = teile.map((t) => (/^[0-9a-f]{4,8}$/i.test(t) ? punkte.filter((p) => p.id.startsWith(t.toLowerCase())) : []))
   let ganz: MemoryPoint[] = []
   let zeilen: MemoryPoint[] = []
+  let vorab = ''
   if (nachKennung.every((l) => l.length === 1)) ganz = [...new Set(nachKennung.map((l) => l[0]!))]
   else {
     const woerter = teile.map((t) => t.toLowerCase())
     const heu = (p: MemoryPoint): string => [p.title, p.body, p.project ?? '', p.tags.join(' '), p.stand?.ort ?? '', ...(p.stand?.dateien ?? []), ...(p.stand?.ergebnisse ?? []).map((e) => e.text), ...(p.stand?.offen ?? []), p.stand?.start ?? ''].join('\n').toLowerCase()
-    const treffer = neueste.filter((p) => { const h = heu(p); return woerter.every((w) => h.includes(w)) })
-    if (!treffer.length) return { ok: false, output: `Kein Eintrag mit „${q}“. Vorhanden:\n${neueste.slice(0, 10).map((p) => suchZeile(p, kenn.get(p.id)!)).join('\n')}`, gelesen: [] }
+    // Welle 91: fehlen einzelne Wörter („zuletzt gebaut …“), zählen die Einträge mit den meisten - sonst kostet jedes überzählige Wort eine Runde
+    const zahl = neueste.map((p) => { const h = heu(p); return woerter.filter((w) => h.includes(w)).length })
+    const beste = Math.max(...zahl)
+    const treffer = beste > 0 ? neueste.filter((_, i) => zahl[i] === beste) : []
+    if (beste > 0 && beste < woerter.length) vorab = `Nicht alle Wörter gefunden, am besten passt (${beste} von ${woerter.length}):`
+    if (!treffer.length) return { ok: true, output: `Kein Eintrag mit „${q}“. Vorhanden:\n${neueste.slice(0, 10).map((p) => suchZeile(p, kenn.get(p.id)!)).join('\n')}`, gelesen: [] }
     if (treffer.length === 1) ganz = treffer
     else zeilen = treffer
   }
@@ -267,5 +272,5 @@ export function leseGedaechtnis(punkte: readonly MemoryPoint[], query: string, o
   const z = zeilen.slice(0, SUCHE_MAX_ZEILEN).map((p) => suchZeile(p, kenn.get(p.id)!))
   const mehr = zeilen.length > z.length ? `\n(${zeilen.length - z.length} weitere – genauer suchen)` : ''
   const kopf = ganz.length ? (z.length ? 'Weitere Einträge (einzeln mit ihrer Kennung lesen):' : '') : `${zeilen.length} Einträge mit „${q}“ (ganz lesen: query="<Kennung>"):`
-  return { ok: true, output: [...texte, z.length ? `${kopf}\n${z.join('\n')}${mehr}` : ''].filter(Boolean).join('\n\n'), gelesen }
+  return { ok: true, output: [vorab, ...texte, z.length ? `${kopf}\n${z.join('\n')}${mehr}` : ''].filter(Boolean).join('\n\n'), gelesen }
 }

@@ -5,9 +5,8 @@ import React, { useMemo, useState } from 'react'
 import type { ChatMessage } from '../../../core/types'
 import { emojifyOutsideCode } from '../../../core/emoji'
 import { eigenerText, mitEigenemText } from '../../../core/zitat'
-import { alsNachricht, liestSatz, SCHRITT_DAUERT_MS, vorleseSatz, wartendeBlasen } from '../../../core/zwischen'
+import { alsNachricht, liestSatz, vorleseSatz, wartendeBlasen } from '../../../core/zwischen'
 import { offenerSchritt } from '../lib/offener-schritt'
-import { useSekunden } from '../lib/takt'
 import { getState, insertIntoComposer, steerCancelQueued, steerEditQueued, steerNowQueued, STEER_TOO_LATE, toast, useStore, type SteerNote } from '../state/store'
 import { STEER_CANCEL_TIP, STEER_EDIT_TIP, STEER_NACH_SCHRITT_TIP, STEER_NACH_WARTEN_TIP, STEER_NOW_TIP } from './eingabe/Wartend'
 import { EditBox } from './MessageActions'
@@ -22,14 +21,11 @@ export function useWartendeBlasen(messages: readonly ChatMessage[]): (SteerNote 
   return useMemo(() => (lauf.length || folgt.length ? wartendeBlasen([...folgt, ...lauf], messages) : KEINE), [lauf, folgt, messages])
 }
 
-/** Worauf die Nachricht wartet. Laeuft ein Schritt laenger, sagt sie das; ein kurzer aendert den Satz nicht. */
+/** Worauf die Nachricht wartet. Seit Welle 91 ein fester Satz ohne Uhr: Sie kommt nach dem laufenden Schritt dran. */
 function useStand(an: boolean): { satz: string; tip: string } {
   const schlange = useStore((s) => an && s.runs.some((r) => r.runId === s.activeRunId && r.status === 'queued'))
   const offen = useStore((s) => an && offenerSchritt(s.session?.messages))
-  const seit = useStore((s) => (an && offen ? Object.values(s.toolMeta).reduce((n, t) => (t.status === 'running' && t.at ? Math.max(n, t.at) : n), 0) : 0))
-  useSekunden(!!seit)
-  const schritt = offen && Date.now() - seit >= SCHRITT_DAUERT_MS
-  return { satz: liestSatz({ schlange, schritt }), tip: schlange ? STEER_NACH_WARTEN_TIP : offen ? STEER_NACH_SCHRITT_TIP : STEER_NOW_TIP }
+  return { satz: liestSatz({ schlange }), tip: schlange ? STEER_NACH_WARTEN_TIP : offen ? STEER_NACH_SCHRITT_TIP : STEER_NOW_TIP }
 }
 
 export function WartendeBlasen({ liste, zeichne }: { liste: (SteerNote & { von?: string })[]; zeichne: (m: ChatMessage) => React.JSX.Element }): React.JSX.Element | null {

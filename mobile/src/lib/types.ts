@@ -192,6 +192,8 @@ export interface Session {
   updatedAt: number
   messages: ChatMessage[]
   stats: ContextStats | null
+  /** Welle 91: Zeilen „Verlauf zusammengefasst: …“ im Chat (keine Nachrichten, gehen nie ans Modell). */
+  kuerzungen?: import('../../../src/core/kuerzung').Kuerzung[]
   tags?: string[]
   pinned?: boolean
   parentId?: string

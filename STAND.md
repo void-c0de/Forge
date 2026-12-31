@@ -12,7 +12,7 @@
 - **Fahrplan:** 16b Bündel-Satz fest im Systemprompt, 21 Messreihe (`npm run messen`, `docs/messreihe.md`, 16 Aufgaben), 23/24 Kürzen ohne Modell und Zusammenfassung mit Tatsachen von Forge, 25 schon vorher rote Tests (`verify/vorher-rot.ts`), 26 Skills mit Fassungen und Zahlen (`skills/lernen.ts`).
 - **Geprüft:** @@GEPRUEFT@@
 - **Offen:** `npm run smoke`, die Messreihe mit dem Modell des Benutzers, danach Schritt 22 (Denk-Budget) und die Entscheidung, ob das Falten aus Schritt 23 so bleibt. Paketnamen prüfen vor dem Installieren ist nicht gebaut: Es bräuchte eine Netzabfrage, die Regel 5 verbietet.
-  Die App stapelt ihre Zwischenstände noch. Ein Test, den ein abgebrochener Auftrag selbst gebrochen hat, gilt nach einem Neustart von Forge als „schon vorher rot“ (er wird beim Namen genannt).
+  Die App stapelt ihre Zwischenstände noch. Ein Test, den ein abgebrochener Auftrag selbst gebrochen hat, gilt nach einem Neustart von Forge als „schon vorher rot“ (er wird beim Namen genannt). In git-Projekten stellt git beim Zurücksetzen Zeilenenden nach der Einstellung `autocrlf` des Benutzers her.
 
 ## Welle 89 – Arbeitskopien, Skills und MCP, Fahrplan Schritte 14 bis 20 (31.12.2026)
 - **Schritt 14, verschobene Zeilen:** Zeigen alte Zeilennummern auf zwei mögliche Stellen, entscheidet Forge nach dem Inhalt (`src/core/tools/zwei-stellen.ts`), sonst fragt es das Modell einmal nach. Eine Änderung, die Zeilen verschiebt, nennt dem Modell eine frische

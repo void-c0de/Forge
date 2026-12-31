@@ -14,7 +14,7 @@ import { visionState, engineReport, prewarmSession, type WarmZiel, startRun, sta
 import { meldeTitel, titelVon } from './titel'
 import { readProjectFile } from './fs-bridge'
 import { pathStartsWith } from '../core/platform'
-import { verlaufKuerzen } from './kompression'
+import { kuerzenAbbrechen, verlaufKuerzen } from './kompression'
 import { z } from 'zod'
 import { getModelsInfo, resetModelsCache, modelFallbackText, probeWindow, fallbackWindow } from './models'
 import { engineMemory } from './engine-info'
@@ -269,6 +269,7 @@ export function registerIpc(): void {
 
   // Welle 87: der Ablauf steht in kompression.ts (ohne Fenster pruefbar); PC und App rufen denselben Weg
   ipcMain.handle(IPC.CONTEXT_COMPRESS, (_e, o: unknown) => verlaufKuerzen(o, engineInfo))
+  ipcMain.handle(IPC.CONTEXT_COMPRESS_ABORT, (_e, o: unknown) => kuerzenAbbrechen(o))
 
   ipcMain.handle(IPC.FILE_READ, (_e, o: unknown) => readProjectFile(z.object({ sessionId: z.string(), path: z.string() }).parse(o)))
   ipcMain.handle(IPC.FILE_OPEN_EXTERNAL, async (_e, absPath: unknown) => {

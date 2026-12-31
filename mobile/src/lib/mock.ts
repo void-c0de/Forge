@@ -98,7 +98,7 @@ export class MockClient implements RemoteClient {
   private ev(e: RunEvent): void { this.emit(CH.RUN_EVENT, e) }
 
   async call<T>(ch: string, ...args: unknown[]): Promise<T> {
-    await new Promise((r) => setTimeout(r, 120))
+    await new Promise((r) => setTimeout(r, ch === CH.CONTEXT_COMPRESS ? 2500 : 120))
     const a = args[0] as Record<string, unknown> | undefined
     const v = ((): unknown => {
       switch (ch) {
@@ -137,7 +137,12 @@ export class MockClient implements RemoteClient {
         case CH.SESSION_TRASH: { const i = sessions.findIndex((x) => x.id === args[0]); if (i >= 0) this.korb.push(...sessions.splice(i, 1)); this.emit(CH.SESSIONS_CHANGED, null); return { id: args[0], purgeAt: Date.now() + 10_000 } }
         case CH.SESSION_RESTORE: { const i = this.korb.findIndex((x) => x.id === args[0]); if (i < 0) throw new Error('Der Chat ist nicht mehr im Papierkorb.'); sessions.push(...this.korb.splice(i, 1)); this.emit(CH.SESSIONS_CHANGED, null); return null }
         case CH.SESSION_FORK: { const s = sessions.find((x) => x.id === a?.sessionId)!; const n = { ...structuredClone(s), id: `f${Date.now()}`, parentId: s.id, title: `${s.title} (Abzweig)`, messages: structuredClone(s.messages.slice(0, Number(a?.messageIndex))), updatedAt: Date.now() }; sessions.unshift(n); return { session: structuredClone(n) } }
-        case CH.CONTEXT_COMPRESS: return null
+        case CH.CONTEXT_COMPRESS: { // Welle 91: zum Ansehen - dauert kurz, dann Zahlen und die Zusammenfassung wie vom PC
+          const s = sessions.find((x) => x.id === a?.sessionId)
+          const erg = { removedTokens: 35_800, before: 42_000, after: 6_200, text: 'Ziel: Diagramm für sieben Tage.\n\nFertig: Abruf und Umschalter. Offen: Test und Handy-Ansicht.' }
+          if (s) s.kuerzungen = [...(s.kuerzungen ?? []), { id: String(a?.id ?? `k-${Date.now()}`), method: 'summarize', at: Date.now(), endAt: Date.now(), nach: s.messages.length, stand: 'fertig', before: erg.before, after: erg.after, text: erg.text }]
+          return erg
+        }
         case CH.VERIFY_NOW: return { ok: true, command: 'npm test', output: 'VERIFY GRÜN\nexit 0 in 3100ms\n✓ test/zeit.test.ts  8 Tests\n\nTests  49 passed (49)' }
         case CH.SKILLS_LIST: return [{ name: 'testfaelle', description: 'Schreibt zuerst einen Test, der den Fehler zeigt', scope: 'project', path: '' }]
         case CH.STEP_ABORT: return true

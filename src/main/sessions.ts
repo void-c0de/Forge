@@ -3,6 +3,7 @@
 // chat-ablage.ts), nie mehr die ganze Datei neu geschrieben. Zusammengefasst wird, wenn der Chat ruht (kein Auftrag, SESSION_QUIET_MS nichts
 // Neues), vor der Datensicherung und beim Beenden (flushSessions) - danach steht wieder alles in <id>.json. Die Chat-Liste kommt aus einem
 // Merkzettel (chat-index.ts) statt aus allen Chat-Dateien.
+import { mitKuerzung, type Kuerzung } from '../core/kuerzung'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
 import { basename, join, relative, resolve, isAbsolute } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -687,6 +688,8 @@ export function wantTitle(id: string, want: boolean): void {
 function kuerzen(s: Session, messages: ChatMessage[]): void {
   const vorher = titelStand(s)
   s.messages = messages
+  // Welle 91: Zeilen zum Zusammenfassen, deren Stelle es nach dem Kuerzen nicht mehr gibt, fallen weg
+  if (s.kuerzungen) { const l = s.kuerzungen.filter((k) => k.nach <= messages.length); if (l.length) s.kuerzungen = l; else delete s.kuerzungen }
   const t = titelNachKuerzen(s, vorher)
   if (t.leeren) { s.title = DEFAULT_TITLE; delete s.titleSource; delete s.titleState } else if (t.titleState) s.titleState = t.titleState
 }
@@ -714,9 +717,11 @@ export function setWunsch(id: string, e: { id: string; stand: WunschStand }): bo
 }
 
 /** Welle 87: nur den Kontext-Stand speichern (Zusammenfassen kuerzt, was das Modell bekommt - Nachrichten und Titel bleiben, wie sie sind). */
-export function setSessionStats(id: string, stats: ContextStats): void {
+export function setSessionStats(id: string, stats: ContextStats, kuerzung?: Kuerzung): void {
   const s = getSession(id)
   s.stats = stats
+  // Welle 91: die Zeile im Chat dazu („Verlauf zusammengefasst: …“) liegt neben den Nachrichten - sie geht nie ans Modell
+  if (kuerzung) s.kuerzungen = mitKuerzung(s.kuerzungen, kuerzung)
   saveSession(s)
 }
 

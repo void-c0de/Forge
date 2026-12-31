@@ -14,6 +14,7 @@ import { wunschZeilen, type WunschZeile } from '../../../src/core/zwischen'
 import type { IconName } from '../components/Icon'
 import { exactCallKey, repeatLabel } from './loop'
 import { basename } from './format'
+import { kuerzungZahlen, kuerzungZeile, type Kuerzung } from '../../../src/core/kuerzung'
 import { isHarnessMessage, splitUserContent, SUMMARY_TAG } from './harness'
 import type { ChatImage, ChatMessage, MemoryRef, RunTask, SessionRunRecord, StepExtra, StepImage, ToolCall } from './types'
 
@@ -66,6 +67,8 @@ export interface Quelle {
   erinnert?: { refs: MemoryRef[]; tokens?: number } | null
   /** Hinweise des laufenden Auftrags (Schleifen-Bremse, Durchsicht, Dateien mit Syntaxfehler). */
   hinweise?: { text: string; warnung: boolean; mehr?: string }[]
+  /** Welle 91: Zeilen zum Zusammenfassen (gespeicherte und die eigene laufende), schon sortiert - src/core/kuerzung.ts kuerzungenVon. */
+  kuerzungen?: readonly Kuerzung[]
 }
 
 // ---- Saetze ------------------------------------------------------------------------------------------------------------------------
@@ -293,7 +296,7 @@ export function stuecke(q: Quelle): Stueck[] {
       return
     }
     if (m.role !== 'assistant') return
-    if (m.extra?.compressed) { const c = m.extra.compressed; dazu(`c${i}`, { key: `c${i}`, art: 'zusammen', symbol: 'pack', satz: 'Verlauf zusammengefasst', zeile: `${c.before.toLocaleString('de-DE')} auf ${c.after.toLocaleString('de-DE')} Token`, text: c.text }) }
+    if (m.extra?.compressed) { const c = m.extra.compressed; dazu(`c${i}`, { key: `c${i}`, art: 'zusammen', symbol: 'pack', satz: 'Verlauf zusammengefasst', zeile: kuerzungZahlen(c.before, c.after), text: c.text }) }
     if (m.reasoning?.trim()) dazu(`r${i}`, { key: `r${i}`, art: 'denken', symbol: 'think', satz: 'Nachgedacht', zeile: denkDauer(m.ms), text: m.reasoning.trim() })
     if (m.content.trim()) {
       const gearbeitet = lauf.some((s) => ARBEIT.has(s.name)) || !!m.toolCalls?.some((c) => ARBEIT.has(c.name))
@@ -316,6 +319,14 @@ export function stuecke(q: Quelle): Stueck[] {
   q.messages.forEach((m, i) => { nachricht(m, i); for (const k of karten.get(i) ?? []) dazu(k.key, k) })
   if (q.laufId) (q.hinweise ?? []).forEach((h, i) => dazu(`h${i}`, { key: `h${i}`, art: 'hinweis', symbol: h.warnung ? 'warn' : 'info', satz: h.text, text: h.mehr }))
   if (start >= 0 || gruppe.length) laufZu(`${start}`, true)
+  // Welle 91: Zeile zum Zusammenfassen - vor der ersten eigenen Nachricht, die nach dem Befehl kam, sonst am Ende des Chats. Der ganze Satz
+  // („Verlauf zusammengefasst: 42.000 → 6.200 Token, 85 % kürzer“) steht in der Zeile selbst; angetippt zeigt sie die Zusammenfassung.
+  for (const k of q.kuerzungen ?? []) {
+    const z = kuerzungZeile(k)
+    const st: Stueck = { art: 'gruppe', key: `kz-${k.id}`, schritte: [{ key: `kz-${k.id}`, art: 'zusammen', symbol: k.stand === 'fehler' ? 'warn' : 'pack', satz: k.stand === 'laeuft' ? `${z.verb} …` : z.satz, ...(k.stand === 'fehler' ? { schlecht: true } : {}), ...(k.text ? { text: k.text } : {}) }] }
+    const i = raus.findIndex((x) => x.art === 'ich' && x.index >= k.nach)
+    if (i < 0) raus.push(st); else raus.splice(i, 0, st)
+  }
   return raus
 }
 

@@ -58,7 +58,7 @@ describe('Befehle am Handy', () => {
   it('keiner wird als Nachricht verschickt', async () => {
     for (const t of ['/prüfen', '/komprimieren', '/modell', '/skill', '/denken', '/stichwörter', '/plan', '/bg']) {
       await waehle(t)
-      if (t === '/komprimieren') await bis(() => uiStand().meldung?.text === 'Zusammengefasst') // sonst kommt die Meldung erst mitten in den nächsten
+      if (t === '/komprimieren') await bis(() => Object.values(getState().kuerzend)[0]?.stand === 'fertig') // Welle 91: die Zeile im Chat sagt es, keine Meldung mehr
       uiVergessen()
     }
     for (const t of ['/export', '/vorlage', '/lernen', '/init']) { await sende(t); expect(feld().value).toBe(t); expect(uiStand().meldung?.text).toContain('nur am PC') }

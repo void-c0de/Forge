@@ -1,5 +1,6 @@
 // Welle 84 „Zwischendurch antworten“: nichts wird neu eingelesen. Ganzer Weg (Hauptprozess, Agent, gespeicherter Chat) gegen kv-sim.ts mit den echten
-// Chat-Vorlagen von Qwen 3.8, Qwen 4, NemoChonk und Muse: mitten im Denken unterbrochen, im Zwischentext unterbrochen, nur Text geantwortet, eine
+// Chat-Vorlagen von Qwen 3.8, Qwen 4, NemoChonk und Muse: Nachricht mitten im Denken und im Zwischentext (Welle 91: beides laeuft zu Ende, nichts
+// wird abgebrochen - vorher wurde hier unterbrochen), nur Text geantwortet, eine
 // Nachricht waehrend der Schlussantwort - und derselbe Chat nach einem Neustart. Nur erfundene Daten, kein Modell.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -89,7 +90,7 @@ describe.each([
     const denkt = (e: RunEvent): boolean => e.type === 'token' && e.channel === 'reasoning'
     const text = (e: RunEvent): boolean => e.type === 'token' && e.channel === 'content'
     await auftrag('Baue die Exportseite in a.txt um.', [
-      denken('Tabelle planen'),
+      { ...denken('Tabelle planen'), calls: [{ name: 'read_file', arguments: { path: 'a.txt' } }] }, // denkt lange, dann ein Aufruf: die Nachricht kommt danach
       { reasoning: thought('Nachricht lesen', 200), content: 'Ja, den Knopf mache ich gleich grün. Die Tabelle fehlt noch.\nKommt dazu: grüner Knopf\n', calls: [{ name: 'read_file', arguments: { path: 'a.txt' } }] },
       { reasoning: thought('Schreiben', 200), calls: schreibe('b.txt') },
       { content: '## Fertig\n- Geändert: b.txt' }
@@ -111,9 +112,8 @@ describe.each([
 
     const rows = measure(sim.reqs)
     const lage = JSON.stringify(rows.map((r, i) => [sim.reqs[i]!.kind, r.prompt, r.fresh, r.reread, sim.reqs[i]!.abgebrochen ?? false]))
-    // zwei Runden unterbrochen: mitten im Denken und im Zwischentext, die Schlussantwort nicht
-    expect(sim.reqs.filter((r) => r.abgebrochen), lage).toHaveLength(2)
-    expect(sim.reqs.filter((r) => r.abgebrochen).map((r) => r.gen.length > 200)).toEqual([true, true])
+    // Welle 91: keine Runde wird abgebrochen - weder mitten im Denken noch im Zwischentext noch in der Schlussantwort
+    expect(sim.reqs.filter((r) => r.abgebrochen), lage).toHaveLength(0)
     // Neu gelesen wird hoechstens ein Stueck, das beim Unterbrechen noch unterwegs war (40 Zeichen), bzw. bei Muse der Kopf einer kurzen
     // Schlussantwort, an die Forge seine Pruefung haengt (das war schon vorher so) - nie etwas vom Verlauf davor
     expect(Math.max(...rows.map((r) => r.reread)), lage).toBeLessThanOrEqual(12)
@@ -129,7 +129,7 @@ describe.each([
     expect(antwort.zwischen!.wuensche!.map((w) => [w.text, w.stand])).toEqual([['grüner Knopf', 'erledigt']]) // gesagt hat es das Modell erst im naechsten Auftrag
     expect(s.messages.filter((m) => m.steerId)).toHaveLength(3)
     expect(s.messages.filter((m) => m.zwischen?.auf.length)).toHaveLength(3)
-    expect(s.messages.filter((m) => m.zwischen?.still)).toHaveLength(2)
+    expect(s.messages.filter((m) => m.zwischen?.still)).toHaveLength(0)
     expect(s.messages.some((m) => /^(?:Kommt dazu|Erledigt):/m.test(m.content))).toBe(false)
   }, 60_000)
 })

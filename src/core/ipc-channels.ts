@@ -34,6 +34,7 @@ export const IPC = {
   ASK_PENDING: 'ask:pending', // Welle 21: invoke() -> { runId, askId, questions }[] (offene Rueckfragen, z. B. nach Neuladen)
   RUN_GPU_YIELD: 'run:gpuYield', // Welle 30 Punkt 2: invoke({ runId, pause, remember? }) -> boolean (Halter des GPU-Slots vorziehen bzw. Pruefung pausieren)
   CONTEXT_COMPRESS: 'context:compress',
+  CONTEXT_COMPRESS_ABORT: 'context:compress-abort', // Welle 91: invoke({ sessionId }) -> boolean; laufendes Zusammenfassen dieses Chats abbrechen (der Verlauf bleibt, wie er war)
   FILE_READ: 'file:read',
   FILE_OPEN_EXTERNAL: 'file:openExternal',
   RUN_EVENT: 'run:event',

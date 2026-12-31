@@ -2,7 +2,7 @@
 // weiter. Reine Logik ohne Node-Importe - Agent, Hauptprozess, Fenster und App nutzen dieselbe Datei. Der Vertrag steht in SPEC.md 3.18a.
 //
 // Drei Teile:
-//   1. wann eine laufende Modellrunde unterbrochen werden darf (rundenphase),
+//   1. wann die Nachricht drankommt (seit Welle 91: nach der laufenden Runde, nichts wird abgebrochen),
 //   2. die Zeilen „Kommt dazu: …“, „Erledigt: …“ und „Nicht geschafft: …“ aus dem Text des Modells lesen (ZeilenFilter). Sie sind nur fuer
 //      Forge: im Strom und im Verlauf fehlen sie, beim Senden stehen sie wieder an ihrer Stelle (ChatMessage.titleTag, KV-Cache),
 //   3. was die Oberflaeche daraus zeigt (wunschZeile).
@@ -13,45 +13,15 @@ export type WunschStand = 'offen' | 'erledigt' | 'nicht' | 'dazu'
 export interface Wunsch { id: string; text: string; stand: WunschStand }
 /**
  * An der Antwort des Modells (ChatMessage.zwischen): auf = Nachrichten, die sie beantwortet (ChatMessage.steerId). still = keine Antwort,
- * sondern das angefangene Stueck davor: Forge hat sich fuer die Nachricht selbst unterbrochen (auf ist dann leer).
+ * sondern das angefangene Stueck davor: Forge hat sich fuer die Nachricht selbst unterbrochen (auf ist dann leer). Seit Welle 91 entsteht
+ * still nicht mehr; gelesen und angezeigt wird es weiter (alte Chats).
  */
 export interface ZwischenAntwort { runId: string; auf: string[]; wuensche?: Wunsch[]; still?: true }
 
-/** So lange wartet Forge nach einer Nachricht, ob gleich noch eine kommt (dann eine gemeinsame Antwort), hoechstens ZWISCHEN_SAMMELN_MAX_MS. */
-export const ZWISCHEN_SAMMELN_MS = 700
-export const ZWISCHEN_SAMMELN_MAX_MS = 2500
-/** So oft darf Forge das Modell unterbrechen, ohne dass dazwischen eine Antwort kam. Danach wartet die naechste Nachricht auf das Rundenende. */
-export const ZWISCHEN_UNTERBRECHEN_MAX = 2
-
-// ---- 1. Wann unterbrechen ----
-/**
- * liest = noch kein Zeichen (der Prompt wird eingelesen), denkt, text = Zwischentext, antwort = beantwortet gerade eine Nachricht,
- * aufruf = schreibt einen Werkzeug-Aufruf, schluss = Schlussantwort, gespraech = Auftrag ohne Werkzeuge.
- */
-export type Rundenphase = 'liest' | 'denkt' | 'text' | 'antwort' | 'aufruf' | 'schluss' | 'gespraech'
-export interface Rundenstand {
-  content: string
-  reasoning: string
-  /** Ein Werkzeug-Aufruf kommt schon an (auch als Text). */
-  aufruf: boolean
-  gespraech: boolean
-  /** Text ist hier schon das Ergebnis (Plan, Frage zum Projekt). */
-  textIstSchluss: boolean
-  /** Eine eingespeiste Nachricht ist noch nicht beantwortet. */
-  antwortOffen: boolean
-}
-/** Letzte Zeile ist (vielleicht) der Anfang von „## Fertig“ bzw. „**Fertig**“. */
-const UEBERSCHRIFT = /(?:^|\n)\s{0,3}(?:#{1,6}|\*\*)\s*(?:F(?:e(?:r(?:t(?:ig?)?)?)?)?|E(?:r(?:l(?:e(?:d(?:i(?:gt?)?)?)?)?)?)?|D(?:o(?:ne?)?)?)?$/i
-/** fertig = steht die Abschlussmeldung schon im Text (agent.ts isFinishClaim)? */
-export function rundenphase(r: Rundenstand, fertig: (text: string) => boolean): Rundenphase {
-  if (r.gespraech) return 'gespraech'
-  if (r.aufruf) return 'aufruf'
-  if (!r.content.trim()) return r.reasoning.trim() ? 'denkt' : 'liest'
-  if (r.textIstSchluss || fertig(r.content) || UEBERSCHRIFT.test(r.content)) return 'schluss'
-  return r.antwortOffen ? 'antwort' : 'text'
-}
-/** Nur Nachdenken und Zwischentext werden unterbrochen. Beides laesst sich hinten fortsetzen, ohne dass der Server etwas neu einliest. */
-export const darfUnterbrechen = (p: Rundenphase): boolean => p === 'denkt' || p === 'text'
+// ---- 1. Wann die Nachricht drankommt ----
+// Welle 91: Eine Nachricht bricht nichts mehr ab. Das Modell denkt und schreibt die laufende Runde samt Werkzeug-Aufruf zu Ende, danach liest es
+// die Nachricht (agent.ts injectSteer). Vorher wurde beim Nachdenken und im Zwischentext unterbrochen - der Gedanke stand dann abgeschnitten im
+// Chat und das Modell dachte von vorn. Sofort unterbricht nur noch der ausdrueckliche Knopf „Jetzt senden“.
 
 /** Verspricht die Antwort noch Arbeit („mache ich gleich“, „kommt noch“)? Dann ist der Auftrag mit ihr nicht zu Ende. */
 export const sagtZu = (antwort: string): boolean =>
@@ -300,11 +270,12 @@ export function wartendeBlasen<N extends Wartend>(notizen: readonly N[], message
 export const alsNachricht = (n: Wartend): ChatMessage => ({
   role: 'user', content: n.text, createdAt: n.at ?? 0, steerId: n.id, ...(n.attachments ? { attachments: n.attachments } : {}), ...(n.images ? { images: n.images } : {}), ...(n.zitate ? { zitate: n.zitate } : {})
 })
-/** Ab hier dauert ein Schritt so lange, dass die Blase sagt, worauf sie wartet. */
-export const SCHRITT_DAUERT_MS = 3000
-/** Die ruhige Angabe unter der wartenden Nachricht. schlange = der Auftrag selbst ist noch nicht dran, schritt = gerade laeuft ein laengerer Schritt. */
-export const liestSatz = (o: { schlange?: boolean; schritt?: boolean }): string =>
-  o.schlange ? 'Forge liest das, sobald der Auftrag dran ist' : o.schritt ? 'Forge liest das nach diesem Schritt' : 'Forge liest das gleich'
+/**
+ * Die ruhige Angabe unter der wartenden Nachricht. schlange = der Auftrag selbst ist noch nicht dran. Sonst immer derselbe Satz (Welle 91): Die
+ * Nachricht kommt nach dem laufenden Schritt dran, egal ob Forge gerade denkt, schreibt oder einen Befehl ausfuehrt - so springt nichts.
+ */
+export const liestSatz = (o: { schlange?: boolean }): string =>
+  o.schlange ? 'Forge liest das, sobald der Auftrag dran ist' : 'Forge antwortet nach diesem Schritt'
 /** Fuer den Vorleser: was mit der eigenen Nachricht geschieht, danach die Antwort und jeder neue Stand ihres Wunsches. '' = nichts zu sagen. */
 export function vorleseSatz(messages: readonly ChatMessage[], laufId: string | null, wartend: number, satz: string): string {
   if (wartend) return `${wartend > 1 ? `${wartend} Nachrichten warten` : 'Nachricht wartet'}. ${satz}.`

@@ -309,6 +309,11 @@ describe('Welle 92: Vergleich mit dem Stand vor dem Auftrag – kein falsches Gr
     const je = rotBild('  ● rechnen › summe\n\n    expect(received).toBe(expected)\n\nTests:       1 failed, 3 passed, 4 total\n', false)
     expect(je.rot).toEqual({ 'rechnen › summe': 'expect(received).toBe(expected)' })
   })
+  it('GitHub-Meldungen (::error) mit verschlüsseltem Windows-Pfad stören den Vergleich nicht', () => {
+    const g = (ort: string): string => `::error file=${ort}/test/x.test.ts,line=7::AssertionError: expected 3 to be 4\n`
+    const v = rotBild(A + summe(1, 7) + g('D%3A/kopie'), false)
+    expect(nurVorherRot(v, rotBild(kopf + A + summe(1, 7) + g('C%3A/projekt'), false))).toEqual({ nurVorher: true, bekannt: ['test/x.test.ts > summe'] })
+  })
   it('der Pfad der Kopie in einer Fehlerzeile zählt nicht als Unterschied', () => {
     const w = rotBild(fail('summe', 'Error: Datei C:/tmp/kopie-1/daten.txt fehlt (C:\\tmp\\kopie-1)') + summe(1, 7), false, { von: 'C:\\tmp\\kopie-1', nach: 'D:\\projekt' })
     expect(w.rot['test/x.test.ts > summe']).toBe('Error: Datei D:/projekt/daten.txt fehlt (D:\\projekt)')

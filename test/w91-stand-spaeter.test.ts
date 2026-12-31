@@ -194,7 +194,7 @@ describe.runIf(hatGit)('Welle 91: Stand neben der Anfrage - mit dem echten Speic
       const info = (await st.get(r.runId))!
       expect(info.files.map((f) => `${f.kind} ${f.path}`).sort()).toEqual(['created neu.txt', 'modified src/a.txt'])
       await st.undo(r.runId)
-      expect(readFileSync(join(dir, 'src', 'a.txt'), 'utf8')).toBe('alt\n')
+      expect(readFileSync(join(dir, 'src', 'a.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('alt\n') // mit Repository gilt autocrlf des Benutzers
       expect(existsSync(join(dir, 'neu.txt'))).toBe(false)
     })
 

@@ -1,8 +1,11 @@
 // Welle 74: alles, was zwischen den Schritten sonst noch passiert, als dieselbe ruhige Zeile: Schnellpruefung (nur bei Fehlern), Hooks,
 // Zusammenfassen des Verlaufs, Etappen, unabhaengige Pruefung. Keine eigenen Kaesten.
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import type { HookNote } from '../../state/store'
-import { hookNoteText } from '../../state/store'
+import { compressAbort, hookNoteText } from '../../state/store'
+import { kuerzungZahlen, kuerzungZeile, type Kuerzung } from '../../../../core/kuerzung'
+import { seit } from '../../lib/dauer'
+import { langsamAn } from '../../lib/takt'
 import type { StageCard } from '../../../../core/stage-cards'
 import Markdown from '../Markdown'
 import { SichtView } from './Sichten'
@@ -42,10 +45,61 @@ export function HookZeilen({ notes }: { notes?: HookNote[] }): React.JSX.Element
 
 const kurz = (n: number): string => (n >= 1000 ? `${(n / 1000).toLocaleString('de-DE', { maximumFractionDigits: n < 10_000 ? 1 : 0 })} Tsd.` : String(n))
 
+/** Uhr ohne React (Muster: eingabe/Etappen.tsx): schreibt einmal je Sekunde den Text, und nur, wenn man das Fenster sieht. */
+function LaufUhr({ von }: { von: number }): React.JSX.Element {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const zeig = (): void => { if (ref.current) ref.current.textContent = seit(Date.now() - von) }
+    zeig()
+    return langsamAn(zeig, 1000)
+  }, [von])
+  return <span ref={ref} className="kz-uhr">{seit(Date.now() - von)}</span>
+}
+
+/**
+ * Welle 91: Zeile zu „Verlauf zusammenfassen“ (/komprimieren, Knopf, Befehlsliste) und „Alte Ausgaben entfernen“. Solange es läuft:
+ * drehendes Zeichen (das gemeinsame Laderad, kein eigener Zeitgeber), „Fasst den Verlauf zusammen“ und die laufende Zeit, daneben „Abbrechen“. Danach steht an derselben Stelle das Ergebnis
+ * als gewöhnliche Schritt-Zeile; aufgeklappt zeigt sie die Zusammenfassung, wie das Modell sie bekommt. Die Zeile ist keine Nachricht und
+ * geht nie ans Modell (core/kuerzung.ts).
+ */
+export function KuerzungZeile({ k }: { k: Kuerzung }): React.JSX.Element {
+  const z = kuerzungZeile(k)
+  if (k.stand === 'laeuft') {
+    return (
+      <div className="schritt now kz" role="status" data-schritt="kuerzung" data-stand="laeuft">
+        <span className="spinner" aria-hidden="true" />
+        <span className="v">{z.verb}</span>
+        <span className="o">{k.method === 'summarize' && <button type="button" className="kz-ab" title="Bricht das Zusammenfassen ab. Der Verlauf bleibt, wie er ist. Geht auch mit Esc im Eingabefeld." onClick={() => compressAbort()}>Abbrechen</button>}</span>
+        <span className="r"><LaufUhr von={k.at} /></span>
+        <span className="cv" />
+      </div>
+    )
+  }
+  const fertig = k.stand === 'fertig'
+  return (
+    <div className="kz" role="status" data-stand={k.stand}>
+      <Zeile symbol={k.stand === 'fehler' ? 'warn' : 'pack'} verb={z.verb} ergebnis={z.ergebnis} ton={z.ton} kennung="kuerzung">
+        {() => (
+          <div>
+            <SichtView s={{ art: 'angaben', liste: [
+              ...(fertig && k.before !== undefined && k.after !== undefined ? [{ name: 'Vorher', wert: `${k.before.toLocaleString('de-DE')} Token` }, { name: 'Nachher', wert: `${k.after.toLocaleString('de-DE')} Token` }] : []),
+              ...(k.endAt ? [{ name: 'Dauer', wert: seit(k.endAt - k.at) }] : []),
+              { name: 'Dein Chat', wert: 'Bleibt vollständig stehen. Gekürzt wird nur, was das Modell davon bekommt' },
+              ...(fertig ? [{ name: 'Kostet', wert: 'Einmal neu lesen, danach geht es schneller' }] : [])] }} />
+            {fertig && k.text ? <><div className="b">Das bekommt das Modell statt des alten Verlaufs</div><Markdown source={k.text} /></>
+              : fertig ? <p>Ältere Ausgaben von Werkzeugen wurden entfernt. Deine Nachrichten und die Antworten sind vollständig da.</p>
+              : <p>{z.ergebnis}.</p>}
+          </div>
+        )}
+      </Zeile>
+    </div>
+  )
+}
+
 /** "Verlauf zusammengefasst": was Forge sich gemerkt hat bzw. wie viel wegfiel. */
 export function ZusammengefasstZeile({ text, weniger, vorher, nachher }: { text?: string; weniger?: number; vorher?: number; nachher?: number }): React.JSX.Element {
   return (
-    <Zeile symbol="pack" verb="Verlauf zusammengefasst" ergebnis={vorher && nachher ? `${kurz(vorher)} → ${kurz(nachher)}` : weniger ? `${kurz(weniger)} Token weniger` : ''} kennung="zusammengefasst">
+    <Zeile symbol="pack" verb="Verlauf zusammengefasst" ergebnis={vorher && nachher ? kuerzungZahlen(vorher, nachher) : weniger ? `${kurz(weniger)} Token weniger` : ''} kennung="zusammengefasst">
       {() => (
         <div>
           <SichtView s={{ art: 'angaben', liste: [

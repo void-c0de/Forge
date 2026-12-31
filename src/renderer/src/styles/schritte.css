@@ -23,6 +23,13 @@
 .schritt:hover .cv { color: var(--ink); }
 .schritt.now { color: var(--ink); }
 .schritt.now > .i { color: var(--live); }
+/* Welle 91: Zeile „Fasst den Verlauf zusammen“. Das Zeichen ist das gemeinsame Laderad (.spinner, base.css): Es dreht sich in
+   Vierteln über transform im gemeinsamen Takt, nie als endlose CSS-Animation (die würde die Grafik in Monitorfrequenz wecken und das
+   Modell bremsen, lib/ruhe.ts). */
+div.schritt.kz { cursor: default; }
+.schritt.kz > .spinner { margin: 0 2px; }
+.kz-ab { min-height: 22px; padding: 0 8px; border-radius: 6px; color: var(--ink3); font-size: var(--fs-13); }
+.kz-ab:hover, .kz-ab:focus-visible { background: var(--hov); color: var(--ink); }
 
 /* ---- aufgeklappt ---- */
 .det { margin: 2px 0 12px 18px; padding: 2px 0 2px 16px; border-left: 1px solid var(--line2); color: var(--ink2); font-size: var(--fs-14); }

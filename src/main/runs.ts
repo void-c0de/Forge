@@ -687,7 +687,7 @@ export function steerRun(o: { runId: string; text: string; attachments?: string[
   broadcast(IPC.RUN_EVENT, steerEreignis(o.runId, item, 'pending'))
   if (lauf?.weiche.hinten) runToFront(o.runId) // Welle 74: wer in seinem Chat weiterschreibt, holt den Auftrag damit zurueck
   if (o.now) interruptForSteer(o.runId) // Welle 47: Umschalt+Strg+Enter am PC = einreihen und sofort senden
-  else if (zwischen) agent.zwischenruf(o.runId) // Welle 84: der Agent unterbricht sich, sobald dabei nichts verloren geht
+  // Welle 91: sonst wartet die Nachricht, bis die laufende Runde samt Werkzeug-Aufruf zu Ende ist - nichts wird dafuer abgebrochen
   return { ok: true, id: item.id }
 }
 

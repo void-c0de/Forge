@@ -78,6 +78,8 @@ export interface State {
   steering: Record<string, SteerNote[]>
   /** Welle 84: Chat -> Nachrichten, mit denen gerade sein naechster Auftrag beginnt (der vorige, von, endete vor ihnen). Die Blase bleibt stehen, bis sie im Verlauf sind. */
   folgt: Record<string, (SteerNote & { von: string })[]>
+  /** Welle 91: je Chat die Zeile zum Zusammenfassen aus dieser App - laufend oder gerade beendet (src/core/kuerzung.ts). */
+  kuerzend: Record<string, import('../../../src/core/kuerzung').Kuerzung>
   /** Welle 14: Plan -> "Ändern": Eingabefeld fokussieren (Zaehler, jede Erhoehung = einmal fokussieren). */
   composerFocus: number
   /** Welle 49: Text ins Eingabefeld stellen (Bearbeiten waehrend des Laufs); nonce = jede neue Einfuegung einmal. */
@@ -115,7 +117,7 @@ export const initialState: State = {
   sessions: [], runs: [], projects: [], session: null, sessionLoading: false, wunschChat: null,
   mode: 'auto', model: '', activeRunId: null, liveContent: '', liveReasoning: '', liveStep: null, waitSince: null,
   waitProgress: null, waitMarks: [], waitEarly: null,
-  toolMeta: {}, permissions: [], asks: [], tasks: {}, todoRuns: {}, tasksEnded: {}, continueOffer: {}, notes: {}, loopNotes: {}, syntaxNotes: {}, queued: {}, steering: {}, folgt: {}, composerFocus: 0, composerInsert: null,
+  toolMeta: {}, permissions: [], asks: [], tasks: {}, todoRuns: {}, tasksEnded: {}, continueOffer: {}, notes: {}, loopNotes: {}, syntaxNotes: {}, queued: {}, steering: {}, folgt: {}, kuerzend: {}, composerFocus: 0, composerInsert: null,
   memory: [], serverStatus: null, serverBusy: false, keepAwake: false, modelsInfo: null, usage: null, toasts: [],
   update: null, updateSheet: false, focusUpdates: 0, pruefer: {}, tuneDefaults: null, hintergrund: [], erinnert: {}, pcSettings: null, pcSettingsSeit: null
 }

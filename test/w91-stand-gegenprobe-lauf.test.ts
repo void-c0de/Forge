@@ -116,7 +116,7 @@ describe.runIf(hatGit)('Welle 91 (Gegenprobe): langsamer Stand, echter Speicher,
       const info = (await st.get(r.runId))!
       expect(info.files.map((f) => `${f.kind} ${f.path}`).sort()).toEqual(['created vom-befehl.txt', 'deleted src/a.txt'])
       await st.undo(r.runId)
-      expect(readFileSync(join(dir, 'src', 'a.txt'), 'utf8')).toBe('alt\n')
+      expect(readFileSync(join(dir, 'src', 'a.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('alt\n') // mit Repository gilt autocrlf des Benutzers
       expect(existsSync(join(dir, 'vom-befehl.txt'))).toBe(false)
     })
 
@@ -130,7 +130,7 @@ describe.runIf(hatGit)('Welle 91 (Gegenprobe): langsamer Stand, echter Speicher,
       await warte(150)
       abortRun(a.runId)
       expect(await fertig(a.runId)).toBe('aborted')
-      expect(readFileSync(join(dir, 'src', 'a.txt'), 'utf8')).toBe('alt\n')
+      expect(readFileSync(join(dir, 'src', 'a.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('alt\n') // mit Repository gilt autocrlf des Benutzers
       // der zweite beginnt, während Stand und Abschluss des ersten noch laufen
       sim.reqs.length = 0
       const b = start(dir, 'Überschreib src/a.txt.', [call('write_file', { path: 'src/a.txt', content: 'vom zweiten\n' }), call('write_file', { path: 'neu.txt', content: 'neu\n' }), say('Erledigt.')])
@@ -142,7 +142,7 @@ describe.runIf(hatGit)('Welle 91 (Gegenprobe): langsamer Stand, echter Speicher,
       const zweiter = (await st.get(b.runId))!
       expect(zweiter.files.map((f) => `${f.kind} ${f.path}`).sort()).toEqual(['created neu.txt', 'modified src/a.txt'])
       await st.undo(b.runId)
-      expect(readFileSync(join(dir, 'src', 'a.txt'), 'utf8')).toBe('alt\n')
+      expect(readFileSync(join(dir, 'src', 'a.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('alt\n') // mit Repository gilt autocrlf des Benutzers
       expect(existsSync(join(dir, 'neu.txt'))).toBe(false)
     })
 

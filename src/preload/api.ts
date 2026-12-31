@@ -150,7 +150,10 @@ export interface ForgeApi {
     onResolved(cb: (p: { runId: string; askId: string }) => void): () => void
   }
   context: {
-    compress(o: { sessionId: string; method: CompressMethod; /** Welle 87: Text hinter „/komprimieren“ */ fokus?: string }): Promise<{ removedTokens: number; stats: ContextStats }>
+    /** Welle 91: id = Kennung der Zeile im Chat; before/after = Token vorher/nachher, text = die Zusammenfassung, wie das Modell sie bekommt (fehlen bei einem aelteren Hauptprozess). */
+    compress(o: { sessionId: string; method: CompressMethod; /** Welle 87: Text hinter „/komprimieren“ */ fokus?: string; id?: string }): Promise<{ removedTokens: number; stats: ContextStats; before?: number; after?: number; text?: string }>
+    /** Welle 91: laufendes Zusammenfassen dieses Chats abbrechen (fehlt bei einem aelteren Hauptprozess). */
+    compressAbort?(o: { sessionId: string }): Promise<boolean>
   }
   files: {
     read(o: { sessionId: string; path: string }): Promise<{ path: string; content: string; language: string }>

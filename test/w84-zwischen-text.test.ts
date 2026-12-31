@@ -1,7 +1,7 @@
 // Welle 84 „Zwischendurch antworten“: die reine Logik (core/zwischen.ts) - Zeilen des Modells lesen, wann unterbrochen werden darf, was zu sehen
 // ist. Nur erfundene Beispiele.
 import { describe, expect, it } from 'vitest'
-import { darfUnterbrechen, leseZeilen, mitWunsch, mitZeilen, offeneWuensche, rundenphase, wunschText, wunschZeile, wunschZeilen, ZeilenFilter, type Rundenstand, type Wunsch } from '../src/core/zwischen'
+import { leseZeilen, mitWunsch, mitZeilen, offeneWuensche, wunschText, wunschZeile, wunschZeilen, ZeilenFilter, type Wunsch } from '../src/core/zwischen'
 import { takeTitleTags, withTitleTag } from '../src/core/title-tag'
 import { isFinishClaim } from '../src/core/agent'
 import type { ChatMessage } from '../src/core/types'
@@ -100,26 +100,8 @@ describe('Strom und Verlauf sagen dasselbe', () => {
   })
 })
 
-describe('wann das Modell unterbrochen werden darf', () => {
-  const lage = (x: Partial<Rundenstand>): string => rundenphase({ content: '', reasoning: '', aufruf: false, gespraech: false, textIstSchluss: false, antwortOffen: false, ...x }, isFinishClaim)
-  it.each<[string, Partial<Rundenstand>, string, boolean]>([
-    ['noch kein Zeichen: der Prompt wird gelesen', {}, 'liest', false],
-    ['denkt nach', { reasoning: 'Ich sehe mir' }, 'denkt', true],
-    ['schreibt Zwischentext', { reasoning: 'x', content: 'Jetzt schreibe ich' }, 'text', true],
-    ['schreibt einen Werkzeug-Aufruf', { reasoning: 'x', content: 'Jetzt', aufruf: true }, 'aufruf', false],
-    ['schreibt „## Fertig“', { content: 'Alles steht.\n\n## Fertig\n- Geändert' }, 'schluss', false],
-    ['fängt gerade damit an', { content: 'Alles steht.\n\n## Fer' }, 'schluss', false],
-    ['nur die Raute', { content: '## ' }, 'schluss', false],
-    ['andere Überschrift', { content: '## Nächster Schritt' }, 'text', true],
-    ['Text ist hier das Ergebnis', { content: 'Der Cache hält', textIstSchluss: true }, 'schluss', false],
-    ['beantwortet gerade eine Nachricht', { content: 'Ja, gern', antwortOffen: true }, 'antwort', false],
-    ['denkt über eine Nachricht nach', { reasoning: 'Er will', antwortOffen: true }, 'denkt', true],
-    ['reines Gespräch', { reasoning: 'Er grüßt', gespraech: true }, 'gespraech', false]
-  ])('%s', (_n, x, phase, darf) => {
-    expect(lage(x)).toBe(phase)
-    expect(darfUnterbrechen(lage(x) as never)).toBe(darf)
-  })
-})
+// Welle 91: „wann das Modell unterbrochen werden darf“ (rundenphase, darfUnterbrechen) gibt es nicht mehr - eine Nachricht bricht nichts ab.
+// Was stattdessen gilt, prueft test/w91-zwischen-ohne-abbruch.test.ts.
 
 describe('Anzeige', () => {
   const m = (wuensche: Wunsch[]): ChatMessage => ({ role: 'assistant', content: 'Ja.', createdAt: 1, zwischen: { runId: 'r1', auf: ['s1'], wuensche } })
