@@ -1,6 +1,7 @@
 // Mock von window.forge fuer die Entwicklung ohne Main-Prozess (npm run dev im Browser).
 // Aktiv, wenn window.forge fehlt. Streamt Fake-Tokens, Tool-Karten, verify und Stats.
 import { mockVorschau } from './mockVorschau'
+import { mockSprache } from './mockSprache'
 import { mitMesswerten, mockHintergrund } from './mockHintergrund'
 import { RunTelemetryTracker } from '../../../core/telemetry'
 import { DEMO_GEDAECHTNIS, demoAenderungen, demoBilder, demoChats, demoLauf, demoVergleich } from './mockSchritte'
@@ -905,6 +906,7 @@ export function createMockApi(): ForgeApi {
     pruefer: { async start() { return { ok: false, error: 'Im Vorschau-Modus nicht verfügbar.' } }, async state() { return null }, async answer() { return false }, async stop() { return false }, async tests() { return null }, async testsAction() { return false }, onChanged() { return () => undefined } },
     verify: { async now() { await sleep(600); return { ok: true, command: 'npm run build && npm test', output: 'VERIFY GRÜN\nexit 0 in 1200ms\n 3 passed' } }, async remembered() { return gemerkteBefehle }, async set(o: { cwd?: string; forget?: boolean; remember?: string; command?: string }) { if (o.forget || o.command) gemerkteBefehle = gemerkteBefehle.filter((x) => x.cwd !== o.cwd); if (o.remember) gemerkteBefehle = [{ cwd: o.cwd ?? DEMO_CWD, command: o.remember, at: Date.now() }]; return true }, async info(o: { cwd?: string }) { return { cwd: o.cwd ?? DEMO_CWD, command: 'npm run build && npm test', source: 'package.json', choice: null, candidates: [] } } },
     notify: { async test() { console.log('[mock] notify.test'); return true } },
+    sprache: mockSprache(), // Welle 96: Schein-Erkenner
     remote: (() => {
       let on = false
       const st = () => ({ enabled: on, listening: on, port: 7420, addresses: ['192.168.178.20'], clients: on ? [{ id: 'c1', device: 'Handy 1', address: '192.168.178.201', connectedAt: Date.now() - 60_000 }] : [], pairing: on ? 'forge://pair?h=192.168.178.20&p=7420&t=MOCKTOKEN&n=PC' : '' })

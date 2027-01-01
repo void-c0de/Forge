@@ -42,6 +42,7 @@ export const ICONS = {
   phone: 'M5 2.5h6v11H5zM7.3 11.5h1.4',
   screen: 'M2.5 3.5h11v7h-11zM6 13h4M8 10.5V13',
   // ergaenzt, gleicher Stil
+  mic: 'M8 2a2 2 0 0 0-2 2v3.5a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2zM4 7.5a4 4 0 0 0 8 0M8 11.5V14M6 14h4',
   left: 'M9.5 4 5.5 8l4 4',
   right: 'M6.5 4l4 4-4 4',
   minus: 'M3.5 8h9',

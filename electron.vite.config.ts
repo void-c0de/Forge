@@ -46,7 +46,8 @@ export default defineConfig({
     // Die drei Laufzeit-Pakete kommen mit hinein: sonst liest jeder Start rund 200 einzelne Dateien (zod mit allen Sprachen) aus dem Archiv.
     build: {
       externalizeDeps: { exclude: ['undici', 'ws', 'zod'] },
-      rollupOptions: { input: { index: resolve('src/main/start.ts'), haupt: resolve('src/main/index.ts') } }
+      // Welle 96: sprache-arbeiter.js = eigener Prozess der Spracherkennung (utilityProcess, src/main/sprache-wire.ts)
+      rollupOptions: { input: { index: resolve('src/main/start.ts'), haupt: resolve('src/main/index.ts'), 'sprache-arbeiter': resolve('src/main/sprache-arbeiter.ts') } }
     }
   },
   preload: { plugins: [seitenSkript] },

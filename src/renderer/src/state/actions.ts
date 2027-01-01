@@ -6,6 +6,7 @@ import {
   toggleSidePanel, toggleTree, toast, openPalette, openShortcutsHelp, toggleCompact, sessionFilter
 } from './store'
 import { oeffneEntwurf } from './neuer-chat'
+import { sprechenPerTaste } from './sprache'
 import { openChanges } from '../components/ChangesPanel'
 import { MODES } from '../components/Composer'
 import { adjacentChat } from '../lib/history'
@@ -108,5 +109,6 @@ export function runShortcut(id: ShortcutId): void {
     case 'compact': void toggleCompact(); return
     case 'abortRun': if (s.activeRunId) void abortRun(); return
     case 'cycleMode': cycleMode(); return
+    case 'sprechen': sprechenPerTaste(); return // Welle 96
   }
 }

@@ -14,7 +14,7 @@ export interface WahlFeld extends Basis { art: 'wahl'; werte: readonly { v: stri
 export interface BlockFeld { art: 'block'; block: BlockId; name: string; hilfe: string; mehr?: string; suche?: string; keys: readonly string[]; nur?: 'win32' | 'linux' }
 export type BlockId =
   | 'melden' | 'ton' | 'oeffnenMit' | 'tasten' | 'vorlagen' | 'verbindung' | 'server' | 'pruefbefehl' | 'pruefer' | 'freigaben' | 'hooks' | 'stichwoerter'
-  | 'farben' | 'zoom' | 'gedaechtnis' | 'suchprobe' | 'lernen' | 'mcp' | 'handy' | 'handyMehr' | 'updateSuche' | 'neuigkeiten' | 'updates' | 'sicherung' | 'daten'
+  | 'farben' | 'zoom' | 'gedaechtnis' | 'suchprobe' | 'lernen' | 'mcp' | 'handy' | 'handyMehr' | 'updateSuche' | 'neuigkeiten' | 'updates' | 'sicherung' | 'daten' | 'sprechMikro' | 'sprechModell'
 export type Feld = SchalterFeld | ZahlFeld | TextFeld | WahlFeld | BlockFeld
 export interface Abschnitt { id: string; titel: string; felder: readonly Feld[] }
 export interface Seite { id: SeitenId; titel: string; oben: readonly Abschnitt[]; erweitert: readonly Abschnitt[]; /** Zeile neben "Öffnen" */ dahinter: string }
@@ -29,7 +29,7 @@ const block = (b: BlockId, name: string, hilfe: string, keys: string[] = [], o: 
 
 export const SEITEN: readonly Seite[] = [
   {
-    id: 'allgemein', titel: 'Allgemein', dahinter: 'Fenster, Tastenkürzel, Vorlagen, Editor',
+    id: 'allgemein', titel: 'Allgemein', dahinter: 'Sprechen, Fenster, Tastenkürzel, Vorlagen, Editor',
     oben: [
       { id: 'chats', titel: 'Chats', felder: [
         wahl('agent.defaultMode', 'Neue Chats starten in', 'Wie viel Forge ohne Rückfrage darf. Unter dem Eingabefeld lässt sich das je Auftrag umstellen.', [['auto', 'Auto'], ['accept_edits', 'Nur Befehle fragen'], ['manual', 'Nachfragen'], ['plan', 'Plan']], { suche: 'standardmodus modus erlaubnis manuell rückfrage berechtigung rechte' }),
@@ -46,6 +46,10 @@ export const SEITEN: readonly Seite[] = [
       ] }
     ],
     erweitert: [
+      { id: 'sprechen', titel: 'Sprechen', felder: [
+        block('sprechMikro', 'Mikrofon', 'Womit Forge zuhört, wenn du am Eingabefeld auf das Mikrofon klickst.', [], { suche: 'sprechen diktieren diktat spracheingabe stimme aufnahme pegel headset', mehr: `„Ausprobieren“ zeigt, ob etwas ankommt. ${WIN ? 'Bleibt der Balken still, ist das Mikrofon in Windows unter „Datenschutz und Sicherheit“, „Mikrofon“ gesperrt oder stummgeschaltet.' : 'Bleibt der Balken still, ist das Mikrofon in den Systemeinstellungen stummgeschaltet oder ein anderes gewählt.'} Ans Mikrofon darf nur Forge selbst, nie eine Seite in der Vorschau.` }),
+        block('sprechModell', 'Spracherkennung', 'Schreibt auf, was du sagst. Läuft auf dem Prozessor deines PCs.', [], { suche: 'sprechen diktieren spracherkennung modell parakeet whisper mikrofon laden löschen speicherplatz sprache deutsch englisch', mehr: 'Deutsch, Englisch und gemischte Sätze erkennt sie von selbst, eine Sprache musst du nicht wählen. Der Ton wird nie gespeichert und geht nie ins Internet; das Netz braucht Forge nur einmal zum Laden. Die Grafikkarte bleibt frei für das Modell. Nach fünf Minuten ohne Sprechen gibt Forge den Arbeitsspeicher wieder frei. Die Dateien liegen im Datenordner unter „sprache“ und gehören nicht zur Sicherung.' })
+      ] },
       { id: 'fenster', titel: 'Fenster', felder: [
         sch('ui.rememberWindow', 'Fensterposition merken', 'Forge startet mit Größe und Platz vom letzten Mal.'),
         sch('ui.sidebarCollapsed', 'Linke Leiste eingefahren', 'Forge merkt sich den Zustand auch fürs nächste Mal. Strg B fährt sie ein und aus.', undefined, { suche: 'seitenleiste einklappen' }),

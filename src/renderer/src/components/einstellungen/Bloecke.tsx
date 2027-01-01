@@ -26,6 +26,7 @@ import UpdateSettings, { UpdateSuche } from '../UpdateSettings'
 import VerifySettings from '../VerifySettings'
 import type { BlockFeld, BlockId } from './felder'
 import { HandySchalter, HandyVerbinden } from './Handy'
+import { SprechMikro, SprechModell } from './Sprechen'
 import { Nachfrage, Opt, useWert } from './Zeilen'
 
 type P = { f: BlockFeld }
@@ -170,7 +171,7 @@ const Huelle = ({ f, children }: P & { children: React.ReactNode }): React.JSX.E
 
 export const BLOECKE: Record<BlockId, (p: P) => React.JSX.Element | null> = {
   melden: Melden, ton: Ton, oeffnenMit: OeffnenMit, verbindung: Verbindung, server: Server, farben: Farben, zoom: Zoom, gedaechtnis: Gedaechtnis, suchprobe: Suchprobe, lernen: Lernen,
-  handy: HandySchalter, handyMehr: HandyVerbinden,
+  handy: HandySchalter, handyMehr: HandyVerbinden, sprechMikro: SprechMikro, sprechModell: SprechModell,
   tasten: ({ f }) => <Huelle f={f}><ShortcutSettings ui={useUi()} u={bereich('ui')} /></Huelle>,
   vorlagen: ({ f }) => <Huelle f={f}><TemplateSettings /></Huelle>,
   pruefbefehl: ({ f }) => <Huelle f={f}><VerifySettings /></Huelle>,

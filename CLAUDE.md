@@ -27,7 +27,10 @@
    nach Updates suchen" aus geht von selbst keine Anfrage hinaus, nur noch auf Klick. Ein Token ist nur noetig, solange das
    Repository privat ist; er liegt am PC verschluesselt (safeStorage), nie in settings.json, in der App im privaten App-Speicher
    (Capacitor Preferences). Vom PC an die App nur auf Klick des Benutzers, nur ueber die angemeldete Fernzugriffs-Verbindung an
-   genau ein Geraet mit privater Adresse.
+   genau ein Geraet mit privater Adresse;
+   (c) Spracherkennung (Entscheidung des Benutzers vom 01.01.2027): einmaliger Download von Bibliothek und Modell (Hugging Face,
+   npm-Registry, feste Fassungen mit Pruefsumme) nur nach Klick auf "Laden" (`src/main/sprache*`). Der Ton verlaesst den PC nie, wird nie
+   gespeichert und nie protokolliert.
 5a. **FESTE REGEL - niemals Chats oder Wissen lesen:** Kein Agent (lokal oder Cloud) liest jemals Chat-Verlaeufe/Sitzungen
    (auch nicht die von Forge, z. B. `%APPDATA%\Forge\sessions`) und niemals den Wissensstand (Gedaechtnis `memory\`,
    gelernte Punkte, Wissensquellen-Inhalte, FORGE.md-Lerneintraege des Benutzers). Ausnahme NUR, wenn der Benutzer es im

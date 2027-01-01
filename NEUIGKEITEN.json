@@ -2,9 +2,26 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w96",
+      "welle": "96",
+      "datum": "2027-01-01",
+      "titel": "Sprechen statt tippen",
+      "punkte": [
+        "Neuer Mikro-Knopf neben „Senden“: Klicken, sprechen, noch einmal klicken. Der Text steht dann im Feld, abschicken tust du selbst.",
+        "Beim ersten Mal lädt Forge nach deinem Klick einmalig rund 683 MB. Danach läuft alles auf deinem PC, deine Stimme verlässt ihn nie und wird nicht gespeichert.",
+        "Es läuft auf dem Prozessor, die Grafikkarte bleibt frei für dein Modell. Deutsch und Englisch gehen auch gemischt.",
+        "Geht auch, während ein Auftrag läuft. Tastenkürzel: Strg Umschalt Leertaste, auch gedrückt halten. Esc verwirft.",
+        "Mikrofon wählen, Pegel prüfen und die Spracherkennung löschen: Einstellungen, Allgemein, Erweitert, „Sprechen“."
+      ]
+    },
+    {
       "id": "w95",
       "welle": "95",
       "datum": "2027-01-01",
+      "build": 120,
+      "hotfix": 8,
+      "app": 82,
+      "appHotfix": 4,
       "titel": "„hi“ bleibt „hi“, neue Chats starten schneller",
       "punkte": [
         "Ein Gruß oder „okay cool“ soll keine alte Arbeit mehr starten. Das Modell nimmt Früheres nur auf, wenn du danach fragst.",

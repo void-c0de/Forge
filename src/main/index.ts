@@ -31,6 +31,7 @@ import { bewacheVorschau, keineFremdenWebviews, meldeSchemaAn } from './preview-
 import { meldeAusSeite, vorschauRuht } from './preview-wire'
 import { attachBackground, initSingleInstance } from './background-wire'
 import { forgeFenster, raeumeNebenfenster } from './forge-fenster'
+import { bewacheMikrofon, spracheBeenden } from './sprache-wire'
 // Fenster-Icon fuer Linux (Taskleiste/Alt-Tab unter X11 und Wayland). Windows nimmt das Icon der Forge.exe.
 import { symboleAuffrischen } from './symbol-auffrischen'
 import forgeIcon from '../../build/icon.png?asset'
@@ -204,6 +205,7 @@ app.whenReady().then(() => {
   // Ohne Sprachen gibt es nichts zu laden: „aus“ allein genuegt nicht, Chromium holte beim ersten Start trotzdem das englische Woerterbuch
   session.defaultSession.setSpellCheckerLanguages([])
   session.defaultSession.setSpellCheckerEnabled(false) // gilt auch fuer Vorschau und Pruef-Fenster (siehe spellcheck in createWindow)
+  bewacheMikrofon(session.defaultSession) // Welle 96: ans Mikrofon darf nur die Oberflaeche selbst, nur Ton
   if (e2eConfigPath()) applyE2eSettings()
   registerIpc()
   const win = createWindow()
@@ -227,6 +229,7 @@ app.on('before-quit', (e) => {
   void stopSharedLsp() // Welle 33 B3: Sprachserver beenden
   void stopSharedMcp() // Welle 43: MCP-Server beenden
   void remoteServer.stop()
+  spracheBeenden() // Welle 96: Arbeiter der Spracherkennung endet mit Forge
   keepAwakeShutdown()
   // Von Forge gestarteten llama-swap stoppen (nur wenn gewuenscht), dann wirklich beenden.
   if (!quitting && (slotSave || serverManager.managedPid !== null)) {

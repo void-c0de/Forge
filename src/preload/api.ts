@@ -23,6 +23,7 @@ import type {
   AppCommand, OpenFolderTake, OpenWithStatus, AskAnswer, AskQuestion,
   McpServerConfig, McpServerStatus
 } from '../core/types'
+import type { MikroStatus, SprachEreignis, SprachStand, SprachStart } from '../core/sprache'
 export { DEFAULT_SETTINGS } from '../core/types'
 export type {
   ChatMessage, CompressMethod, ContextStats, Mode, ModelConfig, RunEvent, RunSummary, Session, SessionSummary, ToolCall, Role, UsageStats,
@@ -290,6 +291,20 @@ export interface ForgeApi {
     info?(o: { sessionId?: string; cwd?: string }): Promise<VerifyProjectInfo>
   }
   notify: { test(): Promise<boolean> }
+  /** Welle 96: Sprechen statt tippen. Fehlt in aelteren Versionen und am Handy (dort hat die Tastatur ein Mikrofon). */
+  sprache?: {
+    stand(): Promise<SprachStand>
+    /** einzige Stelle, die Dateien aus dem Internet holt: nur nach Klick auf „Laden“ */
+    laden(): Promise<SprachStand>
+    abbrechen(): Promise<SprachStand>
+    loeschen(): Promise<SprachStand>
+    start(): Promise<SprachStart>
+    ton(id: number, samples: Float32Array): void
+    ende(o: { id: number; verwerfen?: boolean }): Promise<string>
+    mikro(): Promise<MikroStatus>
+    mikroOeffnen(): Promise<boolean>
+    onEreignis(cb: (e: SprachEreignis) => void): () => void
+  }
   // ---- Welle 19: unabhaengiger Pruefer (Knopf unter der Fertig-Karte, Frage bei "mehrdeutig", Vertrauensbericht) ----
   pruefer: {
     start(o: { sessionId: string; runId?: string }): Promise<{ ok: boolean; error?: string }>

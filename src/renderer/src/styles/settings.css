@@ -187,3 +187,7 @@ input[aria-invalid="true"] { border-color: var(--bad) !important; }
 .windata-ro { margin: 6px 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--bad); }
 .windata-adopt { align-self: flex-start; }
 @media (max-width: 1040px) { .row2 { grid-template-columns: 1fr; } }
+
+/* Welle 96: Pegelprobe des Mikrofons (Einstellungen → Allgemein → Sprechen) */
+.sprech-probe { height: 6px; overflow: hidden; border-radius: 3px; background: var(--hov); }
+.sprech-probe i { display: block; height: 100%; background: var(--live); transform: scaleX(0); transform-origin: left; transition: transform .1s linear; }

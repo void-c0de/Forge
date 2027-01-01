@@ -34,7 +34,12 @@ export interface E2eConfig {
   // optional (Welle 18): statt eines Agent-Laufs eine Oberflaechen-Pruefung ('autoscroll' = Mittelklick-Schnellscrollen)
   // 'offen' (Welle 74): Fenster nur oeffnen und offen lassen - scripts/leistung.mjs bedient es von aussen
   // 'vorschau' (Welle 74) = echte Seite im Seitenfenster, siehe e2e-vorschau.ts
-  probe?: 'autoscroll' | 'offen' | 'vorschau' | 'vorschau-rest' | 'vorschau-server' | 'vorschau-leistung' | 'vorschau-haenger'
+  // 'sprechen' (Welle 96) = echter Durchlauf mit Mikrofon aus einer Tondatei, siehe e2e-sprechen.ts
+  probe?: 'autoscroll' | 'offen' | 'vorschau' | 'vorschau-rest' | 'vorschau-server' | 'vorschau-leistung' | 'vorschau-haenger' | 'sprechen'
+  /** nur 'sprechen': Dienst auf diesem PC, der die Dateien ausliefert; Dauer der ersten Aufnahme; Fenstergroesse; am Ende loeschen */
+  sprechen?: { quelle?: string; sekunden?: number; groesse?: string; loeschen?: boolean; leerlauf?: boolean }
+  /** optional: Aussehen (z. B. theme: 'light' fuer Bilder der hellen Oberflaeche) */
+  ui?: Partial<typeof DEFAULT_SETTINGS.ui>
   /** nur 'vorschau-server': Befehl des Entwicklungsservers und die Stelle, auf die gezeigt wird */
   server?: { url: string; stelle: string }
 }
@@ -51,7 +56,8 @@ export function applyE2eSettings(): void {
   saveSettings({
     ...DEFAULT_SETTINGS,
     model: { ...DEFAULT_SETTINGS.model, ...(cfg.model ?? {}), baseUrl: cfg.baseUrl },
-    agent: { ...DEFAULT_SETTINGS.agent, ...(cfg.agent ?? {}) }
+    agent: { ...DEFAULT_SETTINGS.agent, ...(cfg.agent ?? {}) },
+    ui: { ...DEFAULT_SETTINGS.ui, ...(cfg.ui ?? {}) }
   })
 }
 
@@ -100,6 +106,7 @@ export async function runE2e(win: BrowserWindow): Promise<void> {
   if (cfg.probe === 'vorschau-haenger') return (await import('./e2e-vorschau-haenger')).runVorschauHaenger(win, cfg, finish)
   if (cfg.probe === 'vorschau') return (await import('./e2e-vorschau')).runVorschauProbe(win, cfg, finish)
   if (cfg.probe === 'autoscroll') return (await import('./e2e-autoscroll')).runAutoscrollProbe(win, finish)
+  if (cfg.probe === 'sprechen') return (await import('./e2e-sprechen')).runSprechenProbe(win, cfg, finish)
   try {
     if (cfg.seedMemory?.length) {
       const { memoryStore } = await import('./services')

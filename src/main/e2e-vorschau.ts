@@ -69,6 +69,7 @@ export async function runVorschauProbe(win: BrowserWindow, cfg: { cwd: string; s
         env: await f('/.env'), raus: await f('/..%2f..%2fgeheim.txt'), datei: await f('file:///etc/hostname'), popup: String(window.open('https://example.com/popup')),
         ws: await new Promise((ok) => { try { const w = new WebSocket('wss://example.com/'); w.onerror = () => ok('gesperrt'); w.onopen = () => ok('offen') } catch { ok('gesperrt') } }),
         kamera: await (navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'ja', (e) => e.name) : Promise.resolve('fehlt')),
+        mikrofon: await (navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'ja', (e) => e.name) : Promise.resolve('fehlt')), // Welle 96: nur Forge selbst darf ans Mikrofon
         melden: Notification.permission, alert: (() => { const t = Date.now(); alert('hallo'); return Date.now() - t < 500 })()
       }
     })()`)

@@ -42,6 +42,9 @@ import ChatBreite from './eingabe/ChatBreite'
 import Statuszeile from './eingabe/Statuszeile'
 import Textfeld from './eingabe/Textfeld'
 import { KopieKnopf, ModellMenue, ModusMenue, PlusMenue, SendeKnoepfe } from './eingabe/Menues'
+import { SprechKarte, SprechKnopf, SprechZeile } from './eingabe/Sprechen'
+import { meldeSprechFeld, useSprechen } from '../state/sprache'
+import { sprachEinsatz } from '../../../core/sprache'
 
 export { AttachmentChips, ImageThumb, PasteChips } from './eingabe/Anhaenge'
 export { SteerList, STEER_CANCEL_TIP, STEER_EDIT_TIP, STEER_NOW_TIP } from './eingabe/Wartend'
@@ -169,6 +172,23 @@ export default function Composer(): React.JSX.Element {
     setMenuClosedFor(null)
     setCaret(draft.length)
   }, [ort])
+
+  // ---- Welle 96: Sprechen statt tippen. Der erkannte Text kommt an die Schreibmarke (Markiertes wird ersetzt), vorhandener Text bleibt.
+  // Eingesetzt wird wie getippt (insertText): so nimmt Strg Z ihn in einem Schritt wieder heraus. Abgeschickt wird nie von selbst.
+  const spricht = useSprechen((s) => s.phase !== 'ruhe')
+  useEffect(() => meldeSprechFeld((erkannt) => {
+    const el = ta.current
+    if (!el) return
+    el.focus({ preventScroll: true })
+    const a = Math.min(el.selectionStart ?? el.value.length, el.value.length)
+    const b = Math.max(a, Math.min(el.selectionEnd ?? a, el.value.length))
+    const stueck = sprachEinsatz(el.value.slice(0, a), el.value.slice(b), erkannt)
+    if (!stueck) return
+    el.setSelectionRange(a, b)
+    let drin = false
+    try { drin = typeof document.execCommand === 'function' && document.execCommand('insertText', false, stueck) } catch { drin = false }
+    if (!drin) { setText(el.value.slice(0, a) + stueck + el.value.slice(b)); focusEnd(a + stueck.length) } // ohne insertText (Tests): direkt setzen
+  }), [setText]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Welle 14 Teil 3: Textdateien ziehen/einfuegen ----
   const [dragOver, setDragOver] = useState(false)
@@ -652,6 +672,7 @@ export default function Composer(): React.JSX.Element {
   return (
     <div className="composer">
       <Dock />
+      <SprechKarte />
       <div className={`box${dragOver ? ' drop' : ''}`} ref={boxRef}>
         <ChatBreite box={boxRef} />
         <Zitatkarten />
@@ -681,11 +702,16 @@ export default function Composer(): React.JSX.Element {
           onPaste={onPaste}
         />
         <div className="row">
-          <PlusMenue dateien={() => void pickFiles()} datei={() => zeichen('@')} befehle={() => zeichen('/')} hintergrund={submitBg} kannDatei={bereich.folders.length > 0} />
-          <ModusMenue />
-          <KopieKnopf />
-          <span className="sp" />
-          <ModellMenue />
+          {spricht ? <SprechZeile /> : (
+            <>
+              <PlusMenue dateien={() => void pickFiles()} datei={() => zeichen('@')} befehle={() => zeichen('/')} hintergrund={submitBg} kannDatei={bereich.folders.length > 0} />
+              <ModusMenue />
+              <KopieKnopf />
+              <span className="sp" />
+              <ModellMenue />
+            </>
+          )}
+          <SprechKnopf />
           <SendeKnoepfe laeuft={laeuft} hatText={!!text.trim() || zitate.length > 0 || attachments.length > 0} name={ziel?.knopf} senden={submit} jetzt={steerNowSubmit} einreihen={queueLater} stopp={() => void abortRun()} />
         </div>
       </div>

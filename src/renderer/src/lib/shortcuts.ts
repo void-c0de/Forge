@@ -11,7 +11,7 @@ export type ShortcutId =
   | 'palette' | 'shortcuts' | 'settings'
   | 'newChat' | 'searchInChat' | 'searchChats' | 'focusComposer' | 'prevChat' | 'nextChat' | 'navBack' | 'navForward'
   | 'sidebar' | 'sidePanel' | 'tree' | 'zeigen' | 'filesPanel' | 'terminalPanel' | 'changesPanel' | 'compact'
-  | 'abortRun' | 'cycleMode'
+  | 'abortRun' | 'cycleMode' | 'sprechen'
 
 export type ShortcutGroup = 'Allgemein' | 'Chats' | 'Ansicht' | 'Auftrag'
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['Allgemein', 'Chats', 'Ansicht', 'Auftrag']
@@ -47,7 +47,8 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'changesPanel', group: 'Ansicht', label: 'Änderungen des letzten Auftrags', def: 'Ctrl+Shift+D', hint: 'Welche Dateien der letzte Auftrag geändert hat – mit Vorschau und „Rückgängig“.' },
   { id: 'compact', group: 'Ansicht', label: 'Weniger Abstand ein/aus', def: '', hint: 'Weniger Abstand in Seitenleiste, Chat und Eingabefeld – mehr passt auf den Bildschirm. Standard: ohne Kürzel.' },
   { id: 'abortRun', group: 'Auftrag', label: 'Auftrag stoppen', def: 'Ctrl+.', hint: 'Stoppt den laufenden Auftrag dieses Chats (wie der Stopp-Knopf am Eingabefeld).' },
-  { id: 'cycleMode', group: 'Auftrag', label: 'Modus wechseln', def: 'Ctrl+Shift+M', hint: 'Auto → Nachfragen → Nur Befehle fragen → Plan → Auto. Gilt ab der nächsten Nachricht.' }
+  { id: 'cycleMode', group: 'Auftrag', label: 'Modus wechseln', def: 'Ctrl+Shift+M', hint: 'Auto → Nachfragen → Nur Befehle fragen → Plan → Auto. Gilt ab der nächsten Nachricht.' },
+  { id: 'sprechen', group: 'Auftrag', label: 'Sprechen statt tippen', def: 'Ctrl+Shift+Space', hint: 'Antippen startet die Aufnahme, noch einmal antippen schreibt den Text ins Eingabefeld. Gedrückt halten geht auch: Loslassen beendet. Esc verwirft.' }
 ]
 
 /** Feste Kuerzel (nicht aenderbar) - nur fuer die Uebersicht. keys = Anzeige-Text. */

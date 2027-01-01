@@ -32,6 +32,7 @@ import { registerRewindIpc } from './rewind'
 import { registerHooksIpc } from './hooks'
 import { registerChatSearchIpc } from './chat-search'
 import { registerNotifyIpc } from './notify'
+import { registerSpracheIpc } from './sprache-wire'
 import { registerLearnIpc } from './learn'
 import { registerDataDirIpc } from './datadir-ipc'
 import { registerWinDataIpc } from './windata-ipc'
@@ -80,6 +81,7 @@ export function registerIpc(): void {
   registerForkIpc()
   registerAutoWach() // Welle 87: Rechner wach, solange ein Auftrag rechnet
   registerNotifyIpc()
+  registerSpracheIpc() // Welle 96: Sprechen statt tippen
   // Welle 14 Teil 2: /init, globale Regeln, Zurueckspulen, Hunks im Aenderungspanel
   registerRulesIpc()
   registerRewindIpc()

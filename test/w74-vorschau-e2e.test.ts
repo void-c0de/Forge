@@ -77,6 +77,7 @@ describe.skipIf(!anzeige)('Vorschau in der echten App', () => {
     expect(r.seite).toMatchObject({ node: 'undefinedundefinedundefined', forge: 'undefined', electron: 'undefined', eltern: true, zeiger: 'undefined', draussen: 'gesperrt', heimnetz: 'gesperrt', env: '403', datei: 'gesperrt', popup: 'null', ws: 'gesperrt', alert: true })
     expect(r.seite.raus).toMatch(/^4/)
     expect(r.seite.kamera).not.toBe('ja')
+    expect(r.seite.mikrofon).not.toBe('ja') // Welle 96
     expect(r.seite.melden).not.toBe('granted')
     expect(r.gesperrt.bleibt).toBe(true)
     expect(r.gesperrt.zeile).toContain('example.com')

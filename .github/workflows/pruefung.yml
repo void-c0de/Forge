@@ -6,6 +6,11 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      sprache:
+        description: Spracherkennung echt unter Windows pruefen (laedt rund 683 MB)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,4 +50,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npx vitest run test/w86- test/w87- test/w88- test/w89- test/w90- test/w91- test/w92- test/w93- test/w95- test/welle15-platform-win.test.ts
+      - run: npx vitest run test/w86- test/w87- test/w88- test/w89- test/w90- test/w91- test/w92- test/w93- test/w95- test/w96- test/welle15-platform-win.test.ts
+  # Welle 96: laedt Bibliothek und Modell wirklich und laesst den Arbeiter (Electron-utilityProcess) einen oeffentlichen Testsatz erkennen.
+  # Sagt nichts ueber Virenscanner auf dem eigenen PC und echte Mikrofone. Nur auf Wunsch (Schalter "sprache").
+  sprache:
+    if: ${{ inputs.sprache }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx electron-vite build
+      - name: Laden, pruefen, erkennen
+        env:
+          FORGE_SPRACHE_ECHT: '1'
+        run: npx vitest run test/w96-sprache-echt.test.ts
