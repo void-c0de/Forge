@@ -237,6 +237,19 @@ const api = {
     onChanged: subscribe(IPC.PRUEFER_CHANGED)
   },
   notify: { test: () => invoke(IPC.NOTIFY_TEST) },
+  // Welle 96: Sprechen statt tippen (nur lokale Fenster). Ton geht als Nachricht ohne Antwort hinueber, alle 100 ms ein Stueck.
+  sprache: {
+    stand: () => invoke(IPC.SPRACHE_STAND),
+    laden: () => invoke(IPC.SPRACHE_LADEN),
+    abbrechen: () => invoke(IPC.SPRACHE_ABBRECHEN),
+    loeschen: () => invoke(IPC.SPRACHE_LOESCHEN),
+    start: () => invoke(IPC.SPRACHE_START),
+    ton: (id: number, samples: Float32Array) => ipcRenderer.send(IPC.SPRACHE_TON, id, samples),
+    ende: (o: unknown) => invoke(IPC.SPRACHE_ENDE, o),
+    mikro: () => invoke(IPC.SPRACHE_MIKRO),
+    mikroOeffnen: () => invoke(IPC.SPRACHE_MIKRO_OEFFNEN),
+    onEreignis: subscribe(IPC.SPRACHE_EREIGNIS)
+  },
   dataDir: {
     info: () => invoke(IPC.DATADIR_INFO),
     pick: () => invoke(IPC.DATADIR_PICK),

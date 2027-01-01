@@ -267,7 +267,18 @@ export const IPC = {
   BG_TASK_STEP: 'bgTask:step', // Welle 74: invoke({ runId, callId }) -> { ok, id?, error? } (nur diesen laufenden Befehl)
   BG_TASK_OUTPUT: 'bgTask:output', // Welle 74: invoke({ id, zusehen }) -> string (bisherige Ausgabe; zusehen = Neues als Ereignis schicken)
   BG_TASK_OUTPUT_ADDED: 'bgTask:outputAdded', // main -> renderer, payload: { id, text } (gebuendelt, nur waehrend zusehen)
-  BG_TASKS_CHANGED: 'bgTask:changed' // main -> renderer, payload: BgTaskInfo[]
+  BG_TASKS_CHANGED: 'bgTask:changed', // main -> renderer, payload: BgTaskInfo[]
+  // ---- Welle 96: Sprechen statt tippen (src/main/sprache-wire.ts) - nur lokale Fenster, NICHT ueber Fernzugriff freigegeben ----
+  SPRACHE_STAND: 'sprache:stand', // invoke() -> SprachStand (geladen? wie viel? keine Anfrage ins Netz)
+  SPRACHE_LADEN: 'sprache:laden', // invoke() -> SprachStand (Klick auf „Laden“: einzige Stelle, die Dateien holt; Fortschritt als Ereignis)
+  SPRACHE_ABBRECHEN: 'sprache:abbrechen', // invoke() -> SprachStand (anhalten; das Geladene bleibt zum Fortsetzen)
+  SPRACHE_LOESCHEN: 'sprache:loeschen', // invoke() -> SprachStand (Ordner <Datenordner>/sprache entfernen)
+  SPRACHE_START: 'sprache:start', // invoke() -> SprachStart (Aufnahme beginnt; startet den Arbeiter, falls noetig)
+  SPRACHE_TON: 'sprache:ton', // send(id, Float32Array) Fenster -> main: ein Stueck Ton (16 kHz, ein Kanal), nur im Arbeitsspeicher
+  SPRACHE_ENDE: 'sprache:ende', // invoke({ id, verwerfen? }) -> string (ganzer Text; '' nach Verwerfen)
+  SPRACHE_MIKRO: 'sprache:mikro', // invoke() -> MikroStatus (sperrt das System das Mikrofon?)
+  SPRACHE_MIKRO_OEFFNEN: 'sprache:mikroOeffnen', // invoke() -> boolean (Windows: Datenschutz-Einstellungen des Mikrofons oeffnen)
+  SPRACHE_EREIGNIS: 'sprache:ereignis' // main -> das aufnehmende Fenster, payload: SprachEreignis
 } as const
 
 /** Kanaele, nach denen sich die Sitzungsliste auf allen Geraeten aendert. */

@@ -2846,3 +2846,93 @@ wurde der Anfang eines neuen Chats nur, während der Benutzer tippt (`RUN_PREWAR
   samt Dateien, `test/welle14b-core.test.ts`, `test/welle20.test.ts`, `test/welle27-cache.test.ts`, `test/welle43-pruefbefehl.test.ts`,
   `test/stages.test.ts`, `test/e2e-mock.test.ts`, `test/e2e-electron.test.ts`, `test/forge-json-verify.test.ts`, `test/linux-port.test.ts`,
   `test/project-memory.test.ts` und die Aufrufe von `buildSystemPrompt` in weiteren Tests.
+
+## Welle 96 – Sprechen statt tippen
+
+Mikro-Knopf am Eingabefeld: sprechen, der Text steht danach im Feld, abgeschickt wird von Hand. Alles rechnet auf dem Prozessor dieses PCs,
+die Grafikkarte bleibt dem Sprachmodell, die Aufnahme verlässt den PC nie. Ein Gesprächsmodus (zuhören, vorlesen) ist nicht Teil dieser
+Welle; die Sprechpausen-Erkennung und der eigene Prozess sind so gebaut, dass er darauf aufsetzen kann.
+
+- **Erkenner:** Parakeet TDT 0.6b v3 (int8) über die fertige Bibliothek sherpa-onnx 2.0.4 (`sherpa-onnx.node`, N-API; Forge ruft sie
+  direkt, ohne die JavaScript-Hülle des Pakets) und Silero VAD. Deutsch, Englisch und gemischte Sätze erkennt das Modell selbst, eine
+  Sprachwahl gibt es darum nicht. Vergleich der Kandidaten und Messungen: `scripts/sprache-messung/`.
+- **Was geladen wird (`core/sprache.ts`, `SPRACH_DATEIEN`):** feste Liste mit Adresse, Größe und SHA-256 je Datei. Modell von
+  huggingface.co (feste Revision), Bibliothek aus registry.npmjs.org (`sherpa-onnx-win-x64` bzw. `-linux-x64`, 2.0.4). Windows 683 MB,
+  Linux 685 MB. Nur Windows und Linux auf x64; sonst sagt Forge, dass es die Spracherkennung dort nicht gibt.
+- **Laden (`main/sprache-laden.ts`):** nur nach Klick auf „Laden“ (Karte am Eingabefeld oder Einstellungen); vorher geht keine Anfrage
+  hinaus. In `<Datei>.teil` schreiben, Größe und SHA-256 prüfen, erst dann umbenennen. Abbruch oder „Anhalten“ lässt das Geladene liegen,
+  „Weiter laden“ setzt mit `Range` fort (kann der Server das nicht: von vorn). Das `.tgz` der Bibliothek wird mit `zlib` und einem kleinen
+  eigenen tar-Leser ausgepackt: nur die erwarteten Dateinamen, jede nochmals gegen Größe und SHA-256, kein Pfad aus dem Archiv wird
+  benutzt. Fehler als Satz: kein Platz (vorab geprüft und `ENOSPC`), keine Verbindung, Server lehnt ab (429 eigens), Verbindung hängt
+  (45 s ohne Daten oder ohne Antwort), Prüfsumme falsch (Datei verworfen), keine Schreibrechte.
+  Ablage `<Datenordner>/sprache/` (`bib-win-x64/` bzw. `bib-linux-x64/`, `parakeet/`, `vad/`); gehört nicht zur Datensicherung
+  (`BACKUP_DIRS`). Löschen in den Einstellungen, mit Größe. Diese Anfragen sind eine weitere Ausnahme zu „keine Cloud-Aufrufe“
+  (CLAUDE.md Regel 5 nennt sie noch nicht; dort nachzutragen).
+- **Eigener Prozess (`main/sprache-arbeiter.ts`, `core/sprache-erkenner.ts`, `main/sprache-wire.ts`):** Electron-`utilityProcess`
+  „Forge Spracherkennung“, im Build `out/main/sprache-arbeiter.js`. Er entsteht erst mit der ersten Aufnahme (nie beim Start von Forge),
+  lädt die Bibliothek mit vollem Pfad aus ihrem Ordner, hält das Modell im Speicher (rund 0,9 GB), endet nach 5 Minuten ohne Aufnahme
+  (`SPRACH_LEERLAUF_MS`) und mit Forge. Verständigung nur über Nachrichten (`AnArbeiter`/`VomArbeiter`), kein Netzwerk-Dienst,
+  `stdio: 'ignore'`. Vor dem ersten Start je Programmlauf hält Forge die Bibliothek gegen ihre Prüfsummen (`bibliothekOk`); ist sie
+  verändert, wird sie entfernt und muss neu geladen werden. Stürzt der Arbeiter ab, endet die Aufnahme mit einer Meldung.
+  Rechenfäden: `sprachKerne` = höchstens 2, nie mehr als die Hälfte der Kerne (gemessen: 1 Faden 0,141, 2 Fäden 0,077, 4 Fäden 0,086
+  Rechenzeit je Sekunde Ton; mehr als zwei bringen nichts, der Rest bleibt dem Sprachmodell).
+- **Ton:** Das Fenster nimmt mit `getUserMedia` und einem AudioWorklet auf (`renderer/public/sprache-worklet.js`, `lib/mikro.ts`):
+  16 kHz, ein Kanal, Stücke von 100 ms, Pegelangleich an, Rauschfilter und Echo-Unterdrückung aus. Die Stücke gehen als Nachricht an
+  den Hauptprozess (`sprache:ton`) und von dort an den Arbeiter. Ton liegt nur im Arbeitsspeicher: keine Datei, kein `MediaRecorder`,
+  kein Protokoll. Der Arbeiter teilt an Sprechpausen (ab 0,4 s, längstes Stück 25 s) und erkennt Abschnitt für Abschnitt; so bleibt der
+  Speicher auch bei Minuten langen Aufnahmen klein, und der Text erscheint schon beim Sprechen. Jeder Abschnitt bekommt 0,25 s Vorlauf
+  aus einem Ringspeicher (`VORLAUF_SEK`): ohne ihn fehlte bei leisen Anfängen das erste Wort („Button soll grün sein“ statt „Der Button
+  soll grün sein“, gemessen im echten Durchlauf).
+- **Mikrofon-Freigabe (`main/sprache-rechte.ts`, `bewacheMikrofon`):** Die Sitzung des Forge-Fensters bekommt eine Regel: Das Recht
+  „media“ gibt es nur für ein Fenster mit der Oberfläche von Forge, nur für den obersten Rahmen, nur für die eigene Seite und nur für Ton
+  (nie Kamera). Andere Rechte dieser Sitzung bleiben wie bisher. Vorschau, Seite fürs Handy und Prüf-Fenster laufen in eigenen Sitzungen,
+  die weiter alles ablehnen. Sperrt das System das Mikrofon, steht in der Hinweiszeile, wo man es einschaltet (Windows: „Datenschutz und
+  Sicherheit“, „Mikrofon“; Knopf „Windows-Einstellungen öffnen“ → `ms-settings:privacy-microphone`).
+- **Kanäle (`core/ipc-channels.ts`, nur lokale Fenster, nicht in `ALLOWED_CALLS`/`FORWARD_EVENTS` des Fernzugriffs):** `sprache:stand`,
+  `sprache:laden`, `sprache:abbrechen`, `sprache:loeschen`, `sprache:start`, `sprache:ton` (send), `sprache:ende`, `sprache:mikro`,
+  `sprache:mikroOeffnen`, Ereignis `sprache:ereignis` (`SprachEreignis`: Stand, Abschnitt, Ausfall, Beenden) nur an Forge-Fenster.
+  Preload: `window.forge.sprache` (optional im Typ `ForgeApi`).
+- **Oberfläche (`components/eingabe/Sprechen.tsx`, `state/sprache.ts`, `.sprech*` in `styles/composer.css`):**
+  - Knopf „Sprechen“ (Symbol `mic`) zwischen Modell und „Senden“. Klick startet, zweiter Klick beendet; läuft eine Aufnahme, trägt er
+    die Signalfarbe. Geht auch während eines Auftrags (der Text wird dann ein Hinweis an den laufenden Auftrag).
+  - Während der Aufnahme stehen anstelle von „+“, Modus und Modell in derselben Zeile: Pegel (fünf Balken, nur `transform`), Zeit,
+    das zuletzt Erkannte, „Verwerfen“, „Fertig“. Die Zeile wird nicht höher, „Senden“ bzw. „Stoppen“ bleiben. Der Pegel wird vom Ton
+    getrieben (zehnmal je Sekunde, während das Modell rechnet zweimal), die Uhr schreibt am React-Baum vorbei; ohne Aufnahme läuft kein
+    Zeitgeber. Esc verwirft; wer schon länger als 5 s gesprochen hat, kann das acht Sekunden lang zurücknehmen („Doch einsetzen“).
+  - Danach kurz „Schreibt auf …“, dann wird der Text wie getippt an der Schreibmarke eingesetzt (`insertText`; Markiertes wird ersetzt,
+    Abstände nach `sprachEinsatz`). Vorhandener Text bleibt, Strg Z nimmt das Eingesetzte in einem Schritt heraus. Nie wird von selbst
+    abgeschickt. Ist nichts erkannt, steht ein Hinweis da statt leerem Text.
+  - Erstes Mal: Karte über dem Feld „Spracherkennung laden? Einmalig rund 683 MB. Danach läuft alles auf deinem PC, deine Stimme
+    verlässt ihn nie.“ mit „Laden“ und „Abbrechen“; beim Laden Fortschritt (Balken, „… von 683 MB“) und „Anhalten“, danach „Weiter
+    laden“; Fehler in der Karte mit „Noch einmal versuchen“. Ist alles da, verschwindet die Karte mit einem Hinweis; die Aufnahme
+    beginnt nicht von selbst.
+  - Tastenkürzel `sprechen` (Standard Strg Umschalt Leertaste, einstellbar wie alle): antippen schaltet um, länger als 0,45 s gedrückt
+    halten nimmt auf, bis man loslässt. Aus Einstellungen oder Gedächtnis heraus führt es zurück zum Chat.
+- **Einstellungen → Allgemein → Erweitert → Sprechen (`components/einstellungen/Sprechen.tsx`):** „Mikrofon“ (Auswahl, „Ausprobieren“ zeigt den
+  Pegel und schließt sich nach 20 s; die Wahl liegt im Fenster, nicht in `settings.json`, weil die Kennung nur auf diesem System gilt)
+  und „Spracherkennung“ (geladen mit Größe und „Löschen“, sonst „Laden“ bzw. „Weiter laden“, Fortschritt, „Anhalten“; unter „Mehr“
+  die Namensnennung: Parakeet von NVIDIA, CC-BY-4.0, sherpa-onnx, ONNX Runtime, Silero VAD).
+- **Kleine Patches:** Die Hülle bleibt gleich (`node scripts/huelle.mjs` = `516ab4da5c178664`): keine neue Abhängigkeit, nichts in
+  `build/` oder `electron-builder.yml`; der Arbeiter steckt wie der übrige Code in `app.asar`, Bibliothek und Modell liegen im
+  Datenordner.
+- **Handy-App:** kein Code geändert (die Tastatur hat ein Mikrofon). Die gemeinsame Liste „Was kann Forge?“ (`lib/features.ts`) hat den
+  Eintrag „Sprechen statt tippen“ bekommen; die App zeigt ihn beim nächsten Bau mit dem Hinweis „am PC“.
+- **Tests:** `test/w96-sprache-kern.test.ts` (Liste, Einsetzen, Erkenner und Arbeiter mit Schein-Bibliothek),
+  `test/w96-sprache-laden.test.ts` (Laden gegen einen Dienst auf diesem PC), `test/w96-mikrofon-rechte.test.ts`,
+  `test/w96-sprechen-ui.test.tsx` (Oberfläche mit Schein-Erkenner `state/mockSprache.ts` und Schein-Mikrofon); die Vorschau-Prüfung
+  (`test/w74-vorschau-e2e.test.ts`) fragt zusätzlich nach dem Mikrofon. Echter Durchlauf mit echter Bibliothek und echtem Modell,
+  Mikrofon aus einer Tondatei, nicht Teil der Testreihe: `node scripts/sprache-echt.mjs` (Probe `sprechen` in `main/e2e-sprechen.ts`).
+- **Nie unsichtbar aufnehmen (Gegenprobe):** Eine Aufnahme läuft nur, solange man ihre Zeile sieht. Aus Einstellungen oder Gedächtnis
+  gestartet, geht Forge zuerst zurück zum Chat. Wer während der Aufnahme Einstellungen oder Gedächtnis öffnet, beendet sie; der Text
+  wartet im Eingabefeld, ein Hinweis sagt es. Wird das Fenster versteckt (Schließen ins Infofeld, Ereignis `beenden`), endet sie
+  ebenso. Minimieren und ein Chatwechsel beenden sie nicht: Der Text kommt in das Feld, das man dann vor sich hat.
+- **Ausfälle (Gegenprobe):** Wird das Mikrofon abgezogen (`ended` am Ton-Strom), endet die Aufnahme mit einem Satz, das bis dahin
+  Gesagte steht im Feld. Fällt der Erkenner aus, während das Mikrofon noch aufgeht (Bibliothek lässt sich nicht laden), wird die
+  Meldung nicht mehr verschluckt und das Mikrofon gleich wieder geschlossen. Die Meldung nennt den Grund des Systems in Klammern
+  (`startFehlerText`, höchstens 200 Zeichen, ohne die von sherpa-onnx angehängte Einstellung).
+- **Echt unter Windows (von Hand):** Job `sprache` in `.github/workflows/pruefung.yml` (nur mit dem Schalter „sprache“) baut, lädt mit dem echten Lader die
+  rund 683 MB, prüft sie und lässt `scripts/sprache-probe.cjs` den Arbeiter als `utilityProcess` einen öffentlichen Testsatz erkennen
+  (`test/w96-sprache-echt.test.ts`, läuft nur mit `FORGE_SPRACHE_ECHT=1`; unter Linux hier grün).
+- **Offen, nur unter Windows prüfbar:** Laden der Windows-Bibliothek im `utilityProcess` (hier lief die Linux-Fassung), Verhalten von
+  Virenscanner und SmartScreen bei den nachgeladenen DLLs, die Sperre des Mikrofons in den Windows-Datenschutz-Einstellungen, echte
+  Mikrofone und echte Sprecher.

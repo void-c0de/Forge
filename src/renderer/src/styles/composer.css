@@ -52,6 +52,23 @@
 .go-doppel .go { margin: 0; }
 .go-doppel .go:not(:last-child) { border-radius: 9px 0 0 9px; }
 .go-mehr { display: grid; place-items: center; width: 22px; height: 32px; border-radius: 0 9px 9px 0; background: var(--ink); color: var(--bg); border-left: 1px solid var(--ink3); }
+/* Welle 96: Sprechen statt tippen. Der Knopf steht neben „Senden“; laeuft eine Aufnahme, traegt er die Signalfarbe (dort arbeitet etwas). */
+.ib.mikro:disabled { opacity: .45; cursor: default; }
+.ib.mikro.an, .ib.mikro.an:hover { color: var(--live); }
+/* Zeile waehrend der Aufnahme: steht anstelle von „+“, Modus und Modell, gleiche Hoehe - nichts verschiebt sich */
+.sprech { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 32px; padding-left: 12px; color: var(--ink2); }
+.sprech-pegel { display: inline-flex; flex: none; align-items: center; gap: 3px; height: 18px; }
+.sprech-pegel i { display: block; width: 3px; height: 18px; border-radius: 2px; background: var(--live); transform: scaleY(.18); transition: transform .1s linear; }
+.sprech-zeit { flex: none; min-width: 2.6em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sprech-text { flex: 1; min-width: 0; overflow: hidden; color: var(--ink3); font-size: var(--fs-13); white-space: nowrap; text-overflow: ellipsis; }
+.sprech .sbtn { height: 28px; }
+/* „Fertig“ ist der Hauptknopf der Zeile; zwei Klassen, damit die Grundfarbe von .sbtn weiter unten nicht gewinnt */
+.sprech .sprech-fertig { background: var(--ink); color: var(--bg); }
+.sprech .sprech-fertig:hover:not(:disabled) { background: var(--ink2); }
+/* Karte beim ersten Mal */
+.sprech-karte .sprech-fehler { color: var(--bad); }
+.sprech-balken { height: 4px; margin: 0 0 10px; overflow: hidden; border-radius: 2px; background: var(--hov); }
+.sprech-balken i { display: block; height: 100%; background: var(--live); transform-origin: left; transition: transform .2s linear; }
 .modell-menue { min-width: 236px; }
 .modell-menue .sbtn { margin-top: 6px; }
 .mi-text.fehler > :first-child { color: var(--bad); }
@@ -257,5 +274,5 @@ pre.et-mehr { margin-left: 44px; margin-right: 14px; }
 
 /* Schmal: Vorschau daneben, kleines Fenster */
 .composer { container-type: inline-size; }
-@container (max-width: 520px) { .pl .dim, .wart-stand { display: none; } .ao { flex-wrap: wrap; gap: 0 14px; } }
+@container (max-width: 520px) { .pl .dim, .wart-stand, .sprech-text { display: none; } .sprech-zeit { flex: 1; } .ao { flex-wrap: wrap; gap: 0 14px; } }
 @container (max-width: 400px) { .stat button { padding: 0 5px; } .pl { padding: 0 6px; gap: 5px; } .stg-zeile { gap: 8px; } .stg-seg { gap: 2px; } .stg-seg i { width: 8px; } .stg-seg.viele i { width: 4px; } }
