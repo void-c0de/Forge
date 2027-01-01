@@ -386,7 +386,7 @@ describe('knowledgePromptBlock (Welle 85: nur Pflichtsatz und Namensliste)', () 
     expect(KNOWLEDGE_PROMPT_RULE).toContain('optional')
     expect(KNOWLEDGE_PROMPT_RULE).toContain('erwähne sie nicht')
     expect(gesucht).toBe(0)
-    const sys = buildSystemPrompt(dir, null, '', block)
+    const sys = buildSystemPrompt(block)
     expect(sys.trimEnd().endsWith(block)).toBe(true)
   })
 

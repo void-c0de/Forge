@@ -217,7 +217,9 @@ describe('Agent-Schleife', () => {
     await done
     // plan: lesen + Internet, nie schreiben/ausfuehren (PLAN-W2 3.6) - durchgesetzt beim Aufruf (test/w72a-plan-sperre.test.ts)
     expect(srv.requests[0].body.tools!.map((t) => t.function.name)).toEqual(ALL_TOOLS.map((t) => t.name))
-    const [sys, user] = srv.requests[0].body.messages! as { content: string }[]
+    // Welle 95: zwischen Systemprompt und Nachricht steht einmal je Chat „[Harness] Projekt …“ (Ordner, Prüfbefehl)
+    const [sys, projekt, user] = srv.requests[0].body.messages! as { content: string }[]
+    expect(projekt!.content.startsWith('[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:')).toBe(true)
     expect(sys!.content).not.toContain('nummerierten Plan')
     expect(user!.content).toContain('[Harness] Modus: plan (nur lesen). Ändern, Befehle und verify sind gesperrt. Beantworte die Frage oder schreib einen nummerierten Plan.')
     expect(doneEv(events)).toMatchObject({ status: 'success' })

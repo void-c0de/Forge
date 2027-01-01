@@ -43,7 +43,7 @@ export interface StandSpeicher {
 const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 const slash = (p: string): string => p.split(sep).join('/')
 
-/** Tatsache, warum der letzte Auftrag nicht abschloss - für „Zuletzt nicht abgeschlossen (…)“. */
+/** Tatsache, warum der letzte Auftrag nicht abschloss - für „Damals nicht abgeschlossen (…)“. */
 export function endeTatsache(l: Pick<StandLauf, 'status' | 'endReason' | 'pruefung'>): string | undefined {
   if (l.status === 'success') return undefined
   if (l.status === 'aborted') return 'abgebrochen'

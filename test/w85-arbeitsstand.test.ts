@@ -59,7 +59,7 @@ describe('Welle 85: Arbeitsstand schreiben (rein, nur Tatsachen)', () => {
       'Stand: Suche nach Namen geht, Filter nach Zutaten fehlt noch. (2 Dateien)',
       'Dateien: src/suche.tsx, src/liste.tsx',
       'Start: npm run dev · Prüfung: npm test, grün',
-      'Offen: Filter nach Zutaten; Login',
+      'Damals offen: Filter nach Zutaten; Login',
       'Behoben: „TypeError: rezepte is undefined“ → src/liste.tsx'
     ])
     // im Überblick eines ANDEREN Chats desselben Ordners steht die Arbeit, im eigenen nicht
@@ -133,7 +133,7 @@ describe('Welle 85: Arbeitsstand schreiben (rein, nur Tatsachen)', () => {
       expect(endeTatsache({ status: 'success', ...mehr } as StandLauf)).toBe(tatsache)
       schreibeArbeitsstand(store, lauf({ ...mehr, standText: undefined, dateien: ['src/suche.tsx'], am: tag(28) }))
       expect(store.get(p.id)!.stand).toMatchObject({ ende: tatsache, ergebnisse: [{ text: 'Suche nach Namen geht, Filter nach Zutaten fehlt noch.', n: 2 }] })
-      expect(leseGedaechtnis(store.list(), p.id).output).toContain(`Zuletzt nicht abgeschlossen (${tatsache})`)
+      expect(leseGedaechtnis(store.list(), p.id).output).toContain(`Damals nicht abgeschlossen (${tatsache})`)
     }
     // der nächste abgeschlossene Auftrag räumt den Vermerk weg
     schreibeArbeitsstand(store, lauf({ dateien: ['src/suche.tsx'], standText: 'Jetzt geht alles.', am: tag(29) }))

@@ -224,7 +224,9 @@ describe('ganze Läufe', () => {
     await srv!.close()
     await lauf([lies, FERTIG], { messages: r.verlauf, userInput: 'weiter' })
     const rollen = (srv!.requests[0]!.body.messages as { role: string }[]).map((m) => m.role)
-    expect(rollen.filter((x, i) => i && x === rollen[i - 1])).toEqual([])
+    // Welle 95: einzige Ausnahme ist wie in jedem Chat die Nachricht „[Harness] Projekt …“ direkt vor der ersten Nachricht
+    expect(rollen.slice(0, 3)).toEqual(['system', 'user', 'user'])
+    expect(rollen.filter((x, i) => i > 2 && x === rollen[i - 1])).toEqual([])
   })
   it('ein gelungener Schritt dazwischen setzt den Zähler zurück', async () => {
     const r = await lauf([schleife(), schleife('Ich schaue nach, die Zeile fehlt noch immer. '), lies, schleife('Ich suche weiter, es klappt so nicht recht. '), schleife('Ich lese noch einmal, ich komme nicht voran. '), { toolCalls: [{ name: 'write_file', arguments: { path: 'a.txt', content: 'eins\nzwei\n' } }] }, schleife('Jetzt ist es drin. '), FERTIG])

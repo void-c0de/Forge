@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readProjectMemory, appendLearned, projectMemoryBlock, PROJECT_MEMORY_MAX_LEARNED } from '@core/memory/project'
-import { buildSystemPrompt } from '@core/prompts/system'
+import { buildProjektBlock, buildSystemPrompt } from '@core/prompts/system'
 import { PROJECT_MEMORY_LEARNED_HEADING } from '@core/types'
 
 let cwd: string
@@ -49,10 +49,11 @@ describe('Projektgedaechtnis', () => {
     expect(t).toContain('(gekürzt)')
   })
 
-  it('Systemprompt: Block nach dem Lernspeicher', () => {
-    const p = buildSystemPrompt('C:/p', 'npm test', '- Regel A', '', { projectMemory: projectMemoryBlock('Build: make $1') })
+  it('Welle 95: der Block steht in „[Harness] Projekt …“ (nicht mehr im Systemprompt), hinter Ordner und Prüfbefehl', () => {
+    const p = buildProjektBlock('C:/p', 'npm test', { projectMemory: projectMemoryBlock('Build: make $1') })
     expect(p).toContain('Projektgedächtnis (FORGE.md')
     expect(p).toContain('Build: make $1')
-    expect(p.indexOf('Regel A')).toBeLessThan(p.indexOf('Projektgedächtnis'))
+    expect(p.indexOf('Prüfbefehl: npm test')).toBeLessThan(p.indexOf('Projektgedächtnis'))
+    expect(buildSystemPrompt()).not.toContain('Projektgedächtnis')
   })
 })

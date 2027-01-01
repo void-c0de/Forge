@@ -53,9 +53,10 @@ describe('E2E Mock', () => {
     // Kontextfenster wurde aus /props gelesen
     const stats = events.find((e) => e.type === 'context_stats') as Extract<RunEvent, { type: 'context_stats' }>
     expect(stats.stats.contextWindow).toBe(98304)
-    // Systemprompt enthaelt den Pruefbefehl
+    // Welle 95: der Pruefbefehl steht in „[Harness] Projekt …“ direkt vor der ersten Nachricht (nicht mehr im Systemprompt)
     const sys = srv.requests[0].body.messages![0] as { content: string }
-    expect(sys.content).toContain('node check.js')
+    expect(sys.content).not.toContain('node check.js')
+    expect((srv.requests[0].body.messages![1] as { content: string }).content).toContain('\nPrüfbefehl: node check.js')
     // Reasoning wird nicht zurueckgesendet
     expect(JSON.stringify(srv.requests[1].body.messages)).not.toContain('Erst lesen.')
   })

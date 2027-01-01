@@ -83,10 +83,12 @@ describe('Etappen (set_tasks)', () => {
     // Request 0: set_tasks-Runde. Welle 30 Punkt 6: Etappe 1 setzt den Verlauf fort (system, Aufgabe, set_tasks-Runde) und haengt
     // den Etappen-Hinweis an - Runde N ist Praefix von Runde N+1, auch ueber den Etappenwechsel. Der erste Hinweis folgt direkt
     // auf das (noch nie gesendete) set_tasks-Ergebnis und haengt sich wie jeder Harness-Hinweis daran (Welle 20)
-    expect(roles(1)).toEqual(['system', 'user', 'assistant', 'tool'])
+    // Welle 95: vor der Aufgabe steht einmal je Chat „[Harness] Projekt …“ (Ordner, Prüfbefehl, Regeln) als eigene Nachricht
+    expect(roles(1)).toEqual(['system', 'user', 'user', 'assistant', 'tool'])
     const r1 = srv.requests[1].body.messages as { content: string }[]
-    expect(r1[1].content).toBe('Baue Parser und Tests.')
-    const hint1 = r1[3].content.slice(r1[3].content.indexOf(HARNESS_STAGE_PREFIX))
+    expect(r1[1].content).toContain('[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:')
+    expect(r1[2].content).toBe('Baue Parser und Tests.')
+    const hint1 = r1[4].content.slice(r1[4].content.indexOf(HARNESS_STAGE_PREFIX))
     expect(hint1.startsWith(`${HARNESS_STAGE_PREFIX} 1/2: Parser anlegen`)).toBe(true)
     expect(hint1).toContain('Dateien: parser.txt')
     expect(hint1).toContain('Erledigte Etappen: keine')

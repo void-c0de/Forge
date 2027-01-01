@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { ForgeAgent, originalTaskFrom, resumedTodoList } from '../src/core/agent'
 import { parseDirectives, directiveSpans } from '../src/core/prompts/directive-patterns'
 import { updateCommandOf } from '../src/main/runs'
-import type { ChatMessage, CustomKeywordRule, KnowledgeApi, RunEvent, RunOptions } from '../src/core/types'
+import { NO_VERIFY_PROMPT, type ChatMessage, type CustomKeywordRule, type KnowledgeApi, type RunEvent, type RunOptions } from '../src/core/types'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
 
 let srv: MockServer | null = null
@@ -53,6 +53,7 @@ describe('Welle 85: kein Satz des Benutzers wird gedeutet', () => {
     srv = await startMockServer([])
     const agent = new ForgeAgent()
     const felder = new Set<string>()
+    const PROJEKT = `[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:\nOrdner: ${cwd}\nPrüfbefehl: ${NO_VERIFY_PROMPT}`
     let nr = 0
     for (const satz of SAETZE) {
       // jeder Satz in einem eigenen Chat: erst ein Werkzeug (früher bei Gruß/Wissensfrage/„stopp“ abgelehnt), dann die Antwort
@@ -66,7 +67,8 @@ describe('Welle 85: kein Satz des Benutzers wird gedeutet', () => {
       expect(events.filter((e) => e.type === 'tool_result' && !e.ok), satz).toEqual([])
       expect(events.some((e) => e.type === 'tool_result' && e.ok), satz).toBe(true)
       const erste = srv.requests[vorher]!.body as { messages: { role: string; content: unknown }[]; chat_template_kwargs?: unknown; reasoning_effort?: unknown }
-      expect(erste.messages.filter((m) => m.role === 'user').map((m) => m.content), satz).toEqual([satz])
+      // Welle 95: davor einmal je Chat die Nachricht „[Harness] Projekt …“ - für jeden Satz dieselbe
+      expect(erste.messages.filter((m) => m.role === 'user').map((m) => m.content), satz).toEqual([PROJEKT, satz])
       felder.add(JSON.stringify([erste.chat_template_kwargs ?? null, erste.reasoning_effort ?? null]))
       expect(events.some((e) => e.type === 'done' && e.status === 'success'), satz).toBe(true)
     }

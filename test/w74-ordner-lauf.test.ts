@@ -192,13 +192,15 @@ describe('Frage statt „Pfad außerhalb des Projekts“', () => {
 })
 
 describe('Ordner kosten keine Token und kein Neu-Einlesen', () => {
-  it('neuer Chat: die Ordner stehen im festen Anfang; dazu, Recht, weg im laufenden Chat: nur ein Hinweis am Ende', async () => {
+  it('neuer Chat: die Ordner stehen einmal in „[Harness] Projekt …“ vor der ersten Nachricht (Welle 95, vorher im festen Anfang); dazu, Recht, weg im laufenden Chat: nur ein Hinweis am Ende', async () => {
     const ds = join(app, '../design-system')
     projektSpeichern({ name: 'Wetter', folders: [{ path: app, access: 'aendern' }, { path: ds, access: 'lesen' }] })
     const s = createSession(app, 'auto', 'sim')
     const a = await send(s.id, 'Lies src/a.ts und erkläre die Datei.', [call('read_file', { path: 'src/a.ts' }), say('Eine Konstante.')])
     const start = prefix(a.from)
-    expect(start).toContain(`- design-system: ${ds} (nur lesen)`)
+    expect(start).not.toContain('design-system')
+    expect(userTexts(a.from)).toContain(`- design-system: ${ds} (nur lesen)`)
+    expect(userTexts(a.from).split('Weitere Ordner dieses Projekts').length - 1).toBe(1)
     expect(start).not.toContain('b7791f')
     ordnerAendern({ sessionId: s.id }, { op: 'access', path: ds, access: 'aendern' })
     const b = await send(s.id, 'Was macht die Datei noch?', [say('Nichts weiter.')])

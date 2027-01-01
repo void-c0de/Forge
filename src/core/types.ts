@@ -52,6 +52,10 @@ export interface ChatMessage {
   // Welle 72: nur role 'user' - was der Harness dem Modell mit dieser Nachricht neu mitgeteilt hat (Modus, Pruefbefehl, Regeldateien …,
   // siehe prompts/prompt-start.ts). So kommt jede Aenderung genau einmal, auch nach Neustart, Abzweig oder Zurueckspulen. Geht nie ans Modell.
   promptState?: PromptState
+  // Welle 95: nur role 'user' - Harness-Text, den das Modell als eigene Nachricht direkt VOR dieser bekommt (Teil „Projekt“: Ordner, Prüfbefehl,
+  // Regeln des Projekts; prompts/system.ts buildProjektBlock). Steht als Feld hier und nicht als eigene Nachricht im Verlauf, damit die erste
+  // Nachricht eines Chats die des Benutzers bleibt (Titel, Suche, Abzweig). toOpenAiMessages setzt ihn beim Senden ein; angezeigt wird er nie.
+  vorab?: string
   // Welle 74: nur Anzeige, geht nie ans Modell. ms = Dauer (role 'tool': das Werkzeug, role 'assistant': das Nachdenken), extra =
   // Unterschied und Bilder des Schritts (core/step-extra.ts).
   ms?: number
@@ -2720,7 +2724,7 @@ export const HARNESS_NO_VERIFY_HEAD = '[Harness] Kein Prüfbefehl festgelegt.'
 /** Harness-Hinweis bei neutralem verify (einmal je Sitzung). */
 export const HARNESS_NO_VERIFY_NOTE = `${HARNESS_NO_VERIFY_HEAD}\n${NO_VERIFY_HELP}`
 /** Systemprompt ohne Pruefbefehl (statisch - KV-Cache). */
-export const NO_VERIFY_PROMPT = 'kein Prüfbefehl – verify prüft die Syntax der geänderten Dateien; Nachweis: verify target="<Build-/Testbefehl>"; den richtigen Befehl mit propose_verify vorschlagen'
+export const NO_VERIFY_PROMPT = 'kein Prüfbefehl (wichtig erst, wenn du etwas geändert hast: verify prüft die Syntax der geänderten Dateien; Nachweis: verify target="<Build-/Testbefehl>"; den richtigen Befehl dann mit propose_verify vorschlagen)'
 /** Systemprompt, wenn der Benutzer „Ohne Prüfbefehl arbeiten“ gewaehlt hat (statisch). */
 export const NO_VERIFY_CHOSEN_PROMPT = 'ohne Prüfbefehl (so vom Benutzer gewählt) – verify prüft die Syntax der geänderten Dateien; grün reicht für den Abschluss'
 /** Tool-Name: Vorschlag des Modells fuer den Pruefbefehl (still uebernommen oder verfallen). */

@@ -42,9 +42,9 @@ describe('Plattform-Helfer', () => {
 describe('Systemprompt je Plattform', () => {
   it('Windows bleibt woertlich "(Windows)", Linux nennt Plattform und Shell', () => {
     expect(platformNote('win32')).toBe('Windows')
-    expect(buildSystemPrompt('C:\\p', 'npm test', '', '', { platform: 'win32' })).toContain('im Projekt C:\\p (Windows).')
-    const lin = buildSystemPrompt('/home/u/p', 'make', '', '', { platform: 'linux' })
-    expect(lin).toContain('im Projekt /home/u/p (Linux; run_command nutzt bash')
+    expect(buildSystemPrompt('', { platform: 'win32' })).toContain('ein Coding-Agent (Windows).') // Welle 95: ohne Ordner
+    const lin = buildSystemPrompt('', { platform: 'linux' })
+    expect(lin).toContain('ein Coding-Agent (Linux; run_command nutzt bash')
     expect(lin).not.toContain('(Windows)')
     expect(lin).not.toContain('{{platform}}')
   })

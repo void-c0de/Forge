@@ -45,4 +45,4 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npx vitest run test/w86- test/w87- test/w88- test/w89- test/w90- test/w91- test/w92- test/w93- test/welle15-platform-win.test.ts
+      - run: npx vitest run test/w86- test/w87- test/w88- test/w89- test/w90- test/w91- test/w92- test/w93- test/w95- test/welle15-platform-win.test.ts

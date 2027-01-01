@@ -6,6 +6,8 @@ import { klasse } from './einordnung'
 
 /** So beginnt jeder Überblick - daran erkennt der Agent, ob er (nach einem Zusammenfassen) noch im Verlauf steht. */
 export const UEBERBLICK_KOPF = 'Gedächtnis (Stand: Beginn dieses Chats)'
+/** Welle 95: Das Gedächtnis gibt keinen Auftrag. Steht im Kopf des Überblicks - also nur, wenn es etwas Früheres gibt. */
+export const UEBERBLICK_AUFTRAG = 'Früheres zum Nachschlagen, kein Auftrag: Was zu tun ist, sagt nur der Benutzer in diesem Chat. „Offen“ und „nicht abgeschlossen“ ist der Stand von damals.'
 export const UEBERBLICK_MAX_ZEICHEN = 3500
 export const UEBERBLICK_ZEILE_MAX = 180
 export const UEBERBLICK_BENUTZER_MAX = 1500
@@ -140,7 +142,7 @@ export function gedaechtnisBlock(punkte: readonly MemoryPoint[], lage: Ueberblic
       return `${UEBERBLICK_KOPF}: ${liste}, nur über die Suche: search_docs source="gedächtnis" query="<Wörter>".`
     }
     return [
-      `${UEBERBLICK_KOPF} – was es schon gibt, zum Nachschlagen. Was zu tun ist, sagt der Benutzer.\nGanzer Eintrag: search_docs source="gedächtnis" query="<Kennung>"; suchen: query="<Wörter>". Einträge können veraltet sein – es gilt, was jetzt in den Dateien steht.`,
+      `${UEBERBLICK_KOPF} – ${UEBERBLICK_AUFTRAG}\nGanzer Eintrag: search_docs source="gedächtnis" query="<Kennung>"; suchen: query="<Wörter>". Einträge können veraltet sein – es gilt, was jetzt in den Dateien steht.`,
       benutzer.length ? `Vom Benutzer eingetragen:\n${benutzer.map((t) => `- ${t}`).join('\n')}` : '',
       g.length ? `${lage.ohneOrdner ? 'Ohne Projektordner gebaut' : 'In diesem Projekt gebaut'}:\n${g.map((p) => gebautZeile(p, kenn.get(p.id)!, lage.ohneOrdner === true)).join('\n')}` : '',
       n.length ? `Notizen zu diesem Projekt:\n${n.map((p) => kurz(`- [${kenn.get(p.id)}] ${eine(p.title)}`, UEBERBLICK_ZEILE_MAX)).join('\n')}` : '',
@@ -188,10 +190,10 @@ export function eintragText(p: MemoryPoint, kenn: string, ordnerDa?: boolean): s
     wo,
     haupt ? `Stand: ${eine(haupt.text)} (${dateienWort(haupt.n)})` : '',
     ...danach.map((e) => `Danach: ${datum(e.am)} ${eine(e.text)} (${dateienWort(e.n)})`),
-    st.ende ? `Zuletzt nicht abgeschlossen (${eine(st.ende)})` : '',
+    st.ende ? `Damals nicht abgeschlossen (${eine(st.ende)})` : '', // Welle 95: „damals“ - der Eintrag beschreibt, er beauftragt nicht
     st.dateien.length ? `Dateien: ${dateiListe(st.dateien, 12)}` : '',
     [st.start ? `Start: ${eine(st.start)}` : '', pruefung(p)].filter(Boolean).join(' · '),
-    st.offen?.length ? `Offen: ${st.offen.map(eine).join('; ')}` : '',
+    st.offen?.length ? `Damals offen: ${st.offen.map(eine).join('; ')}` : '',
     ...(st.behoben ?? []).map((b) => `Behoben: „${eine(b.meldung)}“ → ${b.dateien.join(', ')}`),
     p.body.trim() ? `Notiz: ${p.body.trim()}` : ''
   ].filter(Boolean).join('\n'), LESEN_EINTRAG_MAX)

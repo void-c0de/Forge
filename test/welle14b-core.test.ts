@@ -175,21 +175,25 @@ describe('Regel-Hierarchie (Praefix)', () => {
     expect(globalRulesBlock('- G')).toMatch(/^Globale Regeln \(FORGE\.md im Forge-Datenordner/)
   })
 
-  it('global -> Projekt-FORGE.md -> CLAUDE.md/AGENTS.md im Systemprompt, byte-gleich ueber Laeufe und beim Vorwaermen', async () => {
+  it('global im Systemprompt, Projekt-FORGE.md -> CLAUDE.md/AGENTS.md in „[Harness] Projekt …“ (Welle 95), gleiche Reihenfolge; Systemprompt byte-gleich ueber Laeufe und beim Vorwaermen', async () => {
     const agent = new ForgeAgent()
     const over: Partial<RunOptions> = { projectMemory: true, globalRules: '- Erfundene globale Regel: Deutsch.', userInput: 'hallo', sessionId: 's-regeln' }
     await run([{ content: 'Hallo!' }, { content: 'Hallo nochmal!' }, { content: 'x' }], over, agent)
     const sys = systemOf(0)
-    const iG = sys.indexOf('Globale Regeln (FORGE.md im Forge-Datenordner')
-    const iP = sys.indexOf('Projektgedächtnis (FORGE.md')
-    const iR = sys.indexOf('Projektregeln aus CLAUDE.md (Repo-Wurzel)')
-    const iC = sys.indexOf('Projektregeln aus CLAUDE.md (beachte sie)')
-    expect(iG).toBeGreaterThan(0)
-    expect(iP).toBeGreaterThan(iG)
+    // Welle 95: was vom Ordner abhängt, steht als eigene Nachricht direkt vor der ersten des Benutzers - mit denselben Köpfen („beachte …“)
+    const projekt = (srv!.requests[0].body.messages![1] as { content: string }).content
+    expect(sys.indexOf('Globale Regeln (FORGE.md im Forge-Datenordner')).toBeGreaterThan(0)
+    for (const nichtVorn of ['Projektgedächtnis', 'Projektregeln aus', 'Immer Tabs.', 'Erfundene Agenten-Regel', cwd]) expect(sys).not.toContain(nichtVorn)
+    const iO = projekt.indexOf(`[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:\nOrdner: ${cwd}`)
+    const iP = projekt.indexOf('Projektgedächtnis (FORGE.md – Build, Architektur, Fallen; beachte es)')
+    const iR = projekt.indexOf('Projektregeln aus CLAUDE.md (Repo-Wurzel) (beachte sie)')
+    const iC = projekt.indexOf('Projektregeln aus CLAUDE.md (beachte sie)')
+    expect(iO).toBe(0)
+    expect(iP).toBeGreaterThan(iO)
     expect(iR).toBeGreaterThan(iP)
     expect(iC).toBeGreaterThan(iR)
-    expect(sys).toContain('Immer Tabs.')
-    expect(sys.split('Erfundene Agenten-Regel').length).toBe(2) // nur einmal
+    expect(projekt).toContain('Immer Tabs.')
+    expect(projekt.split('Erfundene Agenten-Regel').length).toBe(2) // nur einmal
     // zweiter Lauf derselben Unterhaltung + Vorwaermen: exakt derselbe Systemprompt
     await agent.startRun({ ...opts(srv!.url, over), messages: [] }, () => undefined)
     await agent.prewarm({ ...opts(srv!.url, over), userInput: '' })
@@ -199,8 +203,8 @@ describe('Regel-Hierarchie (Praefix)', () => {
   })
 
   it('ohne Regel-Dateien bzw. ruleFiles=false: Systemprompt wie vorher (keine leeren Bloecke)', async () => {
-    const plain = buildSystemPrompt(cwd, GREEN, '', '', { stages: false, projectMemory: '' })
-    expect(buildSystemPrompt(cwd, GREEN, '', '', { stages: false, projectMemory: '', globalRules: '', repoRules: '' })).toBe(plain)
+    const plain = buildSystemPrompt('', { stages: false })
+    expect(buildSystemPrompt('', { stages: false, globalRules: '' })).toBe(plain)
     await run([{ content: 'Hallo!' }], { userInput: 'hallo', ruleFiles: false, globalRules: '- wird ignoriert' })
     const sys = systemOf(0)
     expect(sys).not.toContain('Globale Regeln')

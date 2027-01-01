@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
 import { ForgeAgent } from '@core/index'
-import { buildSystemPrompt } from '@core/prompts/system'
+import { buildProjektBlock, buildSystemPrompt } from '@core/prompts/system'
 import { NO_VERIFY_MSG } from '@core/tools/verify'
 import { dispatchTool, ALL_TOOLS } from '@core/tools/registry'
 import { checkForgeJsonText, suggestVerifyCommand, isBuildOrTestCommand, FORGE_JSON_SCHEMA_TEXT } from '@core/verify/detect'
@@ -58,11 +58,11 @@ describe('Kein Pruefbefehl: ein einheitlicher Hinweis', () => {
     expect(NO_VERIFY_HELP).toContain('propose_verify') // Vorschlag statt Hand-forge.json
     expect(NO_VERIFY_HELP).toMatch(/^So gehst du vor/) // Anleitung, keine Beschwerde
     expect(NO_VERIFY_HELP).not.toMatch(/KEINE forge\.json/)
-    const sys = buildSystemPrompt(cwd, null)
-    expect(sys).toContain(NO_VERIFY_PROMPT)
+    const sys = buildProjektBlock('/x', null) // Welle 95: der Satz steht in „[Harness] Projekt …“
+    expect(sys).toContain(`Prüfbefehl: ${NO_VERIFY_PROMPT}`)
     expect(NO_VERIFY_PROMPT).toContain('verify target=')
     expect(NO_VERIFY_PROMPT).toContain('propose_verify')
-    expect(buildSystemPrompt('/x', null)).toBe(buildSystemPrompt('/x', null)) // statisch
+    expect(buildSystemPrompt()).toBe(buildSystemPrompt()) // statisch
     expect(NO_VERIFY_MSG).toContain('Einstellungen → Verhalten → Prüfbefehl') // liest der Benutzer
     const r = await dispatchTool('verify', {}, ctx())
     expect(r.output.startsWith('VERIFY NEUTRAL')).toBe(true)

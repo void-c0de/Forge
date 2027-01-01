@@ -199,12 +199,14 @@ describe('Welle 74', () => {
     await ruhe()
     const n = sim.recs.length
     noteUser(true)
-    expect((await prewarmSession({ cwd: '', mode: 'auto', model: MODEL })).ok).toBe(true)
+    // Welle 95: der Anfang (Systemprompt + Werkzeugliste) hängt nicht mehr vom Ordner ab - er liegt vom anderen Chat schon auf dem Platz,
+    // also gibt es beim Tippen nichts mehr vorzuwärmen (vorher: eine Anfrage „Wärmen“, die den ganzen Anfang neu las)
+    expect(await prewarmSession({ cwd: '', mode: 'auto', model: MODEL })).toMatchObject({ ok: true, alreadyWarm: true })
     expect((await prewarmSession({ cwd: '', mode: 'auto', model: MODEL })).alreadyWarm).toBe(true)
-    expect(arten(seit(n))).toEqual(['Wärmen'])
+    expect(arten(seit(n))).toEqual([])
     const s = createSession('', 'auto', MODEL)
     await sende(s.id, '[FRAGE] Was ist ein Monoid?')
-    const erste = seit(n)[1]!
+    const erste = seit(n)[0]!
     expect(erste.kind).toBe('Haupt')
     expect(erste.fresh).toBeLessThan(erste.total * 0.1) // nur die Nachricht selbst
   })
@@ -216,10 +218,11 @@ describe('Welle 74', () => {
     mkdirSync(bilder, { recursive: true })
     try {
       const folders = [{ path: bilder, access: 'lesen' as const }]
-      expect((await prewarmSession({ cwd, folders, mode: 'auto', model: MODEL })).ok).toBe(true)
+      expect(await prewarmSession({ cwd, folders, mode: 'auto', model: MODEL })).toMatchObject({ ok: true, alreadyWarm: true }) // Welle 95: wie oben
       const s = createSession(cwd, 'auto', MODEL, { loose: true, folders })
       await sende(s.id, '[FRAGE] Was ist auf den Bildern?')
-      const erste = seit(n)[1]!
+      const erste = seit(n)[0]!
+      expect(JSON.stringify(erste.body.messages)).toContain('Weitere Ordner dieses Projekts') // die Ordner stehen in „[Harness] Projekt …“
       expect(erste.fresh).toBeLessThan(erste.total * 0.1)
     } finally { rmSync(bilder, { recursive: true, force: true }) }
   })

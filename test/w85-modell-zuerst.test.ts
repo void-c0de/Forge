@@ -109,4 +109,7 @@ describe('Welle 85 Messlatte: zehn Alltagsnachrichten', () => {
 // Je Nachricht: 1/162/0 1/0/0 2/0/0 4/46/0 1/0/0 5/46/0 1/0/0 1/0/0 1/0/0 2/0/0 - die erste trägt einmal den Überblick, ab der zweiten legt Forge
 // nichts mehr bei. Übrig sind 6 Anfragen und 92 Token aus dem einen Baustein, der vorerst bleibt, bis er am echten Modell gemessen ist: der
 // Anstoß, wenn die Antwort des Modells Arbeit nur ankündigt („Ich schaue kurz …“, „Als Nächstes …“). Ohne ihn wären es die nötigen 13.
-const GRENZE = { anfragen: 19, harness: 254, abgelehnt: 0 }
+// Welle 95: 278 Token - der Kopf des Überblicks (einmal, an der ersten Nachricht) sagt jetzt, dass das Gedächtnis keinen Auftrag gibt (+24).
+// Welle 95 B: 352 Token - Ordner und Prüfbefehl (74 Token, hier der lange Satz „kein Prüfbefehl …“) stehen einmal vor der ersten Nachricht statt im
+// Systemprompt; in der Summe der Anfrage ist das nicht mehr Text, nur ein anderer Platz. Ab der zweiten Nachricht legt Forge weiter nichts bei.
+const GRENZE = { anfragen: 19, harness: 352, abgelehnt: 0 }

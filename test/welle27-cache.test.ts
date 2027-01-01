@@ -68,7 +68,7 @@ async function runWith(agent: ForgeAgent, o: RunOptions): Promise<RunEvent[]> {
 describe('Punkt 1: Fix-Lauf mit frischem kleinem Kontext', () => {
   const history = (k: number): ChatMessage[] => Array.from({ length: k }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `Erfundener Verlauf ${i} ` + 'v'.repeat(2000), createdAt: 100 + i }) as ChatMessage)
 
-  it('Fix-Lauf-Prompt ist klein (System + Auftrag), enthaelt Aufgabe und Befunde; Nachrichten sind markiert', async () => {
+  it('Fix-Lauf-Prompt ist klein (System + Auftrag + Teil „Projekt“, Welle 95), enthaelt Aufgabe und Befunde; Nachrichten sind markiert', async () => {
     srv = await startMockServer([F('behoben')])
     await writeFile(join(cwd, 'calc.js'), 'function add(a, b) {\n  return a - b\n}\nmodule.exports = { add }\n')
     const instr = fixInstruction('Baue add(a, b).', [{ file: '.forge/pruefer/add.test.js', reason: 'add rechnet minus', output: 'expected 3, got -1' }], changedFilesBlock(cwd, ['calc.js', '.forge/pruefer/x.js']))
@@ -79,8 +79,10 @@ describe('Punkt 1: Fix-Lauf mit frischem kleinem Kontext', () => {
     expect(instr).not.toContain('.forge/pruefer/x.js')
     const ev = await runWith(new ForgeAgent(), baseOpts(srv.url, { userInput: instr, messages: history(40), freshContext: true }))
     const sent = srv.requests[0].body.messages as { role: string; content: string }[]
-    expect(sent.map((m) => m.role)).toEqual(['system', 'user'])
-    expect(sent[1].content).toContain('add rechnet minus')
+    expect(sent.map((m) => m.role)).toEqual(['system', 'user', 'user'])
+    expect(sent[1].content.startsWith(`[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:\nOrdner: ${cwd}`)).toBe(true) // Ordner und Prüfbefehl braucht auch der Fix-Lauf
+    expect(sent[1].content.length).toBeLessThan(600)
+    expect(sent[2].content).toContain('add rechnet minus')
     expect(json(sent)).not.toContain('Erfundener Verlauf')
     const msgs = msgsOf(ev)
     expect(msgs.length).toBeGreaterThan(0)
