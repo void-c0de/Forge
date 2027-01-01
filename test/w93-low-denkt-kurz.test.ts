@@ -10,11 +10,9 @@ describe('Denk-Grenze je Stufe', () => {
       expect(b({ ...lage, reasoningEffort, hasEdited: true })).toBe(2048)
     }
   })
-  it('medium und high wie bisher, nach rotem Prüflauf und bei eigener Vorgabe keine Grenze von Forge', () => {
-    for (const reasoningEffort of ['medium', 'high'] as const) {
-      expect(b({ ...lage, reasoningEffort })).toBe(4096)
-      expect(b({ ...lage, reasoningEffort, hasEdited: true })).toBe(8192)
-    }
+  it('medium wie bisher, high doppelt so viel (Welle 94), nach rotem Prüflauf und bei eigener Vorgabe keine Grenze von Forge', () => {
+    expect([b({ ...lage, reasoningEffort: 'medium' }), b({ ...lage, reasoningEffort: 'medium', hasEdited: true })]).toEqual([4096, 8192])
+    expect([b({ ...lage, reasoningEffort: 'high' }), b({ ...lage, reasoningEffort: 'high', hasEdited: true })]).toEqual([8192, 16384])
     expect(b({ ...lage, reasoningEffort: 'low', verifyRedStreak: 1 })).toBeUndefined()
     expect(b({ ...lage, reasoningEffort: 'low', baseBudget: 6000 })).toBeUndefined()
     expect(b({ ...lage, reasoningEffort: 'xhigh' })).toBeUndefined()

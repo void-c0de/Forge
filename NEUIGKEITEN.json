@@ -2,9 +2,23 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w94",
+      "welle": "94",
+      "datum": "2027-01-01",
+      "titel": "„high“ darf gründlicher denken",
+      "punkte": [
+        "Auf „high“ darf das Modell jetzt doppelt so lange nachdenken. Vorher brach Forge schwere Aufgaben manchmal mitten im Gedanken ab, und die Antwort konnte falsch sein.",
+        "„low“ bleibt kurz, „medium“ und die höchsten Stufen bleiben, wie sie waren."
+      ]
+    },
+    {
       "id": "w93",
       "welle": "93",
       "datum": "2026-12-31",
+      "build": 120,
+      "hotfix": 6,
+      "app": 82,
+      "appHotfix": 4,
       "titel": "„low“ denkt wirklich kürzer",
       "punkte": [
         "Steht die Denkstufe auf „low“, beendet Forge langes Grübeln jetzt nach rund einem Viertel der bisherigen Länge. Vorher galt dieselbe Grenze wie bei „high“.",
