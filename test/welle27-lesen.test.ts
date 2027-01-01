@@ -267,7 +267,7 @@ describe('Punkt 12: Standardbereich 120, Maximum 300, run_command 8000 Zeichen',
 
 describe('Punkt 13: Systemprompt-Regel', () => {
   it('Regel steht im Praefix', () => {
-    const p = buildSystemPrompt(cwd, 'npm test')
+    const p = buildSystemPrompt()
     expect(p).toContain('Nach edit_file stehen die neuen Zeilen mit Nummern schon in der Ausgabe.')
   })
 })

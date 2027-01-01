@@ -203,7 +203,7 @@ describe('Was gesendet wird', () => {
   })
   it('die Bremse beim Suchen gilt nicht für die höchsten Stufen, egal wie sie heißen', () => {
     const b = (reasoningEffort: string): number | undefined => adaptiveThinkingBudget({ enabled: true, round: 1, hasEdited: false, verifyRedStreak: 0, reasoningEffort })
-    expect(['low', 'medium', 'high'].every((e) => b(e) === 4096)).toBe(true)
+    expect(['low', 'medium', 'high'].map(b)).toEqual([1024, 4096, 8192]) // Welle 93: „low“ ist wirklich kürzer
     expect([b('xhigh'), b('max'), b('ultra')]).toEqual([undefined, undefined, undefined])
   })
 })

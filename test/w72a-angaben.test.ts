@@ -46,7 +46,7 @@ const lastUsers = (i: number): string => (srv.requests[i]!.body.messages as { ro
 const ok = (n: number): MockTurn[] => Array.from({ length: n }, () => ({ content: '## Fertig\n- ok' }))
 
 describe('Aenderungen im Chat: vorne nichts, hinten einmal', () => {
-  it('neue package.json -> Pruefbefehl einmal als "[Harness] Neu", danach Ruhe; neuer Chat hat ihn gleich im Systemprompt', async () => {
+  it('neue package.json -> Pruefbefehl einmal als "[Harness] Neu", danach Ruhe; neuer Chat hat ihn gleich in „[Harness] Projekt …“ (Welle 95: gleicher Anfang)', async () => {
     srv = await startMockServer(ok(4))
     await say('Eins.')
     await writeFile(join(cwd, 'package.json'), JSON.stringify({ scripts: { test: 'node t.js' } }))
@@ -58,8 +58,10 @@ describe('Aenderungen im Chat: vorne nichts, hinten einmal', () => {
     history = []
     saved = undefined
     await say('Neuer Chat.')
-    expect(start(3)).not.toBe(start(0))
-    expect(start(3)).toContain('Prüfbefehl: npm test')
+    // Welle 95: Systemprompt und Werkzeugliste hängen nicht mehr vom Prüfbefehl ab - er steht in der Nachricht direkt vor der ersten
+    expect(start(3)).toBe(start(0))
+    expect(start(3)).not.toContain('npm test')
+    expect(lastUsers(3)).toContain('\nPrüfbefehl: npm test')
     expect(lastUsers(3)).not.toContain(HARNESS_NEW_PREFIX)
   })
 
@@ -151,17 +153,20 @@ describe('Aenderungen im Chat: vorne nichts, hinten einmal', () => {
     const sent = srv.requests.at(-1)!.body.messages as { role: string; content: string }[]
     expect(sent[1]!.content.startsWith(SUMMARY_PREFIX)).toBe(true)
     expect(sent.at(-1)!.content).toContain(`${HARNESS_MODE_PREFIX}: plan`)
-    expect(sent.at(-1)!.content).toContain('der Prüfbefehl ist jetzt: npm run zwei')
+    // Welle 95: „[Harness] Projekt …“ kommt mit dem Stand von jetzt wieder (statt einer Zeile „Neu“ zum Prüfbefehl)
+    expect(sent.at(-1)!.content).toContain('[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:')
+    expect(sent.at(-1)!.content).toContain('\nPrüfbefehl: npm run zwei')
+    expect(sent.at(-1)!.content).not.toContain('npm run eins')
     expect(start(srv.requests.length - 1)).toBe(start(0))
   })
 
-  it('freezePrompt false (Einstellung „Prompt je Chat festhalten“ aus): Systemprompt folgt sofort, die Tool-Liste bleibt trotzdem gleich', async () => {
+  it('freezePrompt false (Einstellung „Prompt je Chat festhalten“ aus): die Tool-Liste bleibt gleich; Welle 95: der Prüfbefehl steht nicht mehr im Systemprompt und kommt als „Neu“', async () => {
     srv = await startMockServer(ok(2))
     await say('Eins.', { freezePrompt: false, verifyCommand: 'make eins' })
     await say('Zwei.', { freezePrompt: false, verifyCommand: 'make zwei' })
-    expect(start(1)).toContain('make zwei')
+    expect(start(1)).toBe(start(0))
     expect(JSON.stringify(srv.requests[1]!.body.tools)).toBe(JSON.stringify(srv.requests[0]!.body.tools))
-    expect(lastUsers(1)).not.toContain(HARNESS_NEW_PREFIX)
+    expect(lastUsers(1)).toContain(`${HARNESS_NEW_PREFIX}: der Prüfbefehl ist jetzt: make zwei.`)
   })
 
   it('search_docs und use_skill erreichen Wissensquellen und Skills auch im Lauf', async () => {

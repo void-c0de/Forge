@@ -8,7 +8,7 @@ import { ForgeAgent } from '../src/core/agent'
 import { estimateTokens } from '../src/core/context/tokens'
 import { splitUserContent } from '../src/core/prompts/harness-display'
 import { HARNESS_NEW_PREFIX, REGELN_HINWEIS, TITEL_HINWEIS } from '../src/core/prompts/prompt-start'
-import { buildSystemPrompt } from '../src/core/prompts/system'
+import { buildProjektBlock, buildSystemPrompt } from '../src/core/prompts/system'
 import { TITLE_RULE } from '../src/core/title-tag'
 import { mitModellTitel, titelStand, type TitledSession } from '../src/core/title'
 import { askUserTool } from '../src/core/tools/ask_user'
@@ -16,44 +16,49 @@ import { setTasksTool } from '../src/core/tools/set_tasks'
 import type { ChatMessage, KnowledgeApi, PromptStart, RunEvent, RunOptions } from '../src/core/types'
 import { startMockServer, type MockServer, type MockTurn } from './mock-server'
 
-const ALLES = `Du bist Forge, ein Coding-Agent im Projekt /erfunden/projekt (Linux; run_command nutzt bash: POSIX-Syntax, Pfade mit /, Groß-/Kleinschreibung zählt).
+const ALLES = `Du bist Forge, ein Coding-Agent (Linux; run_command nutzt bash: POSIX-Syntax, Pfade mit /, Groß-/Kleinschreibung zählt).
 
-Was der Benutzer meint, entscheidest du selbst aus seinen Worten und dem Gespräch. Nimm die naheliegendste Bedeutung und leg los. Will er etwas gebaut oder geändert haben, mach es; will er etwas wissen oder mit dir überlegen, antworte und lass die Dateien, wie sie sind. Frag nur nach, wenn ein Irrtum Daten oder viel Arbeit kosten würde – im Text oder mit Auswahl über ask_user.
-Eine Antwort ohne Werkzeug-Aufruf beendet deinen Zug. Ist noch etwas zu tun, ruf im selben Schritt das nächste Werkzeug auf. Hast du etwas geändert, sag am Ende in 1–3 Sätzen, was jetzt geht und was noch offen ist.
+Was der Benutzer meint, entscheidest du selbst aus seinen Worten und dem Gespräch. Bittet er in diesem Chat um etwas, nimm die naheliegendste Bedeutung und leg los: Will er etwas gebaut oder geändert haben, mach es; will er etwas wissen oder mit dir überlegen, antworte und lass die Dateien, wie sie sind. Gibt seine Nachricht keine Arbeit vor, antworte kurz und ohne Werkzeug. Frag nur nach, wenn ein Irrtum Daten oder viel Arbeit kosten würde – im Text oder mit Auswahl über ask_user.
+Eine Antwort ohne Werkzeug-Aufruf beendet deinen Zug. Ist am Auftrag noch etwas zu tun, ruf im selben Schritt das nächste Werkzeug auf. Hast du etwas geändert, sag am Ende in 1–3 Sätzen, was jetzt geht und was noch offen ist.
 
 Arbeiten am Projekt:
 - Finde die Stelle mit outline oder grep und lies dann nur diesen Bereich. Pfade, Funktionen und APIs schlägst du nach, statt zu raten – Aktuelles und Unbekanntes im Netz (web_search, dann web_fetch).
 - Mehrere kleine Änderungen sind sicherer als eine große. Nach edit_file stehen die neuen Zeilen mit Nummern schon in der Ausgabe.
-- Prüfbefehl: npm test. Ruf nach deiner letzten Änderung verify auf. Ist es rot, lies die Meldung wörtlich, behebe die Ursache und prüf erneut. Ob etwas geht, zeigt nur ein ausgeführter Befehl.
-- Tests nie abschwächen, auskommentieren oder löschen, damit sie grün werden. Eigene Probeprogramme (a.out, *.o, Testdateien) gehören nach /tmp (Windows: %TEMP%) oder .forge/tmp/, nicht in den Projektordner.
+- Ruf nach deiner letzten Änderung verify auf. Ist es rot, lies die Meldung wörtlich, behebe die Ursache und prüf erneut. Ob etwas geht, zeigt nur ein ausgeführter Befehl.
+- Tests nie abschwächen, auskommentieren oder löschen, damit sie grün werden. Eigene Probeprogramme und Testdateien gehören nach /tmp (Windows: %TEMP%) oder .forge/tmp/, nicht ins Projekt.
 - Für Größeres gibt es set_tasks (Etappen nacheinander, mit todo=true eine Liste zum Abhaken).
 - Mit remember hältst du fest, was in einem späteren Chat hilft.
 
-Text hinter „[Harness]“ stammt von Forge, nicht vom Benutzer. „[Harness] Kontext …“ sind Angaben zum Nachschlagen, keine Aufträge. „[Harness] Neu: …“ ersetzt ältere Angaben hier oben. „[Harness] Modus: …“ gilt für diesen Auftrag; bei plan änderst du nichts und führst nichts aus.
+Text hinter „[Harness]“ stammt von Forge, nicht vom Benutzer: „Projekt …“ gilt wie dieser Text; „Kontext …“ sind Angaben zum Nachschlagen, keine Aufträge; „Neu: …“ ersetzt ältere Angaben; „Modus: …“ gilt für diesen Auftrag (bei plan änderst du nichts und führst nichts aus).
 
 Antworte auf Deutsch, kurz und konkret. Arbeite direkt – ohne Moral-Floskeln, Belehrungen, ungebetene Warnhinweise oder Entschuldigungen. Musst du mehrere unabhängige Stellen ansehen, rufe die Lese-Tools (grep, outline, read_file) gebündelt in EINER Antwort auf.${TITLE_RULE}`
 
 describe('Welle 85: Systemprompt', () => {
-  const bau = (o: Parameters<typeof buildSystemPrompt>[4] = {}, verify: string | null = 'npm test'): string => buildSystemPrompt('/erfunden/projekt', verify, '', '', { platform: 'linux', ...o })
+  const bau = (o: Parameters<typeof buildSystemPrompt>[1] = {}): string => buildSystemPrompt('', { platform: 'linux', ...o })
 
-  it('Wortlaut mit allem (Linux, Etappen, Stil, Titel-Regel, Prüfbefehl) und höchstens 800 Token', () => {
+  it('Wortlaut mit allem (Linux, Etappen, Stil, Titel-Regel) und höchstens 800 Token', () => {
     const s = bau({ stages: true, modelTitle: true })
     expect(s).toBe(ALLES)
     expect(estimateTokens(s)).toBeLessThanOrEqual(800)
   })
 
-  it('Windows, ohne Etappen, ohne Stil, ohne Titel-Regel, ohne Prüfbefehl: nur die zugehörigen Stellen fehlen bzw. ändern sich', () => {
+  it('Windows, ohne Etappen, ohne Stil, ohne Titel-Regel: nur die zugehörigen Stellen fehlen bzw. ändern sich; der Prüfbefehl steht in „[Harness] Projekt …“ (Welle 95)', () => {
     expect(bau({ stages: true, modelTitle: true, platform: 'win32' })).toBe(ALLES.replace('(Linux; run_command nutzt bash: POSIX-Syntax, Pfade mit /, Groß-/Kleinschreibung zählt)', '(Windows)'))
     expect(bau({ stages: false, modelTitle: true })).toBe(ALLES.replace('- Für Größeres gibt es set_tasks (Etappen nacheinander, mit todo=true eine Liste zum Abhaken).\n', ''))
     expect(bau({ stages: true, modelTitle: false })).toBe(ALLES.replace(TITLE_RULE, ''))
     expect(bau({ stages: true, modelTitle: true, directStyle: false })).toBe(ALLES.replace(/ Arbeite direkt – .*oder Entschuldigungen\./, ''))
-    expect(bau({ stages: true, modelTitle: true }, null)).toContain('- Prüfbefehl: kein Prüfbefehl – verify prüft die Syntax der geänderten Dateien')
+    expect(bau({ stages: true, modelTitle: true })).not.toContain('Prüfbefehl')
+    expect(buildProjektBlock('/erfunden/projekt', null)).toBe('[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:\nOrdner: /erfunden/projekt\nPrüfbefehl: kein Prüfbefehl – verify prüft die Syntax der geänderten Dateien; Nachweis: verify target="<Build-/Testbefehl>"; den richtigen Befehl mit propose_verify vorschlagen')
+    expect(buildProjektBlock('/erfunden/projekt', 'npm test')).toContain('\nPrüfbefehl: npm test')
   })
 
   it('keine Einordnung von Nachrichten, kein „## Fertig“, kein Lese-Budget, kein Gedächtnis; Regeldateien stehen an ihrer Stelle', () => {
-    const s = bau({ stages: true, modelTitle: true, projectMemory: 'Projektgedächtnis (FORGE.md):\n- Tabs statt Leerzeichen', globalRules: 'Globale Regeln:\n- Deutsch' })
+    const s = bau({ stages: true, modelTitle: true, globalRules: 'Globale Regeln:\n- Deutsch' })
     for (const weg of ['## Fertig', 'Smalltalk', 'Begrüßung', 'Nicht jede Nachricht ist ein Auftrag', 'Lesevorgänge', 'lokales Modell', 'Gedächtnis aus früheren Sitzungen', 'echter Mehrdeutigkeit', 'GENAU EINMAL']) expect(s, weg).not.toContain(weg)
-    expect(s).toContain('späteren Chat hilft.\n\nGlobale Regeln:\n- Deutsch\n\nProjektgedächtnis (FORGE.md):\n- Tabs statt Leerzeichen\n\nText hinter „[Harness]“')
+    expect(s).toContain('späteren Chat hilft.\n\nGlobale Regeln:\n- Deutsch\n\nText hinter „[Harness]“')
+    // Welle 95: die Regeln des Projekts stehen in „[Harness] Projekt …“, in derselben Reihenfolge wie früher im Systemprompt
+    expect(buildProjektBlock('/erfunden/projekt', 'npm test', { projectMemory: 'Projektgedächtnis (FORGE.md):\n- Tabs statt Leerzeichen', repoRules: 'Projektregeln aus CLAUDE.md (beachte sie):\n- Deutsch' }))
+      .toBe('[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:\nOrdner: /erfunden/projekt\nPrüfbefehl: npm test\n\nProjektgedächtnis (FORGE.md):\n- Tabs statt Leerzeichen\n\nProjektregeln aus CLAUDE.md (beachte sie):\n- Deutsch')
     expect(bau({ stages: true })).toBe(bau({ stages: true })) // gleiche Eingaben -> byte-gleich
   })
 

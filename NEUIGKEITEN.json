@@ -2,9 +2,53 @@
   "hinweis": "Neuigkeiten für den Benutzer (neueste zuerst). Nach jeder Welle oben einen Eintrag ergänzen: id eindeutig (z. B. w29), datum JJJJ-MM-TT, titel kurz, punkte = höchstens 8 Stichpunkte in einfacher Sprache. Der bisher neueste Eintrag bekommt dabei seine Nummern: build = Windows-Build, app = Handy-Build, der sie zuerst enthielt.",
   "eintraege": [
     {
+      "id": "w95",
+      "welle": "95",
+      "datum": "2027-01-01",
+      "titel": "„hi“ bleibt „hi“, neue Chats starten schneller",
+      "punkte": [
+        "Ein Gruß oder „okay cool“ soll keine alte Arbeit mehr starten. Das Modell nimmt Früheres nur auf, wenn du danach fragst.",
+        "Im Gedächtnis steht jetzt „Damals offen“ statt „Offen“, damit das Modell es nicht für einen Auftrag hält.",
+        "Ein neuer Chat in einem anderen Ordner liest Forges Anweisungen und Werkzeugliste nicht jedes Mal neu ein. Bei Modellen über Strata spart das viel Wartezeit vor dem ersten Wort.",
+        "Gilt für neue Chats. Alte Chats laufen unverändert weiter."
+      ]
+    },
+    {
+      "id": "w94",
+      "welle": "94",
+      "datum": "2027-01-01",
+      "build": 120,
+      "hotfix": 7,
+      "app": 82,
+      "appHotfix": 4,
+      "titel": "„high“ darf gründlicher denken",
+      "punkte": [
+        "Auf „high“ darf das Modell jetzt doppelt so lange nachdenken. Vorher brach Forge schwere Aufgaben manchmal mitten im Gedanken ab, und die Antwort konnte falsch sein.",
+        "„low“ bleibt kurz, „medium“ und die höchsten Stufen bleiben, wie sie waren."
+      ]
+    },
+    {
+      "id": "w93",
+      "welle": "93",
+      "datum": "2026-12-31",
+      "build": 120,
+      "hotfix": 6,
+      "app": 82,
+      "appHotfix": 4,
+      "titel": "„low“ denkt wirklich kürzer",
+      "punkte": [
+        "Steht die Denkstufe auf „low“, beendet Forge langes Grübeln jetzt nach rund einem Viertel der bisherigen Länge. Vorher galt dieselbe Grenze wie bei „high“.",
+        "Nach einem roten Prüflauf darf das Modell weiter so lange nachdenken, wie es braucht. Die anderen Stufen bleiben, wie sie waren."
+      ]
+    },
+    {
       "id": "w91",
       "welle": "91",
       "datum": "2026-12-31",
+      "build": 120,
+      "hotfix": 5,
+      "app": 82,
+      "appHotfix": 3,
       "titel": "Neue Etappen-Karte, Mitteilungen am PC, Rückgängig ohne git",
       "punkte": [
         "Die Etappen sitzen jetzt als Karte am Eingabefeld, am PC und am Handy. Die laufende Etappe ist immer hervorgehoben.",

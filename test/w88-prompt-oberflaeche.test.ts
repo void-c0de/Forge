@@ -26,8 +26,10 @@ describe('Welle 88: Prompt-Anfang als Datei', () => {
     expect(bash!.o.tools).toContain('(bash unter Linux)')
     expect(sh!.o.tools).toContain('(sh unter Linux)')
     expect(mac!.o.tools).toContain('(bash unter macOS)')
-    expect(win!.o.system).toContain('im Projekt C:\\Projekte\\beispiel (Windows).')
-    expect(bash!.o.system).toContain('im Projekt /home/user/projekt (Linux; run_command nutzt bash')
+    // Welle 95: der Ordner steht nicht mehr im Systemprompt (Nachricht „[Harness] Projekt …“ vor der ersten Nachricht) - nur noch die Plattform
+    expect(win!.o.system).toContain('ein Coding-Agent (Windows).')
+    expect(bash!.o.system).toContain('ein Coding-Agent (Linux; run_command nutzt bash')
+    for (const x of [win, bash, sh, mac]) for (const f of FAELLE) expect(x!.o.system).not.toContain(f.cwd)
     expect(mac!.o.system).toContain('(macOS; run_command nutzt bash')
     expect(new Set([win!.o.tools, bash!.o.tools, sh!.o.tools, mac!.o.tools]).size).toBe(4)
     // außer der einen Beschreibung von run_command ist die Liste auf allen Plattformen gleich

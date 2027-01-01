@@ -86,8 +86,8 @@ describe('Welle 35: keepReasoning auto fuer alle Familien + Systemprompt ohne Fl
   })
 
   it('Systemprompt enthaelt den direkten Anti-Floskel-Satz und bleibt deterministisch', () => {
-    const a = buildSystemPrompt('/erfunden/projekt', 'npm test')
-    const b = buildSystemPrompt('/erfunden/projekt', 'npm test')
+    const a = buildSystemPrompt()
+    const b = buildSystemPrompt()
     expect(a).toBe(b)
     expect(a).toContain('ohne Moral-Floskeln, Belehrungen, ungebetene Warnhinweise oder Entschuldigungen')
   })
@@ -156,8 +156,8 @@ describe('Welle 35: Gruenes verify als 1 Zeile im Modell-Kontext, volle Ausgabe 
     expect(r.ok).toBe(true)
     expect(r.output.startsWith('VERIFY GRÜN\n')).toBe(true)
     expect(r.output).toContain('zeile 4')
-    const on = buildSystemPrompt('/erfunden/projekt', 'npm test')
-    const off = buildSystemPrompt('/erfunden/projekt', 'npm test', '', '', { directStyle: false })
+    const on = buildSystemPrompt()
+    const off = buildSystemPrompt('', { directStyle: false })
     expect(on).toContain('gebündelt in EINER Antwort')
     expect(off).not.toContain('Moral-Floskeln')
     expect(off).not.toContain('{{style}}')

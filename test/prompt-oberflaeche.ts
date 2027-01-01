@@ -34,9 +34,9 @@ export async function oberflaeche(f: Fall, aendere?: (tools: { function: { descr
     const liste = structuredClone(toOpenAiTools(ALL_TOOLS)) as { function: { description: string } }[]
     aendere?.(liste)
     return {
-      // alle Zusatzzeilen an (Etappen, Stil, Titel-Regel) mit Prüfbefehl - und die knappste Fassung ohne Prüfbefehl
-      system: buildSystemPrompt(f.cwd, 'npm test', '', '', { stages: true, modelTitle: true }),
-      systemKnapp: buildSystemPrompt(f.cwd, null, '', '', { directStyle: false }),
+      // alle Zusatzzeilen an (Etappen, Stil, Titel-Regel) - und die knappste Fassung. Welle 95: Ordner und Prüfbefehl stehen nicht mehr darin.
+      system: buildSystemPrompt('', { stages: true, modelTitle: true }),
+      systemKnapp: buildSystemPrompt('', { directStyle: false }),
       // eingerückt gespeichert (lesbare Unterschiede); eindeutig umkehrbar, also genauso streng wie die gesendete Fassung
       tools: JSON.stringify(liste, null, 2) + '\n'
     }

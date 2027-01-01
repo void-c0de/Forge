@@ -123,7 +123,8 @@ describe('E2E Electron', () => {
     expect(settings.model.baseUrl).toBe(srv.url)
     expect(srv.remaining()).toBe(0)
     // Welle 85: „beheben“ loest nichts mehr aus - der Satz kommt genau so beim Modell an ...
-    const firstUser = (srv.requests[0].body.messages as { role: string; content: string }[]).find((m) => m.role === 'user')
+    // (Welle 95: davor steht einmal je Chat die Nachricht „[Harness] Projekt …“ mit Ordner und Prüfbefehl)
+    const firstUser = (srv.requests[0].body.messages as { role: string; content: string }[]).find((m) => m.role === 'user' && !m.content.startsWith('[Harness] Projekt'))
     expect(firstUser?.content).toBe('add() subtrahiert statt zu addieren. Bitte beheben.')
     // ... gespeichert wird er Byte fuer Byte gleich (KV-Cache) ...
     expect(result.reload?.userContents[0]).toBe(firstUser?.content)

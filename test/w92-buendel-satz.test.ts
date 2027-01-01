@@ -9,7 +9,7 @@ import { estimateTokens } from '@core/context/tokens'
 
 const BUENDEL = ' Musst du mehrere unabhängige Stellen ansehen, rufe die Lese-Tools (grep, outline, read_file) gebündelt in EINER Antwort auf.'
 const STIL = ' Arbeite direkt – ohne Moral-Floskeln, Belehrungen, ungebetene Warnhinweise oder Entschuldigungen.'
-const bau = (o: Parameters<typeof buildSystemPrompt>[4] = {}, verify: string | null = 'npm test'): string => buildSystemPrompt('/erfunden/projekt', verify, '', '', { platform: 'linux', ...o })
+const bau = (o: Parameters<typeof buildSystemPrompt>[1] = {}): string => buildSystemPrompt('', { platform: 'linux', ...o })
 
 describe('Welle 92: Bündel-Satz im festen Teil des Systemprompts', () => {
   it('w92: mit „Knapp und direkt“ AUS steht der Bündel-Satz trotzdem da, der Stil-Satz nicht', () => {
@@ -31,9 +31,9 @@ describe('Welle 92: Bündel-Satz im festen Teil des Systemprompts', () => {
 
   it('w92: mit Schalter AN bleibt der Prompt Byte für Byte wie in der Datei von Welle 88; höchstens 800 Token in jeder Fassung', () => {
     const datei = readFileSync(join(import.meta.dirname, 'fixtures', 'prompt-oberflaeche', 'linux-bash.system.txt'), 'utf8')
-    const an = buildSystemPrompt('/home/user/projekt', 'npm test', '', '', { stages: true, modelTitle: true, platform: 'linux' })
+    const an = buildSystemPrompt('', { stages: true, modelTitle: true, platform: 'linux' })
     expect(an).toBe(datei)
     expect(an).toContain('kurz und konkret.' + STIL + BUENDEL)
-    for (const s of [an, bau({ stages: true, modelTitle: true, directStyle: false }), bau({ directStyle: false }, null)]) expect(estimateTokens(s)).toBeLessThanOrEqual(800)
+    for (const s of [an, bau({ stages: true, modelTitle: true, directStyle: false }), bau({ directStyle: false })]) expect(estimateTokens(s)).toBeLessThanOrEqual(800)
   })
 })

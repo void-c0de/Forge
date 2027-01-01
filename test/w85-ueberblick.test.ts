@@ -36,7 +36,7 @@ const BEISPIEL: MemoryPoint[] = [
 describe('Welle 85: gedaechtnisBlock (rein, nur aus der Liste der Einträge)', () => {
   it('Projekt-Chat: Benutzer-Einträge, hier Gebautes, Notizen zum Projekt – alles andere nur als Zahl', () => {
     const b = gedaechtnisBlock(BEISPIEL, { cwd: REZEPTE })
-    expect(b.split('\n')[0]).toBe('Gedächtnis (Stand: Beginn dieses Chats) – was es schon gibt, zum Nachschlagen. Was zu tun ist, sagt der Benutzer.')
+    expect(b.split('\n')[0]).toBe('Gedächtnis (Stand: Beginn dieses Chats) – Früheres zum Nachschlagen, kein Auftrag: Was zu tun ist, sagt nur der Benutzer in diesem Chat. „Offen“ und „nicht abgeschlossen“ ist der Stand von damals.')
     expect(b).toContain('Ganzer Eintrag: search_docs source="gedächtnis" query="<Kennung>"; suchen: query="<Wörter>". Einträge können veraltet sein – es gilt, was jetzt in den Dateien steht.')
     expect(b).toContain('Vom Benutzer eingetragen:\n- Schreibe Kommentare auf Deutsch.')
     expect(b).toContain('In diesem Projekt gebaut:\n- [7c2a] Rezept-App: Suche bauen · 28.12.2026 · src/suche.tsx, src/liste.tsx (+5) · Suche nach Namen geht, Filter nach Zutaten fehlt… · Start: npm run dev · Prüfung: npm test, grün\n- [19e4] Rezept-App: Druckansicht · 03.12.2026 · src/druck.tsx, src/druck.css · Druckansicht für ein Rezept fertig')
@@ -124,8 +124,8 @@ describe('Welle 85: Nachlesen (leseGedaechtnis)', () => {
   it('späteres kleines Ergebnis, Offenes, Behobenes, nicht abgeschlossen und die freie Notiz stehen dabei', () => {
     const p = P('9a9a0001', 'Rezept-App: Suche bauen', { art: 'stand', project: REZEPTE, body: 'Meine Notiz', updatedAt: tag(28), stand: { auto: false, dateien: ['src/suche.tsx'], ergebnisse: [{ am: tag(27), text: 'Suche geht.', n: 7 }, { am: tag(28), text: 'Knopf „Suchen“ ist jetzt rot.', n: 1 }], ende: 'Prüfung rot', offen: ['Filter nach Zutaten', 'Login'], behoben: [{ key: 'k', meldung: 'TypeError: rezepte is undefined', dateien: ['src/liste.tsx'], am: tag(27) }] } })
     const t = leseGedaechtnis([p], '9a9a').output
-    expect(t).toContain('Stand: Suche geht. (7 Dateien)\nDanach: 29.12.2026 Knopf „Suchen“ ist jetzt rot. (1 Datei)\nZuletzt nicht abgeschlossen (Prüfung rot)')
-    expect(t).toContain('Offen: Filter nach Zutaten; Login\nBehoben: „TypeError: rezepte is undefined“ → src/liste.tsx\nNotiz: Meine Notiz')
+    expect(t).toContain('Stand: Suche geht. (7 Dateien)\nDanach: 29.12.2026 Knopf „Suchen“ ist jetzt rot. (1 Datei)\nDamals nicht abgeschlossen (Prüfung rot)')
+    expect(t).toContain('Damals offen: Filter nach Zutaten; Login\nBehoben: „TypeError: rezepte is undefined“ → src/liste.tsx\nNotiz: Meine Notiz')
   })
 
   it('Wörter: alle müssen vorkommen (Titel, Text, Pfade); ein Treffer kommt gleich ganz, mehrere als Zeilen', () => {
@@ -262,8 +262,10 @@ describe('Welle 85: der Überblick im Lauf (kv-sim, ein Cache-Platz)', () => {
       sim.reqs.length = 0
       await chat(m).sende(satz)
       const t = texte(sim.reqs[0]!)
-      expect(t[1]).toBe(satz) // die Worte des Benutzers kommen unverändert an
-      beilage.push(JSON.stringify(t.slice(2)))
+      // Welle 95: davor steht einmal je Chat die Nachricht „[Harness] Projekt …“ (Ordner, Prüfbefehl) - für jeden Satz dieselbe
+      expect(t[1]!.startsWith(`[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:\nOrdner: ${cwd}\n`)).toBe(true)
+      expect(t[2]).toBe(satz) // die Worte des Benutzers kommen unverändert an
+      beilage.push(JSON.stringify([t[1], ...t.slice(3)]))
       expect(kontext(sim.reqs[0]!)).toHaveLength(1)
     }
     expect(beilage[1]).toBe(beilage[0])
@@ -285,7 +287,7 @@ describe('Welle 85: der Überblick im Lauf (kv-sim, ein Cache-Platz)', () => {
     const letzte = sim.reqs.at(-1)!
     expect(texte(letzte).filter((t) => t.includes(UEBERBLICK))).toHaveLength(1)
     expect(kontext(letzte)).toHaveLength(1)
-    expect(texte(letzte)[2]!.startsWith(`${HARNESS_CONTEXT_PREFIX}:\n${UEBERBLICK}`)).toBe(true) // hinter der ersten Nachricht
+    expect(texte(letzte)[3]!.startsWith(`${HARNESS_CONTEXT_PREFIX}:\n${UEBERBLICK}`)).toBe(true) // hinter der ersten Nachricht (Welle 95: vor ihr „[Harness] Projekt …“)
     expect(texte(letzte).at(-1)).toBe('Schreib nichts dazu, das passt so')
     expect(texte(letzte)).toContain('Und was fehlt noch?')
     const rows = measure(sim.reqs)
@@ -295,12 +297,14 @@ describe('Welle 85: der Überblick im Lauf (kv-sim, ein Cache-Platz)', () => {
     expect(c.history.slice(1).some((x) => x.promptState && ('beginn' in x.promptState || 'immer' in x.promptState))).toBe(false)
   })
 
-  it('leeres Gedächtnis: keine Kontext-Nachricht, und später Gemerktes taucht in diesem Chat nicht nachträglich als Überblick auf', async () => {
+  it('leeres Gedächtnis: keine Kontext-Nachricht (Welle 95: nur „[Harness] Projekt …“ vor der ersten Nachricht), und später Gemerktes taucht in diesem Chat nicht nachträglich als Überblick auf', async () => {
     sim = await startKvSim()
     const m = new MemoryStore(() => join(daten, 'memory'))
     const c = chat(m)
     await c.sende('Was steht in der Liste?')
-    expect(sim.reqs[0]!.body.messages).toHaveLength(2)
+    expect(sim.reqs[0]!.body.messages).toHaveLength(3)
+    expect(kontext(sim.reqs[0]!)).toEqual([])
+    expect(texte(sim.reqs[0]!).at(-1)).toBe('Was steht in der Liste?')
     m.remember({ title: 'Notiz des Modells', body: 'x', project: cwd })
     await c.sende('Und jetzt?')
     expect(texte(sim.reqs.at(-1)!).slice(1).some((t) => t.includes('Gedächtnis'))).toBe(false)

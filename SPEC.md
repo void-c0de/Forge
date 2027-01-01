@@ -1862,6 +1862,8 @@ Welle 92 (Schritt 16 Teil b): Der Satz „Musst du mehrere unabhängige Stellen 
 steht im festen Teil (`BODY`) direkt hinter `{{style}}`; `STYLE_RULE` (`agent.directStyle`) enthält nur noch den Stil-Satz. Mit Schalter an
 ist der Systemprompt Byte für Byte wie vorher, mit Schalter aus um genau diesen Satz länger (Dateien `*.system-knapp.txt`). Gilt für neue
 Chats; bestehende behalten ihren eingefrorenen Anfang, es gibt keinen Hinweis dazu. Tests `test/w92-buendel-satz.test.ts`.
+Welle 95: `{{cwd}}` und `{{verify}}` gibt es im Systemprompt nicht mehr, ebenso wenig die Blöcke aus FORGE.md des Projekts und
+CLAUDE.md/AGENTS.md – siehe „Welle 95“ am Ende (`buildSystemPrompt(extras, optionen)`, `buildProjektBlock`).
 
 ---
 
@@ -2052,7 +2054,7 @@ Regel: In einem Chat sind `tools` und Systemprompt von der ersten bis zur letzte
   vergleicht mit dem bekannten Stand (`PromptStart.state` + `ChatMessage.promptState` der Nachrichten) und hängt genau einmal
   `[Harness] Neu: …` an. Regeldateien bis `RULE_NOTE_MAX_CHARS` (4000) im Wortlaut, sonst „bitte lesen“. Neue Chats haben den neuen Stand vorne.
 - **Aufwand:** Einmal-Wünsche (`ModelConfig.effortOnce`) steuern nur das Denk-Budget, wenn die Vorlage die Stufe vorne rendert, und werden nicht
-  am Chat gemerkt. „Ohne Nachdenken“ bei Qwen 4 = `reasoning_budget_tokens: 0`, die Stufe bleibt.
+  am Chat gemerkt. „Ohne Nachdenken“ bei Qwen 4 = `reasoning_budget_tokens: 0`, die Stufe bleibt. Welle 93: „low“/„minimal“ für den Chat = Grenze 1.024 (beim Ändern 2.048) statt 4.096/8.192. Welle 94: „high“ = 8.192/16.384.
 - **Vorlagen, die altes Nachdenken wegwerfen:** der Selbsttest prüft `reasoning_content` + neue Benutzer-Nachricht. Hilft
   `chat_template_kwargs.preserve_thinking`, wird es immer mitgeschickt (`Session.thinkingWire = 'preserve'`). Sonst (`'drops'`) gehen Steuer-
   und Kritiker-Text als Werkzeug-Ausgabe hinten an, und der Chat meldet es einmal (`THINKING_DROPS_TEXT`).
@@ -2762,3 +2764,85 @@ Nachricht nur die Wörter aus, darf sich nichts ändern, was Forge beilegt.
   7 px des Kopfs. App: Die Liste ist höchstens `clamp(66px, 100vh - 430px, 34vh)` hoch, damit der Kopf bei offener Tastatur sichtbar bleibt.
 - Tests: `test/w91-etappen.test.tsx`, `test/w91-etappen-gegenprobe.test.tsx`, `mobile/test/w91-etappen.test.tsx`,
   `mobile/test/w91-etappen-gegenprobe.test.ts`.
+
+## Welle 95 – Ein Gruß ist kein Auftrag
+
+Anlass: In einem neuen Chat ohne Ordner stand nur „hi“. Das Modell las im Gedächtnis einen alten Arbeitsstand nach und baute daran weiter.
+Forge deutet weiterhin kein Wort des Benutzers (keine Wortliste, keine Gruß-Erkennung, keine Sperre): „hi“ und „Mach an der Demo weiter“
+ergeben dieselbe Anfrage bis auf den Satz. Geändert ist nur der Text, den Forge mitgibt; er gilt für neue Chats, bestehende behalten ihren
+eingefrorenen Anfang und bekommen keinen Hinweis (`REGELN_STAND` bleibt `85`).
+- **Systemprompt (`core/prompts/system.ts`):** statt „Nimm die naheliegendste Bedeutung und leg los.“ jetzt „Bittet er in diesem Chat um
+  etwas, nimm die naheliegendste Bedeutung und leg los: …“ und dahinter „Gibt seine Nachricht keine Arbeit vor, antworte kurz und ohne
+  Werkzeug.“; „Ist noch etwas zu tun“ heißt „Ist am Auftrag noch etwas zu tun“. Damit der Text unter 800 Token bleibt (Linux mit allen
+  Zusätzen: 796, vorher 776; Windows 774, vorher 754; nach Teil B 788 bzw. 766), sind zwei Stellen bei gleichem Inhalt kürzer: der Harness-Absatz nennt „[Harness]“ einmal („Kontext …“,
+  „Neu: …“, „Modus: …“), und die Zeile zu Probeprogrammen lautet „Eigene Probeprogramme und Testdateien gehören nach /tmp (Windows: %TEMP%)
+  oder .forge/tmp/, nicht ins Projekt.“ Die Regel zum Nachfragen ist unverändert. Prompt-Dateien unter `test/fixtures/prompt-oberflaeche/`
+  sind erneuert.
+- **Überblick (`core/memory/uebersicht.ts`):** Die erste Zeile ist `UEBERBLICK_KOPF – UEBERBLICK_AUFTRAG`: „Früheres zum Nachschlagen, kein
+  Auftrag: Was zu tun ist, sagt nur der Benutzer in diesem Chat. „Offen“ und „nicht abgeschlossen“ ist der Stand von damals.“ Die Zeile zum
+  Nachlesen (Kennung, Suche) bleibt. Ein Arbeitsstand schreibt beim Nachlesen und im Anhang von „Weiterbauen“ (`eintragText`)
+  „Damals nicht abgeschlossen (…)“ statt „Zuletzt nicht abgeschlossen (…)“ und „Damals offen: …“ statt „Offen: …“; alles andere (Ort,
+  Dateien, Start, Prüfung) ist gleich. Gespeicherte Einträge werden nicht umgeschrieben.
+- Tests: `test/w95-gruss.test.ts`; angepasst `test/w85-systemprompt.test.ts`, `test/w85-ueberblick.test.ts`, `test/w85-arbeitsstand.test.ts`,
+  `test/w85-modell-zuerst.test.ts` (Überblick einmal je Chat 24 Token länger), `test/welle13c-abschluss.test.ts`, `test/welle20.test.ts`.
+  Nicht am echten Modell gemessen.
+
+### Welle 95 B – Neuer Chat beginnt schneller: der Anfang hängt nicht mehr vom Ordner ab
+
+Befund (Code und Cache-Nachstellung `test/kv-sim.ts`): Der Systemprompt begann mit „… im Projekt {{cwd}}“, enthielt den Prüfbefehl und die
+Regeln des Projekts. Qwen-Vorlagen schreiben die Werkzeugliste VOR den Systemprompt, Strata (`test/vorlagen/nemochonk.jinja`:
+`[SYSTEM_PROMPT]…[AVAILABLE_TOOLS]…`) erst DANACH. Ein neuer Chat in einem anderen Ordner – auch „ohne Ordner“, dessen Arbeitsordner
+`workspace/<Tag>` ein eigener Ordner ist – las bei Strata darum Systemprompt UND Werkzeugliste neu, bei Qwen den Systemprompt. Vorgewärmt
+wurde der Anfang eines neuen Chats nur, während der Benutzer tippt (`RUN_PREWARM`); bei zwei Zeichen hilft das nicht.
+- **Systemprompt (`buildSystemPrompt(extras, optionen)`):** beginnt mit „Du bist Forge, ein Coding-Agent ({{platform}}).“; die Zeile zum
+  Prüfen lautet „- Ruf nach deiner letzten Änderung verify auf. …“. Er enthält nichts mehr, was vom Ordner abhängt; geblieben sind
+  Plattform, Schalter (Etappen, Stil, Titel-Regel), globale Regeln (FORGE.md im Datenordner) und Wissensquellen/Skills. Zwei neue Chats mit
+  gleichen Einstellungen beginnen Byte für Byte gleich (Systemprompt + Werkzeugliste). 788 Token (Linux, alle Zusätze), Windows 766.
+- **Teil „Projekt“ (`buildProjektBlock`, `PROJEKT_KOPF`):** `[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:`, dann
+  `Ordner: …`, `Prüfbefehl: …` (dieselben Sätze wie bisher, auch „kein Prüfbefehl – …“ und „ohne Prüfbefehl (so vom Benutzer gewählt) – …“)
+  und die Blöcke „Weitere Ordner dieses Projekts …“, „Projektgedächtnis (FORGE.md – …; beachte es)“, „Projektregeln aus <Datei> (beachte
+  sie)“ – Zeichen für Zeichen die Blöcke, die vorher im Systemprompt standen, in derselben Reihenfolge. Der Systemprompt sagt dazu:
+  „„Projekt …“ gilt wie dieser Text; „Kontext …“ sind Angaben zum Nachschlagen, keine Aufträge; …“.
+- **Wo er steht:** als eigene Nachricht direkt VOR der ersten Nachricht des Benutzers. Im gespeicherten Verlauf ist er ein Feld dieser
+  Nachricht (`ChatMessage.vorab`, nur `role: 'user'`); `toOpenAiMessages` setzt ihn beim Senden davor. Die erste gespeicherte Nachricht
+  bleibt also die des Benutzers (Titel, Suche, Abzweig, Zähler); angezeigt und exportiert wird der Teil nie, die Token-Schätzung zählt ihn
+  mit. Zwei neue Chats im selben Ordner sind damit bis zum Ende des Teils gleich, in verschiedenen Ordnern bis zum Ende der Werkzeugliste.
+- **Wann er geliefert wird (`ForgeAgent.run`, `hatProjekt`):** einmal je Chat mit dem ersten Auftrag (gemerkt an der Nachricht:
+  `promptState.projekt` = Plattform + Ordner, dazu der Stand der Angaben darin, `projektStand`); im Prüfer-Fix-Lauf (frischer Kontext)
+  immer; erneut, wenn der Chat den Ordner wechselt oder der Teil in dem Verlauf, den das Modell bekommt, nicht mehr steht (Knopf
+  „Zusammenfassen“, Stand eines früheren Auftrags) – dann vor der Nachricht dieses Auftrags. Fasst ein Auftrag selbst zusammen, steht er in
+  der Harness-Nachricht dahinter (Modus, „Neu“, Projekt, Kontext). Geliefert wird immer der Stand von jetzt; er gilt danach als bekannt,
+  `promptChanges` meldet also nichts doppelt. Ändert sich später etwas (Prüfbefehl, CLAUDE.md, Ordner), kommt das wie seit Welle 72 einmal
+  als `[Harness] Neu: …` bzw. als Block im Lauf-Kontext.
+- **Vorwärmen:** Im leeren Chat schickt `prewarm` System, Teil „Projekt“ und den Platzhalter – die erste Nachricht setzt genau dort fort.
+  Liegt der Anfang schon vom vorigen Chat auf dem Platz, meldet das Vorwärmen wie bisher `alreadyWarm` und sendet nichts.
+- **Bestehende Chats:** Neue Chats tragen im Start-Stand `anfang: '95'` (`ANFANG_STAND`). Chats ohne den Schlüssel haben Ordner, Prüfbefehl
+  und Regeln weiter in ihrem eingefrorenen Systemprompt, bekommen den Teil nie und lesen nichts neu ein. `PromptStart` ist unverändert
+  (`v: 1`). Mit `agent.chatPromptFreeze` aus wird der Systemprompt wie bisher je Auftrag neu gebaut; ein geänderter Prüfbefehl kommt dann
+  als `[Harness] Neu: …`, weil er nicht mehr im Systemprompt steht.
+- **Messung (Nachstellung, zweiter neuer Chat, Nachricht „hi“, neu gelesene Token von rund 5.000 bzw. 5.300 je Anfrage):**
+
+  | Lage der Werkzeugliste | anderer Ordner | anderer Ordner mit CLAUDE.md | ohne Ordner (anderer Arbeitsordner) | derselbe Ordner mit Regeln |
+  |---|---|---|---|---|
+  | vor dem Systemprompt (Qwen), vorher | 687 | 710 | 687 | 0 |
+  | vor dem Systemprompt (Qwen), jetzt | 29 | 51 | 29 | 0 |
+  | nach dem Systemprompt (Strata), vorher | 5.245 | 5.268 | 5.245 | 0 |
+  | nach dem Systemprompt (Strata), jetzt | 17 | 39 | 17 | 0 |
+
+  Erneut messen: `MESS_OUT=<Datei> npx vitest run test/w95-neuer-chat.test.ts`. Die Nachstellung rechnet Zeichen / 4; die echte
+  Werkzeugliste hat rund 29.000 Zeichen.
+  „Vorher“ ist in der Gegenprobe mit derselben Messung auf dem Stand von Welle 94 nachgemessen (Anfrage 4.986 bzw. 5.264 Token); die
+  zuerst notierten Werte 739/757/739 und 5.297/5.315/5.297 (so auch in der Commit-Nachricht von Teil B) ließen sich nicht nachstellen.
+- **Was bleibt:** Wissensquellen und Skills stehen weiter am Ende des Systemprompts. Hat ein Projekt eigene Skills, unterscheidet sich
+  der Systemprompt dort weiter von dem anderer Ordner (bei Strata wird dann ab dieser Stelle samt Werkzeugliste neu gelesen). Vorlagen, die
+  die Denkstufe ganz vorn schreiben, lesen bei anderer Stufe wie bisher alles neu. „Harness-Hinweise anzeigen“ zeigt den Teil „Projekt“
+  nicht. Nicht am echten Modell gemessen (kein Modellserver in dieser Welle).
+- Tests: `test/w95-neuer-chat.test.ts` (Messung beider Lagen, gleicher Anfang, einmal je Chat, Änderung im Chat, Fix-Lauf, Zusammenfassen im
+  Auftrag und über den Knopf, Vorwärmen, alter Chat). Gegenprobe `test/w95-wege.test.ts`: Abzweig, Zurückspulen, Ordnerwechsel, Plan-Modus,
+  Etappen, Zusammenfassen mitten im ersten Auftrag, Hintergrund-Aufgabe, „Prompt je Chat festhalten“ aus – der Teil steht jeweils genau
+  einmal je Ordner im Kontext; ein alter Chat bekommt ihn auch auf diesen Wegen nicht. Sinngemäß angepasst: `test/w85-systemprompt.test.ts`, `test/w85-ueberblick.test.ts`,
+  `test/w85-kein-wort.test.ts`, `test/w85-modell-zuerst.test.ts`, `test/w72a-angaben.test.ts`, `test/w72b-ein-platz.test.ts` (neuer Chat ohne
+  Ordner: nichts mehr vorzuwärmen), `test/w74-ordner-lauf.test.ts`, `test/w78-wiederholung.test.ts`, `test/w88-prompt-oberflaeche.test.ts`
+  samt Dateien, `test/welle14b-core.test.ts`, `test/welle20.test.ts`, `test/welle27-cache.test.ts`, `test/welle43-pruefbefehl.test.ts`,
+  `test/stages.test.ts`, `test/e2e-mock.test.ts`, `test/e2e-electron.test.ts`, `test/forge-json-verify.test.ts`, `test/linux-port.test.ts`,
+  `test/project-memory.test.ts` und die Aufrufe von `buildSystemPrompt` in weiteren Tests.

@@ -9,6 +9,12 @@ export const THINKING_BUDGET_EXPLORE = 4096
 export const THINKING_BUDGET_EDIT = 8192
 /** Welle 72: „low“ nur fuer einen Auftrag - kurz nachdenken, ohne die Denkstufe am Prompt-Anfang zu aendern. */
 export const THINKING_BUDGET_LOW = 1024
+/** Welle 93: Steht der Chat auf „low“, galt trotzdem die Grenze von „high“ - manche Modelle halten sich nicht an das Wort allein. Beim Aendern etwas mehr. */
+export const THINKING_BUDGET_LOW_EDIT = 2048
+/** Welle 94: „high“ ist gewaehlt, damit das Modell gruendlich denkt. Gemessen (NemoChonk, Strata): eine schwere Frage braucht 7.504 Denk-Token, bei 4.096
+ *  waere sie mitten im Gedanken abgeschnitten - und die abgeschnittenen Antworten waren falsch. */
+export const THINKING_BUDGET_HIGH = 8192
+export const THINKING_BUDGET_HIGH_EDIT = 16384
 
 const GEBREMST: readonly ReasoningEffort[] = ['minimal', 'low', 'medium', 'high']
 
@@ -41,7 +47,9 @@ export function adaptiveThinkingBudget(input: ThinkingBudgetInput): number | und
   // Nach rotem verify: volles Denken fuer echte Ursachenanalyse
   if (input.verifyRedStreak >= 1) return undefined
   // Orientierungs-/Suchphase (erste Runden ohne Edit): knappes Budget gegen Overthinking
-  if (!input.hasEdited && input.round < 4) return THINKING_BUDGET_EXPLORE
+  const knapp = input.reasoningEffort === 'low' || input.reasoningEffort === 'minimal'
+  const gruendlich = input.reasoningEffort === 'high'
+  if (!input.hasEdited && input.round < 4) return knapp ? THINKING_BUDGET_LOW : gruendlich ? THINKING_BUDGET_HIGH : THINKING_BUDGET_EXPLORE
   // Editier-Phase oder tiefere Analyse ohne rotes verify: mittleres Budget
-  return THINKING_BUDGET_EDIT
+  return knapp ? THINKING_BUDGET_LOW_EDIT : gruendlich ? THINKING_BUDGET_HIGH_EDIT : THINKING_BUDGET_EDIT
 }

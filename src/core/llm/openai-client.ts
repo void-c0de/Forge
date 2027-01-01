@@ -452,6 +452,8 @@ export function toOpenAiMessages(messages: ChatMessage[], img: ImageMode = {}): 
       out.push({ role: 'tool', tool_call_id: id, content: late })
       continue
     }
+    // Welle 95: Teil „Projekt“ als eigene Nachricht direkt vor der des Benutzers (ChatMessage.vorab)
+    if (m.role === 'user' && m.vorab) out.push({ role: 'user', content: m.vorab })
     out.push(m.role === 'user' && m.images?.length && !m.imagesDropped ? userWithImages(m, img) : openAiMessage(m, img.keepReasoning === true))
   }
   return out

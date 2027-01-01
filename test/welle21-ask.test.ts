@@ -103,7 +103,7 @@ describe('Welle 21: ask_user - Schema und Bereinigung', () => {
 
 describe('Welle 21: Systemprompt-Regel', () => {
   it('Welle 85: nachfragen nur, wenn ein Irrtum Daten oder viel Arbeit kosten würde - im Text oder über ask_user (ein Text für alle Modi)', () => {
-    const sys = buildSystemPrompt('/tmp/erfunden', 'npm test') // Welle 72: ein Text fuer alle Modi
+    const sys = buildSystemPrompt() // Welle 72: ein Text fuer alle Modi
     expect(sys).toContain('Frag nur nach, wenn ein Irrtum Daten oder viel Arbeit kosten würde – im Text oder mit Auswahl über ask_user.')
     expect(sys).not.toContain('Mehrdeutigkeit')
   })

@@ -43,6 +43,27 @@ export const REGELN_HINWEIS = 'du entscheidest selbst, was der Benutzer meint un
  *  Antwort ohnehin nie mehr (core/title.ts mitModellTitel). „Von dir aus“ lässt die versteckte Nachfrage und „Titel neu finden“ unberührt. */
 export const TITEL_HINWEIS = 'der Chat hat seinen Titel – er ist nur das Schild in der Chat-Liste; schreib von dir aus keinen <titel> mehr'
 
+/**
+ * Welle 95 B: Start-Stand neuer Chats (Schlüssel „anfang“). Ihr Systemprompt hängt nicht mehr vom Ordner ab; Ordner, Prüfbefehl und
+ * Projektregeln bekommt das Modell in „[Harness] Projekt …“ direkt vor der ersten Nachricht (Schlüssel „projekt“ an der Nachricht = für
+ * welchen Ordner). Ältere Chats (ohne den Schlüssel) haben das alles weiter in ihrem eingefrorenen Systemprompt und bekommen den Teil nie.
+ */
+export const ANFANG_STAND = '95'
+/** Schlüssel des Stands, die im Teil „Projekt“ stehen. */
+const istProjektSchluessel = (k: string): boolean => k === 'verify' || k === 'forge' || k === 'learned' || k === 'folders' || k.startsWith('rule:')
+/**
+ * Stand der Angaben im Teil „Projekt“, so wie er jetzt gilt - dazu '' für alles, was `bekannt` noch kennt und es nicht mehr gibt. Wird der Teil
+ * (wieder) geliefert, ist das der bekannte Stand: promptChanges meldet dann nichts doppelt.
+ */
+export function projektStand(f: PromptFacts, bekannt: PromptState = {}): PromptState {
+  const jetzt = promptStateOf(f)
+  const out: PromptState = {}
+  for (const k of Object.keys(bekannt)) if (istProjektSchluessel(k)) out[k] = ''
+  for (const k of ['verify', 'forge', 'learned', 'folders']) out[k] = jetzt[k] ?? ''
+  for (const [k, v] of Object.entries(jetzt)) if (istProjektSchluessel(k)) out[k] = v
+  return out
+}
+
 const hash = (t: string): string => createHash('sha1').update(t).digest('hex').slice(0, 12)
 const learnedKeys = (lines: readonly string[]): string => lines.map((l) => hash(normalizeLine(l))).join(' ')
 const toolParams = (tools: readonly object[]): Record<string, string> => {

@@ -283,11 +283,13 @@ describe('Vorwärmen eines leeren Chats', () => {
     const warm = srv.requests[0].body
     expect(warm.max_tokens).toBe(1)
     const wm = warm.messages as { role: string; content: string }[]
-    expect(wm.map((m) => m.role)).toEqual(['system', 'user'])
-    expect(wm[1].content).toBe(PREWARM_PLACEHOLDER)
+    // Welle 95: vor dem Platzhalter steht schon „[Harness] Projekt …“ (Ordner, Prüfbefehl) - wie vor der ersten echten Nachricht
+    expect(wm.map((m) => m.role)).toEqual(['system', 'user', 'user'])
+    expect(wm[1].content.startsWith('[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:')).toBe(true)
+    expect(wm[2].content).toBe(PREWARM_PLACEHOLDER)
     await agent.startRun({ ...opts, runId: 'pw-2', userInput: 'Hallo, wer bist du?' }, () => undefined)
     const real = srv.requests[1].body
-    expect(JSON.stringify((real.messages as unknown[])[0])).toBe(JSON.stringify(wm[0]))
+    expect(JSON.stringify((real.messages as unknown[]).slice(0, 2))).toBe(JSON.stringify(wm.slice(0, 2)))
     expect(JSON.stringify(real.tools)).toBe(JSON.stringify(warm.tools))
     expect(JSON.stringify(real.chat_template_kwargs)).toBe(JSON.stringify(warm.chat_template_kwargs))
   })

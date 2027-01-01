@@ -139,9 +139,9 @@ const ELF = (file: string): string => `node -e "require('fs').writeFileSync(proc
 
 describe('2. Testprogramme gehören nach /tmp bzw. .forge/tmp', () => {
   it('Systemprompt hat die Regel (einmalige Präfix-Änderung), plattformneutral', () => {
-    const p = buildSystemPrompt('/tmp/erfunden', 'npm test')
-    expect(p).toContain('Eigene Probeprogramme (a.out, *.o, Testdateien) gehören nach /tmp (Windows: %TEMP%) oder .forge/tmp/, nicht in den Projektordner.')
-    expect(buildSystemPrompt('/tmp/erfunden', 'npm test')).toBe(p) // deterministisch -> KV-Präfix stabil
+    const p = buildSystemPrompt()
+    expect(p).toContain('Eigene Probeprogramme und Testdateien gehören nach /tmp (Windows: %TEMP%) oder .forge/tmp/, nicht ins Projekt.')
+    expect(buildSystemPrompt()).toBe(p) // deterministisch -> KV-Präfix stabil
   })
 
   it('Erkennung: Name bzw. ELF/PE/Mach-O-Kopf; Text bleibt unberührt', () => {
@@ -191,7 +191,7 @@ describe('2. Testprogramme gehören nach /tmp bzw. .forge/tmp', () => {
     expect(stray.map((e) => e.paths)).toEqual([['a.out']])
     expect(existsSync(join(d, 'a.out'))).toBe(true) // nie automatisch geloescht
     // Systemprompt des Laufs enthaelt die Regel
-    expect(JSON.stringify(srv!.requests[0].body.messages?.[0])).toContain('Eigene Probeprogramme (a.out, *.o, Testdateien) gehören nach /tmp')
+    expect(JSON.stringify(srv!.requests[0].body.messages?.[0])).toContain('Eigene Probeprogramme und Testdateien gehören nach /tmp')
   })
 
   it('Aufräumen (Hauptprozess): nur gemeldete, noch binäre Dateien im Projekt; nichts außerhalb', async () => {
@@ -237,7 +237,9 @@ describe('3. KV-Cache: Ursache nachgestellt (Qwen-Vorlage mit Denkblöcken) und 
     expect(msgs.some((m) => m.role === 'user' && m.content === REFLECT_REQUEST)).toBe(true)
     // ... geht im Request aber an das verify-Ergebnis (keine neue Benutzer-Nachricht mitten im Auftrag)
     const req3 = srv!.requests[2].body.messages as { role: string; content: string }[]
-    expect(req3.filter((m) => m.role === 'user')).toHaveLength(1)
+    // (Welle 95: die andere Benutzer-Rolle ist die Nachricht „[Harness] Projekt …“ direkt vor dem Auftrag)
+    expect(req3.filter((m) => m.role === 'user')).toHaveLength(2)
+    expect(req3.slice(0, 3).map((m) => m.role)).toEqual(['system', 'user', 'user'])
     expect(req3.at(-1)!.role).toBe('tool')
     expect(req3.at(-1)!.content).toContain(REFLECT_REQUEST)
     const st = measured(events)

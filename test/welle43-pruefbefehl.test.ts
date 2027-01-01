@@ -228,7 +228,7 @@ describe('kein Noergeln: Hinweis an das Modell hoechstens einmal je Sitzung', ()
     expect(results(ev4, 'verify').filter((r) => r.output.includes(HARNESS_NO_VERIFY_HEAD))).toHaveLength(1)
   })
 
-  it('„Ohne Prüfbefehl arbeiten“: keine Hinweise, eigener Satz im Systemprompt, Abschluss mit Syntaxpruefung', async () => {
+  it('„Ohne Prüfbefehl arbeiten“: keine Hinweise, eigener Satz in „[Harness] Projekt …“ (Welle 95, vorher Systemprompt), Abschluss mit Syntaxpruefung', async () => {
     applyVerifyChoice(cwd, store, { none: true })
     const ev = await run(twoVerifies, { verifyChoice: choice() })
     const out = results(ev, 'verify').map((r) => r.output)
@@ -236,8 +236,8 @@ describe('kein Noergeln: Hinweis an das Modell hoechstens einmal je Sitzung', ()
       expect(o).toMatch(/^VERIFY NEUTRAL – ohne Prüfbefehl \(so gewählt\); Syntax geprüft: ok/)
       expect(o).not.toContain('[Harness]')
     }
-    const sys = (srv!.requests[0].body.messages![0] as { content: string }).content
-    expect(sys).toContain(NO_VERIFY_CHOSEN_PROMPT)
+    const sys = (srv!.requests[0].body.messages![1] as { content: string }).content
+    expect(sys).toContain(`Prüfbefehl: ${NO_VERIFY_CHOSEN_PROMPT}`)
     expect(sys).not.toContain(NO_VERIFY_PROMPT)
     expect(ev.find((e) => e.type === 'done')).toMatchObject({ status: 'success' })
   })

@@ -40,13 +40,13 @@ import { proposalOutput } from './tools/propose_verify'
 import { parseErrorSites, formatErrorContext } from './verify/errorsites'
 import { runErrorWebAssist } from './verify/web-assist'
 import { syntaxCheck, finalBuildPlan, runFinalBuild, verifyCoversBuild, FINAL_BUILD_TIMEOUT_SEC } from './tools/syntax'
-import { buildSystemPrompt } from './prompts/system'
+import { buildProjektBlock, buildSystemPrompt, PROJEKT_KOPF } from './prompts/system'
 import { nachfrageBeenden, TITEL_ANTWORT_TOKENS, TITEL_FRIST_MS, takeTitleTags, titelAusAntwort, TitleTagStream, withTitleTag, type TitelAntwort } from './title-tag'
 import { Nachsprechen, nichtsNeues } from './wiederholung'
 import { sagtZu, leseZeilen, mitZeilen, offeneWuensche, ZeilenFilter, type Wunsch, type WunschStand, type Zeilen } from './zwischen'
 import { aufgabeMitZitat, eigeneWorte, zitateGueltig } from './zitat'
 import { fehlerInWorten, fehlerKurz } from './llm/fehlertext'
-import { SUMMARY_TAG } from './prompts/harness-display'
+import { HARNESS_TAG, SUMMARY_TAG } from './prompts/harness-display'
 import { vermerkFuer, type Schnitt } from './prompts/schnitt'
 // Welle 78: Bremse gegen Text, der sich innerhalb einer Antwort endlos wiederholt
 import { gebremst, type GebremsteAntwort } from './llm/gebremst'
@@ -62,7 +62,7 @@ import { skillsPromptBlock } from './skills/index'
 import { coreErrorText, describeChange, errorKey } from './memory/learn'
 import { standVon } from './memory/standtext'
 import { readProjectMemory, projectMemoryBlock } from './memory/project'
-import { knownState, modeNote, promptChanges, promptStateOf, HARNESS_NEW_PREFIX, type PromptFacts } from './prompts/prompt-start'
+import { knownState, modeNote, projektStand, promptChanges, promptStateOf, ANFANG_STAND, HARNESS_NEW_PREFIX, type PromptFacts } from './prompts/prompt-start'
 import { estimateMessagesTokens, estimateMessageTokens, estimateTokens } from './context/tokens'
 import { auftragVon, compactHistory, dropToolOutputs, summarize, taskTextOf, OUTLINE_PREFIX, KEEP_TOOL_ROUNDS } from './context/compressor'
 import { normPathForCompare } from './platform'
@@ -498,6 +498,9 @@ function forgeJsonVerify(content: unknown): string | null {
   return c.ok ? c.config.verify ?? null : null
 }
 
+/** Welle 95 B: steht der Teil „Projekt“ (Ordner, Prüfbefehl, Regeln) in diesen Nachrichten - vor einer Nachricht des Benutzers oder (nach dem Zusammenfassen) in einer Harness-Nachricht? */
+const hatProjekt = (ms: readonly ChatMessage[]): boolean => ms.some((m) => m.role === 'user' && (m.vorab?.startsWith(PROJEKT_KOPF) || (m.content.startsWith(HARNESS_TAG) && m.content.includes(`${PROJEKT_KOPF}:\n`))))
+
 export class ForgeAgent implements AgentCore {
   private runs = new Map<string, RunState>()
   // Welle 72: eingefrorener Prompt-Anfang je Sitzung, solange der Host keinen gespeicherten mitgibt (RunOptions.promptStart)
@@ -692,7 +695,7 @@ export class ForgeAgent implements AgentCore {
    * Chats gebaut, danach nur noch wiederverwendet (PromptStart) - unabhaengig von Modus, Stichwoertern und Einstellungen. opts sind
    * die Optionen OHNE Stichwoerter dieses Auftrags. facts = aktueller Stand (fuer den Hinweis "[Harness] Neu: …").
    */
-  private async prefixParts(opts: RunOptions): Promise<{ facts: PromptFacts; start: PromptStart; fresh: boolean; detected: ReturnType<typeof detectVerifyCommand> | null; system: ChatMessage; openAiTools: object[] }> {
+  private async prefixParts(opts: RunOptions): Promise<{ facts: PromptFacts; start: PromptStart; fresh: boolean; detected: ReturnType<typeof detectVerifyCommand> | null; system: ChatMessage; openAiTools: object[]; projekt: string }> {
     // Welle 27 Punkt 5: Systemprompt mit fester Form des Pruefbefehls (node --check/py_compile: ohne Dateiliste), echter Befehl zur Laufzeit
     const erkannt = opts.verifyCommand ? null : detectVerifyCommand(opts.cwd)
     // Welle 74: nichts eingetragen und nichts erkannt -> der Befehl, den Forge sich gemerkt hat
@@ -723,15 +726,17 @@ export class ForgeAgent implements AgentCore {
     const start: PromptStart = reuse ? saved : {
       v: 1,
       key,
-      system: buildSystemPrompt(cwd, verify, '', [facts.extras, ordnerBlock(facts.folders ?? '')].filter(Boolean).join('\n\n'), {
-        stages: facts.stages, projectMemory: projectMemoryBlock(facts.memory),
-        // Welle 14 Teil 2: Regel-Hierarchie - globale FORGE.md und CLAUDE.md/AGENTS.md in fester Reihenfolge
-        globalRules: globalRulesBlock(facts.globalRules), repoRules: repoRulesBlock(facts.rules), directStyle: facts.directStyle, modelTitle: opts.modelTitle === true
-      }),
+      // Welle 95 B: nichts darin hängt vom Ordner ab (Ordner, Prüfbefehl, Projektregeln: „[Harness] Projekt …“ vor der ersten Nachricht) -
+      // zwei neue Chats mit gleichen Einstellungen beginnen Byte für Byte gleich
+      system: buildSystemPrompt(facts.extras, { stages: facts.stages, globalRules: globalRulesBlock(facts.globalRules), directStyle: facts.directStyle, modelTitle: opts.modelTitle === true }),
       tools: toOpenAiTools(ALL_TOOLS),
-      state: promptStateOf(facts)
+      state: { ...promptStateOf(facts), anfang: ANFANG_STAND }
     }
-    return { facts, start, fresh: !reuse, detected, system: msg('system', start.system), openAiTools: start.tools }
+    // Teil „Projekt“ mit dem Stand von jetzt (nur für Chats mit dem neuen Anfang; wann er geliefert wird, entscheidet run())
+    const projekt = start.state.anfang === ANFANG_STAND
+      ? buildProjektBlock(cwd, verify, { folders: ordnerBlock(facts.folders ?? ''), projectMemory: projectMemoryBlock(facts.memory), repoRules: repoRulesBlock(facts.rules) })
+      : ''
+    return { facts, start, fresh: !reuse, detected, system: msg('system', start.system), openAiTools: start.tools, projekt }
   }
 
   /** Verlauf, wie er hinter dem Systemprompt gesendet wird (komprimierter Stand des letzten Laufs, falls noch passend). */
@@ -750,12 +755,13 @@ export class ForgeAgent implements AgentCore {
    */
   async prewarm(opts: RunOptions, signal?: AbortSignal, o: { onlyIfCold?: boolean; checkOnly?: boolean } = {}): Promise<PrewarmResult> {
     try {
-      const { system, openAiTools } = await this.prefixParts(opts)
+      const { system, openAiTools, projekt } = await this.prefixParts(opts)
       const { history } = this.historyFor(opts)
       if (signal?.aborted) return { ok: false, skipped: 'aborted' }
       // Welle 18b: leerer Chat (keine Benutzer-Nachricht) -> feste Platzhalter-Nachricht, sonst HTTP 500 der Jinja-Vorlage
       // ("No user query found in messages"). System + Tools bleiben byte-gleich, nur das Ende weicht vom echten Request ab.
-      const messages = history.some((m) => m.role === 'user') ? [system, ...history] : [system, ...history, msg('user', PREWARM_PLACEHOLDER)]
+      // Welle 95 B: im leeren Chat steht vor dem Platzhalter schon der Teil „Projekt“ - genau wie vor der ersten echten Nachricht
+      const messages = history.some((m) => m.role === 'user') ? [system, ...history] : [system, ...history, msg('user', PREWARM_PLACEHOLDER, projekt ? { vorab: projekt } : {})]
       if (o.onlyIfCold) {
         // Welle 27 Punkt 16: haelt der Platz den Stand schon (letzter vollstaendiger Request = dieses Praefix), nichts senden
         const segs = requestSegments({ model: opts.model, messages, tools: openAiTools })
@@ -952,7 +958,13 @@ export class ForgeAgent implements AgentCore {
     // Welle 72: was sich seit dem letzten bekannten Stand geaendert hat (Pruefbefehl, Regeldateien, gelernte Zeilen, Schalter), genau
     // einmal mitteilen - kurz an der Nachricht, laengere Inhalte im Laufkontext.
     // Fix-Lauf (frischer Kontext): er sieht den Verlauf nicht, also alles seit dem Prompt-Anfang - und fuer den Chat zaehlt das nicht.
-    const known = opts.freshContext ? pre.start.state : knownState(pre.start, opts.messages)
+    const bekannt = opts.freshContext ? pre.start.state : knownState(pre.start, opts.messages)
+    // Welle 95 B: Teil „Projekt“ (Ordner, Prüfbefehl, FORGE.md, CLAUDE.md/AGENTS.md) - einmal je Chat direkt vor der ersten Nachricht, im Fix-Lauf
+    // (frischer Kontext) immer. Erneut, wenn der Chat den Ordner wechselt (Schlüssel „projekt“ = Plattform + Ordner) oder wenn er in dem
+    // Verlauf, den das Modell bekommt, nicht mehr steht (Zusammenfassen über den Knopf, Stand eines früheren Auftrags). Geliefert wird der
+    // Stand von jetzt; er gilt damit als bekannt, und promptChanges meldet nur, was sich danach ändert.
+    const projektNeu = !!pre.projekt && (opts.freshContext === true || bekannt.projekt !== pre.start.key || !hatProjekt(this.historyFor(opts).history))
+    const known = projektNeu ? { ...bekannt, ...projektStand(facts, bekannt) } : bekannt
     // Welle 85: Überblick über das Gedächtnis - einmal je Chat, hinter der ersten Nachricht (Schlüssel „beginn“). Eingabe ist nur die Liste der
     // Einträge und der Ordner, nie die Nachricht: was Forge beilegt, hängt nicht von den Worten des Benutzers ab. Berechnet wird er NUR hier,
     // wenn er auch geliefert wird - nie in prefixParts (Vorwärmen und Titel-Nachfrage bleiben Zeichen für Zeichen gleich). Alte Chats bekommen
@@ -977,6 +989,7 @@ export class ForgeAgent implements AgentCore {
     const news = promptChanges(known, facts, pre.start, toOpenAiTools(ALL_TOOLS), immerNeu, hinweisOpts)
     const modeText = modeNote(opts.mode, known.mode, readOnlyOnce)
     const promptState: PromptState = opts.freshContext ? {} : { ...news.state, ...(modeText && (known.mode ?? 'auto') !== opts.mode ? { mode: opts.mode } : {}) }
+    if (projektNeu && !opts.freshContext) Object.assign(promptState, projektStand(facts, bekannt), { projekt: pre.start.key })
     if (beginnNeu) Object.assign(promptState, { beginn: '1', immer })
     else if (!opts.freshContext && (known.immer ?? '') !== immer) promptState.immer = immer
     // Welle 12c/85: kompakte Repo-Karte (nur grosse Projekte) in der Kontext-Nachricht, nie im Systemprompt. Sie kommt genau einmal, sobald es
@@ -1099,7 +1112,7 @@ export class ForgeAgent implements AgentCore {
     const noteAll = [modeText, news.note, note, loopRetry ? LOOP_RETRY_NOTE : '', planOn ? planNote(planSeed ?? []) : ''].filter(Boolean).join('\n\n')
     const userText = noteAll ? `${gesendet}\n\n${noteAll}` : gesendet
     // Welle 14 Teil 2: runId an der Auftrags-Nachricht (Zurueckspulen findet so die Dateien der Auftraege ab Nachricht N; geht nie ans Modell)
-    const userMsg = msg('user', userInputWithAttachments(userText, attachments), { ...(attNames.length ? { attachments: attNames } : {}), ...(attImages.length ? { images: attImages } : {}), ...(zitate ? { zitate } : {}), ...(labels.length ? { directives: labels } : {}), ...(Object.keys(promptState).length ? { promptState } : {}), ...(opts.fortsetzen ? { fortsetzt: opts.fortsetzen } : {}), runId, ...(opts.steerId ? { steerId: opts.steerId } : {}) })
+    const userMsg = msg('user', userInputWithAttachments(userText, attachments), { ...(projektNeu ? { vorab: pre.projekt } : {}), ...(attNames.length ? { attachments: attNames } : {}), ...(attImages.length ? { images: attImages } : {}), ...(zitate ? { zitate } : {}), ...(labels.length ? { directives: labels } : {}), ...(Object.keys(promptState).length ? { promptState } : {}), ...(opts.fortsetzen ? { fortsetzt: opts.fortsetzen } : {}), runId, ...(opts.steerId ? { steerId: opts.steerId } : {}) })
     emit({ type: 'message', runId, message: userMsg })
     if (ctxMsg) emit({ type: 'message', runId, message: ctxMsg })
     const taskMsgs = ctxMsg ? [userMsg, ctxMsg] : [userMsg]
@@ -2070,12 +2083,14 @@ export class ForgeAgent implements AgentCore {
           }
           // Welle 72: die Zusammenfassung ersetzt auch die Hinweise zu Modus und geaenderten Angaben - einmal gesammelt neu nennen
           if (method === 'summarize') {
-            const n = promptChanges(pre.start.state, facts, pre.start, toOpenAiTools(ALL_TOOLS), [], hinweisOpts)
+            // Welle 95 B: auch der Teil „Projekt“ kommt wieder, mit dem Stand von jetzt - dann gilt er als bekannt (nichts doppelt)
+            const projektWieder = !!pre.projekt && !hatProjekt(messages)
+            const n = promptChanges(projektWieder ? { ...pre.start.state, ...projektStand(facts, pre.start.state) } : pre.start.state, facts, pre.start, toOpenAiTools(ALL_TOOLS), [], hinweisOpts)
             // Welle 85: Überblick und Repo-Karte stehen nicht im Start-Stand - nach dem Zusammenfassen kommen sie frisch berechnet nach
             // (nur wenn die Zusammenfassung sie wirklich verdrängt hat - ein kurzer Verlauf bleibt, wie er ist, und bekäme sie sonst doppelt)
             const steht = (kopf: string): boolean => messages.some((m) => m.role === 'user' && m.content.startsWith(HARNESS_CONTEXT_PREFIX) && m.content.includes(kopf))
             const nach = [opts.freshContext || steht(UEBERBLICK_KOPF) ? '' : ueberblick(), ...n.blocks, repoMapOn && !steht(REPOMAP_KOPF) ? await karte() : ''].filter(Boolean)
-            const text = [modeNote(opts.mode, 'auto', readOnlyOnce), n.note, nach.length ? `${HARNESS_CONTEXT_PREFIX}:\n${nach.join('\n\n')}` : ''].filter(Boolean).join('\n\n')
+            const text = [modeNote(opts.mode, 'auto', readOnlyOnce), n.note, projektWieder ? pre.projekt : '', nach.length ? `${HARNESS_CONTEXT_PREFIX}:\n${nach.join('\n\n')}` : ''].filter(Boolean).join('\n\n')
             if (text) {
               pushHarness(msg('user', text))
               updateStats()

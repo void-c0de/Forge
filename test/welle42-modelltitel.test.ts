@@ -178,12 +178,12 @@ describe('Welle 42: Titel-Tag lesen', () => {
 
 describe('Welle 42: Systemprompt', () => {
   it('Einstellung aus/fehlt -> Systemprompt byte-gleich wie vorher; an -> nur die feste Regel dazu, deterministisch', () => {
-    const before = buildSystemPrompt('/erfunden/projekt', 'npm test', '', '', { stages: true })
-    const off = buildSystemPrompt('/erfunden/projekt', 'npm test', '', '', { stages: true, modelTitle: false })
-    const on = buildSystemPrompt('/erfunden/projekt', 'npm test', '', '', { stages: true, modelTitle: true })
+    const before = buildSystemPrompt('', { stages: true })
+    const off = buildSystemPrompt('', { stages: true, modelTitle: false })
+    const on = buildSystemPrompt('', { stages: true, modelTitle: true })
     expect(off).toBe(before)
     expect(before).not.toContain('<titel>')
-    expect(on).toBe(buildSystemPrompt('/erfunden/projekt', 'npm test', '', '', { stages: true, modelTitle: true }))
+    expect(on).toBe(buildSystemPrompt('', { stages: true, modelTitle: true }))
     expect(on.replace(TITLE_RULE, '')).toBe(before)
     expect(on).toContain('<titel>Ding und Tätigkeit in 2–6 Wörtern</titel>')
   })

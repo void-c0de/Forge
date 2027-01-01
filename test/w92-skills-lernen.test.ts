@@ -256,7 +256,7 @@ describe('im Lauf (Mock-Server): das Modell schreibt und ändert einen Skill mit
 
 describe('Forge fordert nicht von sich aus auf', () => {
   it('Systemprompt und Werkzeug-Liste nennen das Anlegen von Skills nicht; die Anleitung steht nur im Handbuch (search_docs)', () => {
-    const prompt = buildSystemPrompt('/erfunden/projekt', 'npm test', '', '', { stages: true, modelTitle: true })
+    const prompt = buildSystemPrompt('', { stages: true, modelTitle: true })
     const werkzeuge = JSON.stringify(toOpenAiTools(ALL_TOOLS))
     for (const t of [prompt, werkzeuge]) {
       expect(t).not.toContain('.forge/skills')

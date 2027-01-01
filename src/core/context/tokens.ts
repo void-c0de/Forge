@@ -9,6 +9,7 @@ export function estimateTokens(text: string): number {
  *  o.reasoning (Welle 32): Denktext zaehlt mit, weil er mitgeschickt wird (ModelConfig.reasoningKept). */
 export function estimateMessageTokens(m: ChatMessage, o: { reasoning?: boolean } = {}): number {
   let n = estimateTokens(m.content) + 4
+  if (m.role === 'user' && m.vorab) n += estimateTokens(m.vorab) + 4 // Welle 95: geht als eigene Nachricht davor mit
   if (o.reasoning && m.role === 'assistant' && m.reasoning) n += estimateTokens(m.reasoning)
   if (m.toolCalls?.length) n += estimateTokens(JSON.stringify(m.toolCalls))
   // Welle 31: Bilder zaehlen mit ihrer Schaetzung (Patches a 28 px bzw. pauschal 1024) - auch zur Kompressions-Schwelle
