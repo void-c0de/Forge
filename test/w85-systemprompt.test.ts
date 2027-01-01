@@ -48,7 +48,7 @@ describe('Welle 85: Systemprompt', () => {
     expect(bau({ stages: true, modelTitle: false })).toBe(ALLES.replace(TITLE_RULE, ''))
     expect(bau({ stages: true, modelTitle: true, directStyle: false })).toBe(ALLES.replace(/ Arbeite direkt – .*oder Entschuldigungen\./, ''))
     expect(bau({ stages: true, modelTitle: true })).not.toContain('Prüfbefehl')
-    expect(buildProjektBlock('/erfunden/projekt', null)).toBe('[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:\nOrdner: /erfunden/projekt\nPrüfbefehl: kein Prüfbefehl – verify prüft die Syntax der geänderten Dateien; Nachweis: verify target="<Build-/Testbefehl>"; den richtigen Befehl mit propose_verify vorschlagen')
+    expect(buildProjektBlock('/erfunden/projekt', null)).toBe('[Harness] Projekt – gilt im ganzen Chat wie der Systemprompt:\nOrdner: /erfunden/projekt\nPrüfbefehl: kein Prüfbefehl (wichtig erst, wenn du etwas geändert hast: verify prüft die Syntax der geänderten Dateien; Nachweis: verify target="<Build-/Testbefehl>"; den richtigen Befehl dann mit propose_verify vorschlagen)')
     expect(buildProjektBlock('/erfunden/projekt', 'npm test')).toContain('\nPrüfbefehl: npm test')
   })
 

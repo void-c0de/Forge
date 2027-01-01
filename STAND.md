@@ -6,7 +6,7 @@
 - **Anfang:** Systemprompt und Werkzeugliste sind für alle neuen Chats gleich. Ordner, Prüfbefehl und Projektregeln stehen in „[Harness] Projekt …“ direkt vor der ersten Nachricht (`ChatMessage.vorab`, `buildProjektBlock`), auch nach dem Zusammenfassen und bei Ordnerwechsel.
   In der Nachstellung liest ein zweiter neuer Chat in einem anderen Ordner bei Strata 17 statt 5.245 Token neu, bei Qwen 29 statt 687.
 - **Alte Chats** behalten ihren Anfang und lesen nichts neu ein.
-- **Geprüft:** @@GEPRUEFT@@
+- **Geprüft:** Gegenprobe ohne Fund im Code, ganze Reihe am PC 4.937 grün, rot nur bench-forge und thinking-notes aus `bekannt-rot-linux.json`, sechs Fenster-Tests unter xvfb grün, Handy 453 grün, Windows auf GitHub grün, Typecheck und Build. Hülle unverändert, kleiner Hotfix nur für den PC.
 - **Offen:** Verhalten am echten Modell (`npm run smoke`, „hi“, „mach weiter“). Projekte mit eigenen Skills haben weiter einen eigenen Anfang. „Harness-Hinweise anzeigen“ zeigt den Teil „Projekt“ nicht.
 
 ## Welle 94 – „high“ darf gründlicher denken (01.01.2027)

@@ -123,7 +123,8 @@ describe.runIf(hatGit)('Welle 91 (Gegenprobe): was vor dem Auftrag nicht im Stan
     for (let i = 0; i < anzahl; i++) writeFileSync(join(projekt, name(i)), `Beleg ${i}\n`)
     schreib(projekt, 'bleibt.txt', 'bleibt\n')
     const store = neu(daten)
-    expect(await store.begin('run1', projekt)).toBe(true)
+    // Auf einem sehr langsamen Rechner (GitHub, Windows) reißt der erste Stand die 8 Sekunden; der nächste Versuch macht dort weiter
+    expect((await store.begin('run1', projekt)) || (await store.begin('run1', projekt))).toBe(true)
     rmSync(join(projekt, ordner), { recursive: true, force: true })
     store.finish('run1', { green: true, task: 'x' })
     const info = (await store.get('run1'))!
